@@ -212,87 +212,6 @@ fn make_relative(install_path: &Path, full: &Path) -> String {
 // Anti-cheat (stand-in for Services/AntiCheat.cs)
 // ---------------------------------------------------------------------------------------
 
-/// Which kernel-level anti-cheat a game ships, if any. OptiScaler and replacement DLLs
-/// change what a game loads, which is exactly what these exist to catch, so a game that
-/// carries one is flagged before anything is installed into it.
-///
-/// Private stand-in: AntiCheat.cs is not in this module's list. Same marker table and the
-/// same Steam install-script check.
-mod anti_cheat {
-    use std::path::Path;
-
-    const EASY_ANTI_CHEAT: &str = "Easy Anti-Cheat";
-    const BATTLEYE: &str = "BattlEye";
-    const DENUVO: &str = "Denuvo Anti-Cheat";
-
-    pub(super) const MARKERS: [(&str, &str); 10] = [
-        ("start_protected_game.exe", EASY_ANTI_CHEAT),
-        ("EasyAntiCheat_EOS.exe", EASY_ANTI_CHEAT),
-        ("EasyAntiCheat_EOS_Setup.exe", EASY_ANTI_CHEAT),
-        ("EasyAntiCheat_x64.dll", EASY_ANTI_CHEAT),
-        ("EasyAntiCheat_Setup.exe", EASY_ANTI_CHEAT),
-        ("BEService.exe", BATTLEYE),
-        ("BEService_x64.exe", BATTLEYE),
-        ("BEClient_x64.dll", BATTLEYE),
-        ("AntiCheatInstaller.exe", DENUVO),
-        ("Elytra-Setup.msi", DENUVO),
-    ];
-
-    /// The anti-cheat named by any of these file names, or `None`.
-    pub(super) fn from_files<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<String> {
-        names.into_iter().find_map(|name| {
-            MARKERS
-                .iter()
-                .find(|(marker, _)| marker.eq_ignore_ascii_case(name))
-                .map(|(_, found)| found.to_string())
-        })
-    }
-
-    /// The anti-cheat a Steam install script in the game's root declares, or `None`. Steam
-    /// installs some anti-cheats on first launch, so their files are not on disk until then
-    /// - but the script that installs them is.
-    pub(super) fn from_steam_install_scripts(root: &Path) -> Option<String> {
-        let entries = match std::fs::read_dir(root) {
-            Ok(e) => e,
-            Err(e) => {
-                crate::log!(
-                    "[AntiCheat] Could not read install scripts in '{}': {e}",
-                    root.display()
-                );
-                return None;
-            }
-        };
-        let mut scripts: Vec<_> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vdf")))
-            .collect();
-        scripts.sort();
-        for vdf in scripts {
-            let text = match std::fs::read(&vdf) {
-                Ok(bytes) => String::from_utf8_lossy(&bytes).to_lowercase(),
-                Err(e) => {
-                    crate::log!(
-                        "[AntiCheat] Could not read install scripts in '{}': {e}",
-                        root.display()
-                    );
-                    return None;
-                }
-            };
-            if text.contains("battleye") {
-                return Some(BATTLEYE.to_string());
-            }
-            if text.contains("easyanticheat") || text.contains("easy anti-cheat") {
-                return Some(EASY_ANTI_CHEAT.to_string());
-            }
-            if text.contains("anticheat") || text.contains("anti-cheat") {
-                return Some("an anti-cheat".to_string());
-            }
-        }
-        None
-    }
-}
-
 // ---------------------------------------------------------------------------------------
 // File collection
 // ---------------------------------------------------------------------------------------
@@ -341,7 +260,7 @@ fn target_file_names() -> std::collections::HashSet<String> {
         .chain(DLSS_FRAME_GEN_NAMES)
         .chain(FSR_NAMES)
         .chain(XESS_NAMES)
-        .chain(anti_cheat::MARKERS.iter().map(|(m, _)| *m))
+        .chain(crate::scan::anticheat::marker_files())
         .chain(catalog::file_names())
         .map(str::to_lowercase)
         .collect();
@@ -783,8 +702,9 @@ pub fn analyze(
     let collected = collect_relevant_files(install_path);
 
     // Collected in the same pass as the upscalers rather than a second walk.
-    analysis.anti_cheat = anti_cheat::from_files(collected.entries().map(|(n, _)| n))
-        .or_else(|| anti_cheat::from_steam_install_scripts(install_path));
+    analysis.anti_cheat = crate::scan::anticheat::from_files(collected.entries().map(|(n, _)| n))
+        .or_else(|| crate::scan::anticheat::from_steam_install_scripts(install_path))
+        .map(str::to_string);
 
     // OptiScaler first, so its installed files can be ignored when looking for native DLLs.
     //
