@@ -4,4 +4,6 @@
 //
 // Rust port of src/UpscalerManager.Core. Each module names the C# files it replaces.
 
+pub mod gpu;
+pub mod input;
 pub mod log;
