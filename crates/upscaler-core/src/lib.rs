@@ -6,6 +6,7 @@
 
 pub mod analyze;
 pub mod archive;
+pub mod backup;
 pub mod components;
 pub mod config;
 pub mod exclusions;
@@ -18,4 +19,5 @@ pub mod models;
 pub mod net;
 pub mod paths;
 pub mod pe;
+pub mod profiles;
 pub mod scan;
