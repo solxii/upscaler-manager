@@ -57,3 +57,9 @@ These apply to every module and override convenience:
   roles and labels on every control), readable, respects the system text size and colour
   scheme, runs well on old and slow hardware. Plain language.
 - **Open:** GPL-3.0-or-later.
+
+## Headless use
+
+The core must work without the UI, so a command-line tool and an optional MCP server can be
+added later as thin layers. Core operations take plain inputs, report progress through a
+callback, return structured results (serde-serializable), and never assume a window.
