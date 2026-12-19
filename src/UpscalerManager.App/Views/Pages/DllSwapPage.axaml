@@ -34,7 +34,7 @@
 
     <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" Margin="0,16,0,0">
       <Button Name="ImportButton" Content="Import…" Click="OnImport"
-              ToolTip.Tip="Add DLLs you already have, or zips holding them. They have to be 64-bit builds of a file this app swaps, and carry a version."/>
+              ToolTip.Tip="Add DLLs you already have, or a zip that contains them. They must be 64-bit, have a version number, and be a file this app can swap."/>
       <TextBlock Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>

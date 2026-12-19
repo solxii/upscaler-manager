@@ -43,12 +43,12 @@ public static class SelfUpdateLauncher
         // would wait on a pid that never exits and relaunch a second instance.
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
         {
-            report("In-app update isn't available here — run update.ps1 from the install folder.");
+            report("In-app update isn't available here. Run update.ps1 from the install folder.");
             _started = false;
             return;
         }
 
-        report("Updating — the app will close and reopen automatically…");
+        report("Updating. The app will close and reopen by itself…");
         var err = manager.StartSelfUpdate();
         if (err is not null)
         {

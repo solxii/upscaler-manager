@@ -56,7 +56,7 @@ public partial class SettingsPage : UserControl, IHostedPage
             // No browser at all is a real possibility in Gaming Mode, so show the
             // address rather than failing silently.
             if (result is null) return;
-            result.Text = $"Could not open a browser ({ex.Message}). The page is at {url}";
+            result.Text = $"Couldn't open a browser ({ex.Message}). The page is at {url}";
             result.IsVisible = true;
         }
     }
@@ -76,7 +76,7 @@ public partial class SettingsPage : UserControl, IHostedPage
         catch (Exception ex)
         {
             if (this.FindControl<TextBlock>("LogPathText") is { } text)
-                text.Text = $"Could not open a file manager ({ex.Message}). "
+                text.Text = $"Couldn't open a file manager ({ex.Message}). "
                           + $"The log is at {UpscalerManager.App.Infrastructure.UiLog.LogFile}";
         }
     }
@@ -127,8 +127,8 @@ public partial class SettingsPage : UserControl, IHostedPage
 
         note.Text = _manager.SwapRepositoryDownloadsEnabled
             ? "Old DLSS, FSR and XeSS builds for swapping · beeradmoore/dlss-swapper"
-            : "Off: swapping still works, with builds already in your games, in releases this "
-              + "app downloaded, or files you import yourself.";
+            : "Off. You can still swap using versions already in your games, in downloaded releases, "
+              + "or files you import.";
     }
 
     /// <summary>Starts on the first control so a controller has somewhere to move from.</summary>
@@ -211,8 +211,8 @@ public partial class SettingsPage : UserControl, IHostedPage
             _manager.GamepadNavigationEnabled = check.IsChecked == true;
             RefreshGamepadStatus();
             SetResult(check.IsChecked == true
-                ? "Controller navigation on — restart the app if no controller responds yet."
-                : "Controller navigation off from the next start.");
+                ? "Controller navigation is on. If your controller doesn't respond, restart the app."
+                : "Controller navigation will be off after a restart.");
         };
 
         RefreshGamepadStatus();
@@ -250,7 +250,7 @@ public partial class SettingsPage : UserControl, IHostedPage
             text.Text = "A controller was found but could not be read. Add your user to the 'input' group " +
                         "(sudo usermod -aG input $USER) and log back in.";
         else
-            text.Text = "No controller detected. Connect one — it is picked up automatically.";
+            text.Text = "No controller detected. Connect one and it will be picked up automatically.";
     }
 
     private void SetupAboutCard()
@@ -292,8 +292,8 @@ public partial class SettingsPage : UserControl, IHostedPage
         {
             var ok = await _manager.ImportNukemFgAsync();
             SetResult(ok
-                ? "Nukem's DLSSG-to-FSR3 DLL imported — select the add-on when installing OptiScaler."
-                : "Import cancelled or the file did not contain dlssg_to_fsr3_amd_is_better.dll.", error: !ok);
+                ? "Nukem's DLSSG-to-FSR3 imported. Tick it under Add-ons when installing OptiScaler."
+                : "Nothing imported: the import was cancelled, or the file didn't contain dlssg_to_fsr3_amd_is_better.dll.", error: !ok);
         }
         catch (Exception ex)
         {
@@ -315,7 +315,7 @@ public partial class SettingsPage : UserControl, IHostedPage
         var check = await _manager.CheckForAppUpdateAsync();
         await lists;
         result.Text = (check.LatestVersion is null
-            ? "Could not reach GitHub (offline or rate-limited)."
+            ? "Couldn't reach GitHub. Check your connection, or try again later."
             : check.UpdateAvailable
                 ? $"v{check.LatestVersion} is available."
                 : $"Up to date (latest is v{check.LatestVersion}).")
@@ -351,8 +351,8 @@ public partial class SettingsPage : UserControl, IHostedPage
             if (i < 0 || i >= MenuKeys.Length) return;
             _manager.MenuShortcutKey = MenuKeys[i].Vk;
             SetResult(MenuKeys[i].Vk is null
-                ? "Menu key reset to OptiScaler's default (Insert)."
-                : $"Menu key set to {MenuKeys[i].Label}. It will be applied on the next install.");
+                ? "Overlay key reset to Insert, OptiScaler's default."
+                : $"Overlay key set to {MenuKeys[i].Label}. Games get it the next time you install OptiScaler in them.");
         };
     }
 
@@ -493,7 +493,7 @@ public partial class SettingsPage : UserControl, IHostedPage
             del.Click += (_, _) =>
             {
                 _manager.DeleteCustomDll(captured);
-                SetResult($"Removed {captured} from the custom-DLL library.");
+                SetResult($"Removed {captured} from your custom DLLs.");
                 RefreshInventory();
             };
             row.Children.Add(del);

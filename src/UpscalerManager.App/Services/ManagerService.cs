@@ -256,8 +256,8 @@ public sealed class ManagerService
         // Behind the omniloader the list is every picked build's, merged at run time.
         if (backend == Fsr4Backend.Omniloader)
             return new FfxVersionOptions(Array.Empty<string>(),
-                "With several builds, the version is picked in OptiScaler's overlay, under FFX Upscaler. "
-                + "The first build you ticked runs until then.");
+                "With several builds, pick the one to use in OptiScaler's overlay, under FFX Upscaler. "
+                + "Until then, the first one you ticked runs.");
 
         var fromGame = FidelityFxProviderScanner.FromDirectory(game.InstallPath);
         FfxProviders? fromInstall = null;
@@ -311,8 +311,8 @@ public sealed class ManagerService
                 + $"({fromGame.FromFile}).",
             (not null, null) => $"From {label} ({fromInstall.FromFile}).",
             (null, not null) => $"From the FidelityFX library already in this game ({fromGame.FromFile}).",
-            _ => "No FidelityFX library could be read yet, so only \u201cnewest\u201d can be offered. "
-                 + "OptiScaler's overlay lists every version the library it loads provides.",
+            _ => "No FidelityFX file could be read yet, so only \u201cnewest\u201d is offered. "
+                 + "OptiScaler's overlay lists every version the loaded file provides.",
         };
 
         return new FfxVersionOptions(versions, explanation);
@@ -1080,8 +1080,8 @@ public sealed class ManagerService
         var assetName = Fsr4ShaderOverrides.AssetFor(generation)!;
         var (release, asset) = ComponentManagementService.PickFsr4OverridesRelease(releases, assetName)
             ?? throw new InvalidOperationException(
-                $"No release of the shader overrides has {assetName} any more — the project has renamed its "
-                + "downloads, and this app needs an update to follow.");
+                $"The shader overrides project no longer publishes {assetName}. It has probably renamed its "
+                + "downloads, and this app needs an update to find them.");
         if (release != releases[0])
             Log.Write($"[FasterFsr4] Newest release {releases[0].Tag} has no {assetName}; using {release.Tag}");
 
@@ -1315,7 +1315,7 @@ public sealed class ManagerService
                     manifest.InstalledDirectories.Add(dir);
         }
 
-        status?.Report($"Installing {modules.Count} FSR build(s) behind the omniloader…");
+        status?.Report($"Installing {modules.Count} FSR build(s), switchable in-game…");
         for (var i = 0; i < modules.Count; i++)
             _install.InstallTrackedFile(game, modules[i].Path, Rel(Path.Combine(buildsDir, names[i])), gameDir,
                 MarkFolders, logTag: "Omniloader");

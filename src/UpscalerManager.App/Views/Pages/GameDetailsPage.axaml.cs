@@ -89,7 +89,7 @@ public partial class GameDetailsPage : UserControl, IHostedPage
 
         if (this.FindControl<TextBlock>("OptiScalerStateText") is { } state)
             state.Text = installed
-                ? $"Installed — {game.OptiscalerVersion ?? "unknown version"}"
+                ? $"Installed: {game.OptiscalerVersion ?? "unknown version"}"
                 : "Not installed";
 
         if (this.FindControl<Button>("InstallButton") is { } install)
@@ -146,8 +146,8 @@ public partial class GameDetailsPage : UserControl, IHostedPage
                          ? string.Empty
                          : "  •  the game has replaced some of them since");
         warning.IsVisible = active.LosesFrameGeneration;
-        warning.Text = "The game's own frame generation does not work with this setup. Undo puts the original back.";
-        button.Content = standing == DllSwapService.SwapStanding.Intact ? "Undo" : "Put back what is still ours";
+        warning.Text = "The game's own frame generation doesn't work with this swap. Undo restores the original files.";
+        button.Content = standing == DllSwapService.SwapStanding.Intact ? "Undo" : "Undo the rest";
     }
 
     private async void OnFsr4Click(object? sender, RoutedEventArgs e)
@@ -215,8 +215,8 @@ public partial class GameDetailsPage : UserControl, IHostedPage
         if (empty is not null)
         {
             empty.IsVisible = slots.Count == 0;
-            empty.Text = "No swappable library is present. A swap upgrades a library the "
-                         + "game already ships; OptiScaler is the route that can add one.";
+            empty.Text = "Nothing to swap. Swapping only replaces DLSS, FSR or XeSS files "
+                         + "the game already has.";
         }
 
         foreach (var slot in slots)
@@ -287,7 +287,7 @@ public partial class GameDetailsPage : UserControl, IHostedPage
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(action, slot.Verdict.Allowed
-            ? $"Every build of {slot.FileName} this app can reach, newest first."
+            ? $"All versions of {slot.FileName} the app can find, newest first."
             : slot.Verdict.Reason);
         action.Click += async (_, _) => await OpenVersionList(slot);
 

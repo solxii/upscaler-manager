@@ -81,7 +81,7 @@ public partial class MainWindow : Window
                 if (banner is null || text is null) return;
                 var canSelf = _manager.CanSelfUpdate;
                 text.Text = $"Upscaler Manager v{check.LatestVersion} is available (you have v{check.CurrentVersion})." +
-                            (canSelf ? "" : " Close the app and run update.sh / update.ps1 from the install folder.");
+                            (canSelf ? "" : " To update, close the app and run update.sh (Linux) or update.ps1 (Windows) from the install folder.");
                 var updateNow = this.FindControl<Button>("UpdateNowButton");
                 if (updateNow is not null) updateNow.IsVisible = canSelf;
                 banner.IsVisible = true;
@@ -101,7 +101,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _vm.StatusText = $"Could not open the browser: {ex.Message} — {_manager.ReleasesPageUrl}";
+            _vm.StatusText = $"Couldn't open a browser ({ex.Message}). The page is at {_manager.ReleasesPageUrl}";
         }
     }
 
@@ -473,7 +473,7 @@ public partial class MainWindow : Window
         // Give clear feedback instead of silently doing nothing when there is no install.
         if (!_manager.HasInstall(row.Game))
         {
-            _vm.StatusText = $"Nothing to revert for {row.Game.Name} (OptiScaler is not installed by this app).";
+            _vm.StatusText = $"Nothing to remove from {row.Game.Name}: OptiScaler wasn't installed there by this app.";
             return;
         }
 
@@ -481,7 +481,7 @@ public partial class MainWindow : Window
         row.IsBusy = true;
         try
         {
-            _vm.StatusText = $"Reverting {row.Game.Name}…";
+            _vm.StatusText = $"Removing OptiScaler from {row.Game.Name}…";
             await _manager.UninstallAsync(row.Game);
             row.Game.IsOptiscalerInstalled = false;
             row.RefreshFromGame();
@@ -489,8 +489,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            row.StatusText = $"Revert failed: {ex.Message}";
-            _vm.StatusText = $"Revert failed: {ex.Message}";
+            row.StatusText = $"Couldn't remove OptiScaler: {ex.Message}";
+            _vm.StatusText = $"Couldn't remove OptiScaler: {ex.Message}";
         }
         finally
         {

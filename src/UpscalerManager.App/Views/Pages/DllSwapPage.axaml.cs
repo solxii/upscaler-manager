@@ -164,8 +164,8 @@ public partial class DllSwapPage : UserControl, IHostedPage
             DllSwapService.SwapStanding.PartlyReplaced => (
                 $"put there by this app, but the game has replaced it in "
                 + $"{DllSwapService.ReplacedCopies(swapped)} of {swapped.Copies.Count} places since",
-                "Put back what is still ours"),
-            _ => ($"in the game now, put there by this app — {swapped.SourceLabel}",
+                "Undo the rest"),
+            _ => ($"in the game now, put there by this app ({swapped.SourceLabel})",
                 swapped.ExistedBefore ? "Put the game's own build back" : "Remove it"),
         };
 
@@ -234,10 +234,10 @@ public partial class DllSwapPage : UserControl, IHostedPage
         if (shown > 1) return string.Empty;
 
         return _manager.SwapRepositoryDownloadsEnabled
-            ? "No other build was found in your games, in the releases this app has downloaded, "
-              + "or in the archive. Import one to add it."
-            : "Archive downloads are off in Settings, so only builds already on your disk are "
-              + "listed. Import one to add it.";
+            ? "No other version was found in your games, in downloaded releases, or in the online archive. "
+              + "Use Import to add one."
+            : "Archive downloads are turned off in Settings, so only versions already on your disk are "
+              + "listed. Use Import to add one.";
     }
 
     /// <summary>
@@ -384,9 +384,9 @@ public partial class DllSwapPage : UserControl, IHostedPage
             var left = _manager.ForgetSwap(_game, swapped);
             return left.Count == 0
                 ? $"{_slot.Definition.Label} is back to the game's own build."
-                : $"Forgot the swap. The {(left.Count == 1 ? "copy" : $"{left.Count} copies")} the "
-                  + "game had already replaced were left as they are, and those originals are now "
-                  + "in Storage to remove.";
+                : $"Swap record cleared. The game had already replaced {(left.Count == 1 ? "one copy" : $"{left.Count} copies")} "
+                  + "itself, so those were left alone. Their backed-up originals can be removed "
+                  + "in Storage.";
         });
 
     /// <summary>

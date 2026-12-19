@@ -193,7 +193,7 @@ public sealed class GameRowViewModel : ViewModelBase
 
     /// <summary>The card tag's tooltip: which anti-cheat, and why it matters here.</summary>
     public string AntiCheatTip => HasAntiCheat
-        ? $"This game ships {Game.AntiCheat}. OptiScaler and replacement DLLs change what the game loads, which is what anti-cheat looks for: playing online with them can get the account banned."
+        ? $"This game uses {Game.AntiCheat}. Anti-cheat can detect OptiScaler and swapped DLLs, and playing online with them can get your account banned."
         : "";
 
 }

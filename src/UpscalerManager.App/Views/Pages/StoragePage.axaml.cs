@@ -61,13 +61,13 @@ public partial class StoragePage : UserControl, IHostedPage
     private static readonly (StorageTier Tier, string Heading, string Blurb)[] Sections =
     {
         (StorageTier.SpentBackup, "Backups no longer in use",
-            "Nothing depends on these: their games have been reverted, or are gone."),
+            "Nothing uses these any more: their games were restored or uninstalled."),
         (StorageTier.Downloaded, "Downloaded components",
-            "Normally downloadable again — though a withdrawn release, especially a beta, may not come back."),
+            "Can usually be downloaded again, though a release that was pulled (often a beta) may not come back."),
         (StorageTier.UserImport, "Files you imported",
-            "These came from you, and this is the only copy."),
+            "You imported these, and this is the only copy."),
         (StorageTier.LiveBackup, "Backups in use",
-            "Revert restores from here and has nowhere else to look. Revert a game and its backup moves up a section."),
+            "The only copy of each game's original files. Remove OptiScaler from a game and its backup moves to the section above."),
     };
 
     private void Refresh()
@@ -240,7 +240,7 @@ public partial class StoragePage : UserControl, IHostedPage
             }
             else
             {
-                SetStatus($"Could not remove {item.Label}. It may be in use.");
+                SetStatus($"Couldn't remove {item.Label}. It may be in use.");
             }
         };
         return button;
@@ -264,8 +264,8 @@ public partial class StoragePage : UserControl, IHostedPage
             SetStatus($"Reverting {item.Label}…");
             var ok = await _revertGame!(item.GameDirectory!);
             SetStatus(ok
-                ? $"Reverted {item.Label}. Its backup can now be removed."
-                : $"Could not revert {item.Label}. Try it from the game's Details page.");
+                ? $"Restored {item.Label}. Its backup can now be removed."
+                : $"Couldn't restore {item.Label}. Try Remove on the game's page.");
             Refresh();
         };
         return button;
@@ -285,8 +285,8 @@ public partial class StoragePage : UserControl, IHostedPage
             Foreground = Brush("BrTextSecondary"),
         };
         ToolTip.SetTip(hint,
-            "Each swapped DLL is reverted separately, from the game's own page. " +
-            "Once none is swapped, this backup moves to the section above and can be removed.");
+            "Undo each swapped DLL on the game's page. " +
+            "Once none are swapped, this backup moves to the section above and can be removed.");
         return hint;
     }
 

@@ -79,29 +79,29 @@ public static class UpscalerChoice
     public static readonly IReadOnlyList<Choice> All = new[]
     {
         new Choice(AutoId, "Whatever OptiScaler picks", string.Empty,
-            "OptiScaler decides per game and per API. Its own default, and the right answer when you have no particular preference.",
+            "OptiScaler chooses for each game and graphics API. A good default if you have no preference.",
             new UpscalerCodes("auto", "auto", "auto")),
 
         new Choice(FidelityFxId, "FSR (FidelityFX)", "AMD",
-            "AMD's modern upscaler: FSR 2.3, 3.1 and 4.x all live behind this one choice. Which version runs depends on the upscaler module present — pick that below.",
+            "AMD's current upscaler. FSR 2.3, 3.1 and 4.x are all under this option; pick the version below.",
             new UpscalerCodes("ffx", "ffx_12", "ffx"),
             new UpscalerCodes("fsr31", "fsr31_12", "fsr31_12")),
 
         new Choice("dlss", "DLSS", "Nvidia",
-            "Nvidia's own upscaler, run as itself rather than translated. Needs a GeForce RTX card — OptiScaler hides this option on anything else, and so does this screen.",
+            "Nvidia's own upscaler. Needs a GeForce RTX card, so it's hidden on other GPUs.",
             new UpscalerCodes("dlss", "dlss", "dlss"),
             RequiresGpuVendor: "Nvidia"),
 
         new Choice("xess", "XeSS", "Intel",
-            "Intel's upscaler. Runs on any modern GPU, not just Intel Arc, and recent builds are competitive. On DX11 it goes through OptiScaler's DX12 compatibility layer, which avoids Intel-only native XeSS.",
+            "Intel's upscaler. Runs on most modern GPUs, not just Intel Arc. In DirectX 11 games it runs through OptiScaler's DirectX 12 layer.",
             new UpscalerCodes("xess", "xess_12", "xess")),
 
         new Choice("fsr22", "FSR 2.2", "AMD",
-            "The older FSR 2.2 backend. Worth trying when a game misbehaves with the modern FidelityFX path.",
+            "The older FSR 2.2. Try it if a game has problems with the current FSR.",
             new UpscalerCodes("fsr22", "fsr22_12", "fsr22")),
 
         new Choice("fsr21", "FSR 2.1", "AMD",
-            "The oldest FSR backend OptiScaler carries. A fallback for stubborn games rather than a quality choice.",
+            "The oldest FSR in OptiScaler. A fallback for games that won't work otherwise.",
             new UpscalerCodes("fsr21", "fsr21_12", "fsr21")),
     };
 

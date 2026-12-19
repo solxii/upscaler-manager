@@ -26,10 +26,10 @@
             <Button Grid.Column="1" Name="InstallButton" Classes="BtnPrimary"
  Content="Install OptiScaler" Click="OnInstallClick"
  VerticalAlignment="Center"
-                    ToolTip.Tip="Choose the version, the upscaler to run and the add-ons, and see exactly what will change before anything is written."/>
+                    ToolTip.Tip="Pick the OptiScaler version, upscaler and add-ons. You'll see every file that changes before anything is written."/>
             <Button Grid.Column="2" Name="RevertButton" Classes="BtnDanger" Content="Remove"
  Margin="8,0,0,0" Click="OnRevertClick" VerticalAlignment="Center"
-                    ToolTip.Tip="Put back the files that were here before and remove everything the install added."/>
+                    ToolTip.Tip="Removes everything the install added and puts back the game's original files."/>
           </Grid>
         </Border>
 
@@ -48,7 +48,7 @@
  Foreground="{StaticResource BrWarning}"/>
             </StackPanel>
             <Button Grid.Column="1" Name="Fsr4Button" Click="OnFsr4Click" VerticalAlignment="Center"
-                    ToolTip.Tip="Put an FSR 4 build in place of the FidelityFX files this game ships. OptiScaler is not involved."/>
+                    ToolTip.Tip="Replaces the game's own FidelityFX files with an FSR 4 build, without OptiScaler."/>
           </Grid>
         </Border>
 
@@ -80,7 +80,7 @@
               <TextBlock Name="NoComponentsText" IsVisible="False" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"
- Text="No upscaling technology found. Installing OptiScaler adds it."/>
+ Text="No DLSS, FSR or XeSS files found in this game's folder."/>
             </StackPanel>
             <StackPanel Name="ConfigList" Spacing="6"/>
           </StackPanel>
@@ -91,7 +91,7 @@
 
     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,16,0,0">
       <Button Name="RescanButton" Content="Re-scan this game" Click="OnRescanClick"
-              ToolTip.Tip="Read the game folder again — use this after changing files by hand."/>
+              ToolTip.Tip="Check the game folder again. Use this after changing files by hand."/>
       <Button Content="Back to games" Click="OnCloseClick" IsCancel="True"
               ToolTip.Tip="Back to the game list (Esc, or B on a controller)."/>
     </StackPanel>

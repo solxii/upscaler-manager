@@ -14,7 +14,7 @@
         <Border Classes="Card">
           <StackPanel Spacing="4">
             <CheckBox Name="GamepadCheck" Content="Controller navigation"
-                      ToolTip.Tip="Drive the whole app with a controller: D-pad or left stick to move, right stick to scroll, A to open or confirm, B to go back. Reads the controller directly; if Steam Input is already mapping it to the keyboard, that is detected and left alone. Takes effect on the next start."/>
+                      ToolTip.Tip="Use the whole app with a controller: D-pad or left stick to move, right stick to scroll, A to select, B to go back. If Steam Input already maps your controller to keys, the app leaves that alone. Applies after a restart."/>
             <TextBlock Name="GamepadStatusText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -25,7 +25,7 @@
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="OptiScaler overlay key" VerticalAlignment="Center"/>
             <ComboBox Grid.Column="1" Name="MenuKeyCombo" MinWidth="220"
-                      ToolTip.Tip="The key that opens OptiScaler's overlay in game, written as [Menu] ShortcutKey on every install. The default is Insert, which not every keyboard has."/>
+                      ToolTip.Tip="The key that opens OptiScaler's overlay in a game. It's saved in OptiScaler.ini each time you install. The default is Insert, which some keyboards don't have."/>
           </Grid>
         </Border>
 
@@ -38,7 +38,7 @@
             <StackPanel Spacing="2">
               <CheckBox Name="ChkRepositoryDownloads" Content="DLSS Swapper archive"
  IsCheckedChanged="OnSourceChanged"
-                        ToolTip.Tip="A third-party mirror of shipped builds, hosted by the DLSS Swapper project — the only source for old DLSS releases and for AMD's FidelityFX runtimes. Downloads are checked against the hashes its index publishes. Builds already on your disk are always offered and need no network."/>
+                        ToolTip.Tip="An archive of official DLSS, FSR and XeSS releases, run by the DLSS Swapper project. It's the only source for old DLSS versions and for AMD's FidelityFX files. Every download is checked against the archive's published checksums. Versions already on your disk are always listed, even offline."/>
               <TextBlock Name="RepositoryNoteText" TextWrapping="Wrap" Margin="28,0,0,0"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -47,7 +47,7 @@
             <StackPanel Spacing="2">
               <CheckBox Name="ChkOptiScalerExtras" Content="OptiScaler Client extras"
  IsCheckedChanged="OnSourceChanged"
-                        ToolTip.Tip="Agustinm28/OptiScaler-Extras, from the author of OptiScaler Client. Community FSR 4 INT8 builds, offered under Files to install for cards whose driver has no FSR 4."/>
+                        ToolTip.Tip="Community FSR 4 INT8 builds from Agustinm28/OptiScaler-Extras, by the author of OptiScaler Client. Offered when installing, for cards whose driver doesn't include FSR 4."/>
               <TextBlock Text="FSR 4 INT8 builds for cards without FSR 4 · Agustinm28/OptiScaler-Extras"
  TextWrapping="Wrap" Margin="28,0,0,0"
  FontSize="{StaticResource SizeCaption}"
@@ -57,7 +57,7 @@
             <StackPanel Spacing="2">
               <CheckBox Name="ChkFsr4ShaderOverrides" Content="FSR 4 shader overrides"
  IsCheckedChanged="OnSourceChanged"
-                        ToolTip.Tip="zgauthier2000/fsr4-shader-performance-overrides. AMD's FSR 4.1.1 with its slowest shaders rewritten: the exact build keeps AMD's image byte for byte and is about 25–30% cheaper at 4K on RX 7000; the lossy build is about twice as fast and softens the image. AMD's GPU check is lifted in every build, so they are never offered on RX 9000."/>
+                        ToolTip.Tip="AMD's FSR 4.1.1 with its slowest shaders rewritten, from zgauthier2000/fsr4-shader-performance-overrides. Exact gives the same image as AMD's and runs about 25–30% faster at 4K on an RX 7000. Lossy is about twice as fast but softer. Not offered on RX 9000 cards."/>
               <TextBlock Text="Faster FSR 4.1.1 for RX 7000, RX 6000, integrated graphics and the Steam Deck · zgauthier2000/fsr4-shader-performance-overrides"
  TextWrapping="Wrap" Margin="28,0,0,0"
  FontSize="{StaticResource SizeCaption}"
@@ -75,7 +75,7 @@
             </StackPanel>
             <Button Grid.Column="1" Name="StorageButton" Content="Manage storage  &#x203A;"
  VerticalAlignment="Center" Click="OnManageStorage"
-                    ToolTip.Tip="Everything the app has written to disk, with sizes, grouped by how safe each thing is to remove. Nothing is deleted automatically."/>
+                    ToolTip.Tip="Everything the app has saved to disk, with sizes, grouped by how safe it is to delete. Nothing is deleted unless you choose to."/>
           </Grid>
         </Border>
 
@@ -103,12 +103,12 @@
  Foreground="{StaticResource BrTextSecondary}"/>
             <TextBlock TextWrapping="Wrap" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"
- Text="AMD ships FSR 4 in its driver: amdxcffx64.dll for DirectX 12 and amdvkffx64.dll for Vulkan. Driver 26.10.1 and newer carry every model, the RX 6000 and integrated-graphics ones included. They are AMD's files and are never downloaded here: point this at AMD's driver installer, an unpacked driver, or the files themselves. Linux needs them; on Windows your installed driver already has them."/>
+ Text="AMD's driver includes FSR 4 in two files: amdxcffx64.dll (DirectX 12) and amdvkffx64.dll (Vulkan). Driver 26.10.1 and newer include every model, including those for RX 6000 and integrated graphics. This app never downloads them. Import them from AMD's driver installer, an unpacked driver folder, or the files themselves. You need them on Linux. On Windows, your installed driver already has them."/>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Name="ImportAmdDriverButton" Content="Installer or files…" Click="OnImportAmdDriverFiles"
-                      ToolTip.Tip="Pick AMD's driver installer (.exe), an archive, or amdxcffx64.dll / amdvkffx64.dll themselves. Only those two files are taken; each is checked to be AMD's driver file."/>
+                      ToolTip.Tip="Pick AMD's driver installer (.exe), an archive, or the two DLLs. Only amdxcffx64.dll and amdvkffx64.dll are kept, and each is checked to be an AMD driver file."/>
               <Button Content="Unpacked driver folder…" Click="OnImportAmdDriverFolder"
-                      ToolTip.Tip="Pick a folder an AMD driver was unpacked into. It is searched all the way down."/>
+                      ToolTip.Tip="Pick the folder an AMD driver was unpacked into. Subfolders are searched too."/>
             </StackPanel>
             <StackPanel Name="AmdDriverList" Spacing="4"/>
 
@@ -118,7 +118,7 @@
  Foreground="{StaticResource BrTextSecondary}"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="Import the DLL…" Click="OnImportNukemFg"
-                      ToolTip.Tip="Pick dlssg_to_fsr3_amd_is_better.dll, or the archive it came in. It cannot be downloaded for you, so it is imported once and then offered on every install."/>
+                      ToolTip.Tip="Pick dlssg_to_fsr3_amd_is_better.dll or the archive it came in. The app can't download it for you. Import it once and it's available for every install."/>
               <TextBlock Name="NukemStatusText" VerticalAlignment="Center"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -131,7 +131,7 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBox Name="ProfileNameBox" Width="220" PlaceholderText="Name (optional)"/>
               <Button Content="Import .ini…" Click="OnImportIni"
-                      ToolTip.Tip="Pick an OptiScaler.ini. It is saved under the name given and can be chosen when installing; blank uses the file name."/>
+                      ToolTip.Tip="Pick an OptiScaler.ini to save as a profile you can choose when installing. If the name is left blank, the file name is used."/>
             </StackPanel>
             <StackPanel Name="IniProfilesList" Spacing="4"/>
 
@@ -141,11 +141,11 @@
  Foreground="{StaticResource BrTextSecondary}"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="Files…" Click="OnImportDlls"
-                      ToolTip.Tip="Pick one or more .dll files. Each is checked as a 64-bit Windows DLL before it is kept."/>
+                      ToolTip.Tip="Pick one or more .dll files. Each one is checked to be a 64-bit Windows DLL."/>
               <Button Content="Folder…" Click="OnImportDllFolder"
-                      ToolTip.Tip="Pick a folder — every 64-bit DLL inside it is imported, and the largest copy of a duplicated name wins."/>
+                      ToolTip.Tip="Pick a folder. Every 64-bit DLL inside it is imported. If a name appears more than once, the largest file is kept."/>
               <Button Content="Archive…" Click="OnImportDllArchive"
-                      ToolTip.Tip="Pick a .zip, .7z or .rar — every 64-bit DLL inside it is imported."/>
+                      ToolTip.Tip="Pick a .zip, .7z or .rar. Every 64-bit DLL inside it is imported."/>
             </StackPanel>
             <StackPanel Name="CustomDllsList" Spacing="4"/>
           </StackPanel>
@@ -158,12 +158,12 @@
  Foreground="{StaticResource BrTextSecondary}"/>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Name="OpenLogButton" Content="Open the log folder" Click="OnOpenLogFolder"
-                      ToolTip.Tip="Everything the app did this session and last, written as it happens. Attach it to a bug report — it is what makes an install that went wrong diagnosable."/>
+                      ToolTip.Tip="Logs from this session and the previous one. Please attach them to bug reports: they show what happened during an install."/>
               <Button Content="Check for updates" Click="OnCheckAppUpdate"
-                      ToolTip.Tip="Asks GitHub whether a newer release of this app exists."/>
+                      ToolTip.Tip="Checks GitHub for a newer version of this app."/>
               <Button Name="UpdateNowButton" Classes="BtnPrimary" Content="Update now" IsEnabled="False"
  Click="OnUpdateNow"
-                      ToolTip.Tip="Downloads and applies the update, then restarts — no terminal, so it works in Steam Gaming Mode. Your settings, imports, profiles and backups are kept."/>
+                      ToolTip.Tip="Downloads the update and restarts the app. No terminal needed, so it works in Steam Gaming Mode. Your settings, imports, profiles and backups are kept."/>
             </StackPanel>
             <TextBlock Name="AppUpdateResultText" TextWrapping="Wrap" IsVisible="False"
  FontSize="{StaticResource SizeCaption}"
@@ -171,7 +171,7 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Name="SupportButton" Content="Support the project  &#x2197;"
  Click="OnOpenSupportPage"
-                      ToolTip.Tip="Optional, and nothing here is gated behind it. Opens the project's page in your browser."/>
+                      ToolTip.Tip="Opens the project's support page in your browser. Entirely optional: every feature is free."/>
               <TextBlock Name="SupportResultText" VerticalAlignment="Center"
  FontSize="{StaticResource SizeCaption}" TextWrapping="Wrap" IsVisible="False"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -189,7 +189,7 @@
  Margin="0,0,12,0" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
       <Button Grid.Column="1" Content="Back to games" Click="OnClose" IsCancel="True"
-              ToolTip.Tip="Back to the game list (Esc, or B on a controller). Everything here saves as you change it."/>
+              ToolTip.Tip="Back to the game list (Esc, or B on a controller). Settings are saved as you change them."/>
     </Grid>
   </Grid>
 </UserControl>

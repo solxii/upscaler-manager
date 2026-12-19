@@ -80,8 +80,8 @@ public partial class InstallPage : UserControl, IHostedPage
         {
             this.FindControl<Border>("AntiCheatBox")!.IsVisible = true;
             this.FindControl<TextBlock>("AntiCheatText")!.Text =
-                $"This game ships {game.AntiCheat}. OptiScaler changes what the game loads, which is "
-                + "what anti-cheat looks for — use it offline only, or the account can be banned.";
+                $"This game uses {game.AntiCheat}. Anti-cheat can detect OptiScaler, so only play offline "
+                + "with it installed, or your account may be banned.";
         }
 
         SetupBackendOptions();
@@ -148,10 +148,10 @@ public partial class InstallPage : UserControl, IHostedPage
         var spoofCombo = this.FindControl<ComboBox>("SpoofCombo")!;
         spoofCombo.ItemsSource = new[]
         {
-            "Off — the game sees your real GPU",
-            "On — the game is told it has an RTX 4090",
+            "Off: the game sees your real GPU",
+            "On: the game thinks it has an RTX 4090",
             "Let OptiScaler decide",
-            "Patch the game instead — OptiPatcher",
+            "Patch the game instead (OptiPatcher)",
         };
         spoofCombo.SelectedIndex = 0;
         spoofCombo.SelectionChanged += (s, e) =>
@@ -165,7 +165,7 @@ public partial class InstallPage : UserControl, IHostedPage
         if (!_manager.IsNukemFgCached)
         {
             nukem.IsEnabled = false;
-            nukem.Content = "Nukem DLSSG-to-FSR3 — DLL not imported (Settings)";
+            nukem.Content = "Nukem DLSSG-to-FSR3 (import the DLL in Settings first)";
         }
         nukem.IsCheckedChanged += (_, e) =>
         {
@@ -267,16 +267,16 @@ public partial class InstallPage : UserControl, IHostedPage
 
         if (_channel == "RbChannelNightly" && _nightlies.Count > 0)
         {
-            items.Add(new ComboBoxItem { Content = $"Latest nightly — {OptiScalerChannels.Describe(_nightlies[0])}", Tag = _nightlies[0] });
+            items.Add(new ComboBoxItem { Content = $"Latest nightly ({OptiScalerChannels.Describe(_nightlies[0])})", Tag = _nightlies[0] });
             items.AddRange(_nightlies.Select(v => new ComboBoxItem { Content = OptiScalerChannels.Describe(v), Tag = v }));
-            note.Text = "Built from OptiScaler's development branch every day and published untested. "
-                        + "New features land here first: OptiScaler 10's FSR 4 model picker and Vulkan FSR 4 are "
-                        + "nightly-only until it ships.";
+            note.Text = "Built every day from OptiScaler's latest code and published without testing. "
+                        + "New features arrive here first: OptiScaler 10's FSR 4 model picker and Vulkan FSR 4 "
+                        + "are only in nightlies until OptiScaler 10 is released.";
             note.IsVisible = true;
         }
         else if (_channel == "RbChannelBeta" && _betas.Count > 0)
         {
-            items.Add(new ComboBoxItem { Content = $"Latest beta — {_betas[0]}", Tag = _betas[0] });
+            items.Add(new ComboBoxItem { Content = $"Latest beta ({_betas[0]})", Tag = _betas[0] });
             items.AddRange(_betas.Select(v => new ComboBoxItem { Content = v, Tag = v }));
             note.IsVisible = false;
         }
@@ -317,26 +317,26 @@ public partial class InstallPage : UserControl, IHostedPage
         note.Text = CurrentSpoofMethod() switch
         {
             SpoofMethod.On =>
-                "Writes Dxgi=true. This is what unlocks a DLSS option the game hides from "
-                + "AMD and Intel; OptiScaler then drives FSR or XeSS through it.",
+                "Sets Dxgi=true. Unlocks a DLSS option the game hides on AMD and Intel cards; "
+                + "OptiScaler then runs FSR or XeSS through it.",
             SpoofMethod.Auto =>
-                "Writes Dxgi=auto. " + DefaultSpoofReads(),
+                "Sets Dxgi=auto. " + DefaultSpoofReads(),
             SpoofMethod.OptiPatcher =>
-                "Patches the game's vendor checks in memory and leaves Dxgi at auto, which "
-                + "OptiScaler turns off itself once the patch lands. Only games on "
-                + "OptiPatcher's list can be patched — the overlay title shows (OP) when it worked.",
-            _ => "Writes Dxgi=false. Turn it on only if this game's DLSS option is hidden "
-                + "— a game that offers FSR or XeSS needs no lie, and some crash with one.",
+                "Patches the game's GPU check in memory and leaves Dxgi on auto (OptiScaler turns it "
+                + "off once the patch works). Only works for games OptiPatcher supports. "
+                + "The overlay title shows (OP) when it worked.",
+            _ => "Sets Dxgi=false. Turn it on only if this game hides its DLSS option. Games that already "
+                + "offer FSR or XeSS don't need it, and some crash with it.",
         };
     }
 
     /// <summary>What OptiScaler's own default comes out as, named for this machine's GPU.</summary>
     private string DefaultSpoofReads() => _manager.DetectPrimaryGpu()?.Vendor switch
     {
-        GpuVendor.AMD => "On for your AMD GPU, minus the games OptiScaler knows it breaks.",
-        GpuVendor.Intel => "On for your Intel GPU, minus the games OptiScaler knows it breaks.",
-        GpuVendor.NVIDIA => "Off for your Nvidia GPU — there is nothing to spoof.",
-        _ => "On for AMD and Intel, off for Nvidia, minus the games OptiScaler knows it breaks.",
+        GpuVendor.AMD => "On for your AMD GPU, except in games OptiScaler knows it breaks.",
+        GpuVendor.Intel => "On for your Intel GPU, except in games OptiScaler knows it breaks.",
+        GpuVendor.NVIDIA => "Off for your Nvidia GPU, which doesn't need it.",
+        _ => "On for AMD and Intel, off for Nvidia, except in games OptiScaler knows it breaks.",
     };
 
     /// <summary>
@@ -352,16 +352,16 @@ public partial class InstallPage : UserControl, IHostedPage
         {
             faster.IsEnabled = false;
             faster.Content = _manager.GpuGeneration == RadeonGeneration.Rdna4
-                ? "Faster FSR 4.1.1 — not for RX 9000"
-                : "Faster FSR 4.1.1 — not for this GPU";
+                ? "Faster FSR 4.1.1 (not available on RX 9000)"
+                : "Faster FSR 4.1.1 (not available on this GPU)";
             ToolTip.SetTip(faster, refused);
         }
 
         var kind = this.FindControl<ComboBox>("FasterKindCombo")!;
         kind.ItemsSource = new[]
         {
-            "Exact — the same image as AMD's",
-            "Lossy — about twice as fast, softer",
+            "Exact: same image as AMD's",
+            "Lossy: about twice as fast, softer",
         };
         kind.SelectedIndex = 0;
         kind.SelectionChanged += (s, e) => { UpdateFasterNote(); OnOptionChanged(s, e); };
@@ -581,13 +581,13 @@ public partial class InstallPage : UserControl, IHostedPage
         // These builds are cut from the RX 7000 model; since driver 26.10.1 AMD has one of
         // its own for RX 6000, and which is better there is not settled.
         var rx6000 = generation == RadeonGeneration.Rdna2
-            ? " AMD's own RX 6000 model (driver 26.10.1) may suit this card better: compare them with \u201cSeveral FSR builds\u201d."
+            ? " AMD's own RX 6000 model (driver 26.10.1) may look better on this card. To compare them, use \u201cSeveral builds, switchable in-game\u201d."
             : "";
         note.Text = CurrentFasterKind() == FasterFsr4Kind.Lossy
-            ? $"The build for {RadeonGenerations.Describe(generation)}. Changes the image: softer, and frame "
-              + $"times alternate between short and long. OptiScaler's overlay names it {label} when it is the one running." + rx6000
-            : $"The build for {RadeonGenerations.Describe(generation)}, with AMD's image unchanged. "
-              + $"OptiScaler's overlay names it {label} when it is the one running." + rx6000;
+            ? $"The build for {RadeonGenerations.Describe(generation)}. Softer image and uneven frame pacing. "
+              + $"OptiScaler's overlay shows it as {label} while it's running." + rx6000
+            : $"The build for {RadeonGenerations.Describe(generation)}, with the same image as AMD's. "
+              + $"OptiScaler's overlay shows it as {label} while it's running." + rx6000;
     }
 
     private Fsr4Backend CurrentBackend()
@@ -672,7 +672,7 @@ public partial class InstallPage : UserControl, IHostedPage
         combo.Items.Add(new ComboBoxItem
         {
             Content = options.Versions.Count > 0
-                ? $"Newest available — FSR {options.Versions[0]} (recommended)"
+                ? $"Newest available: FSR {options.Versions[0]} (recommended)"
                 : "Newest available (recommended)",
             Tag = (int?)0,
         });

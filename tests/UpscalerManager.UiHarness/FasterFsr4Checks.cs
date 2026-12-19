@@ -72,7 +72,7 @@ internal sealed partial class Harness
         await OpenInstallFor("Stellar Blade");
         var faster = Named<RadioButton>("RbFaster");
         Check("refused on RX 9000", faster.IsVisible && !faster.IsEnabled);
-        Check("  saying so where the option is", faster.Content as string ?? "", "Faster FSR 4.1.1 — not for RX 9000");
+        Check("  saying so where the option is", faster.Content as string ?? "", "Faster FSR 4.1.1 (not available on RX 9000)");
         await BackAsync();
         await BackAsync();
     }

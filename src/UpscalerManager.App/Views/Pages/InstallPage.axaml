@@ -27,14 +27,14 @@
           <StackPanel Grid.Row="0" Grid.Column="1" Spacing="6">
             <StackPanel Orientation="Horizontal" Spacing="14">
               <RadioButton Name="RbChannelStable" GroupName="Channel" Content="Stable" IsChecked="True"
-                           ToolTip.Tip="OptiScaler's releases."/>
+                           ToolTip.Tip="OptiScaler's official releases."/>
               <RadioButton Name="RbChannelBeta" GroupName="Channel" Content="Beta"
-                           ToolTip.Tip="Pre-releases: builds on their way to the next release."/>
+                           ToolTip.Tip="Test versions of the next release."/>
               <RadioButton Name="RbChannelNightly" GroupName="Channel" Content="Nightly"
-                           ToolTip.Tip="A build of OptiScaler's development branch, made every day and not tested before it is published."/>
+                           ToolTip.Tip="Built every day from OptiScaler's latest code. Not tested before release."/>
             </StackPanel>
             <ComboBox Name="OptiScalerVersionCombo" MinWidth="260" HorizontalAlignment="Left"
-                      ToolTip.Tip="Which OptiScaler release to install. Older ones are offered for troubleshooting, or to reproduce a setup that worked."/>
+                      ToolTip.Tip="Which OptiScaler version to install. Older versions are listed in case a newer one causes problems."/>
             <TextBlock Name="ChannelNoteText" TextWrapping="Wrap" IsVisible="False"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -44,7 +44,7 @@
  Margin="0,10,12,0" Foreground="{StaticResource BrTextSecondary}"/>
           <ComboBox Grid.Row="1" Grid.Column="1" Name="UpscalerCombo" MinWidth="260" Margin="0,10,0,0"
  HorizontalAlignment="Left" SelectionChanged="OnOptionChanged"
-                    ToolTip.Tip="The upscaler a game asks for need not be the one it gets — this is what OptiScaler is for. The same list its own overlay offers, and you can change it in-game at any time."/>
+                    ToolTip.Tip="The upscaler OptiScaler runs, whichever one the game asks for. You can change it any time in OptiScaler's in-game overlay."/>
           <TextBlock Grid.Row="2" Grid.Column="1" Name="UpscalerNoteText" Margin="0,4,0,0"
  FontSize="{StaticResource SizeCaption}" TextWrapping="Wrap"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -53,7 +53,7 @@
  Margin="0,14,12,0" Foreground="{StaticResource BrTextSecondary}"/>
           <StackPanel Grid.Row="3" Grid.Column="1" Spacing="6" Margin="0,12,0,0">
             <RadioButton Name="RbAmdDriver" GroupName="Fsr4" IsVisible="False"
-                         ToolTip.Tip="AMD's own FSR 4, from the amdxcffx64.dll (DirectX 12) and amdvkffx64.dll (Vulkan) you imported in Settings. They go next to OptiScaler, which loads them before the driver's own. Needed on Linux, where there is no AMD driver to find them in; on Windows your installed driver already provides them."/>
+                         ToolTip.Tip="AMD's own FSR 4, from the driver files you imported in Settings (amdxcffx64.dll for DirectX 12, amdvkffx64.dll for Vulkan). They're placed next to OptiScaler. Needed on Linux. On Windows, your installed driver already provides them."/>
             <StackPanel Name="AmdDriverVersionPanel" Orientation="Horizontal" Spacing="8"
  Margin="26,0,0,0" IsVisible="False">
               <TextBlock Text="Files" VerticalAlignment="Center"
@@ -61,35 +61,35 @@
               <ComboBox Name="AmdDriverVersionCombo" MinWidth="200"/>
             </StackPanel>
             <RadioButton Name="RbDefault" GroupName="Fsr4" Content="OptiScaler's own"
-                         ToolTip.Tip="Install the release exactly as it ships. It bundles the newest FSR upscaler it can hook and hooks the game's own DLSS and XeSS where present, so this is right on any GPU unless you have a reason to replace a file."/>
+                         ToolTip.Tip="OptiScaler as released, with the FSR it includes. It also uses the game's own DLSS and XeSS files where present. The right choice unless you have a reason to change a file."/>
             <RadioButton Name="RbCustomMerged" GroupName="Fsr4" Content="Your custom DLLs"
-                         ToolTip.Tip="Your imported DLLs overlaid on the install: names OptiScaler ships are swapped in place, unknown ones are added alongside. Import them in Settings. OptiScaler can only hook FSR binaries it has patterns for, so a mismatched upscaler build silently disables FSR 4."/>
+                         ToolTip.Tip="Adds the DLLs you imported in Settings. Files with the same name as OptiScaler's replace them; the rest are added. If OptiScaler doesn't recognise your FSR file, FSR 4 won't load, and no error is shown."/>
             <RadioButton Name="RbInt8" GroupName="Fsr4" Content="FSR 4 INT8 community build"
-                         ToolTip.Tip="A community FSR 4 INT8 build from github.com/Agustinm28/OptiScaler-Extras — a third-party repo, not part of OptiScaler. This is the route to FSR 4 without a driver that provides it."/>
+                         ToolTip.Tip="A community FSR 4 INT8 build from github.com/Agustinm28/OptiScaler-Extras, not part of OptiScaler. Lets FSR 4 run on cards whose driver doesn't provide it."/>
             <StackPanel Name="Int8VersionPanel" Orientation="Horizontal" Spacing="8"
  Margin="26,0,0,0" IsVisible="False">
               <TextBlock Text="Build" VerticalAlignment="Center"
  Foreground="{StaticResource BrTextSecondary}"/>
               <ComboBox Name="Int8VersionCombo" MinWidth="200"
-                        ToolTip.Tip="Every release that repo publishes, newest first. Entries marked pre-release are builds its author has not declared stable."/>
+                        ToolTip.Tip="All releases from that project, newest first. Pre-releases haven't been marked stable by their author."/>
             </StackPanel>
             <RadioButton Name="RbFaster" GroupName="Fsr4" Content="Faster FSR 4.1.1 (shader overrides)"
-                         ToolTip.Tip="AMD's FSR 4.1.1 with its slowest shaders rewritten, from github.com/zgauthier2000/fsr4-shader-performance-overrides — a third-party project. It replaces the FSR 4.1.1 upscaler OptiScaler installs, with the build made for your GPU. Turn it on under Settings → Sources."/>
+                         ToolTip.Tip="AMD's FSR 4.1.1 with its slowest shaders rewritten, from github.com/zgauthier2000/fsr4-shader-performance-overrides (not part of OptiScaler). Replaces OptiScaler's FSR 4.1.1 with the build for your GPU. Turn it on in Settings, under Sources."/>
             <StackPanel Name="FasterPanel" Spacing="4" Margin="26,0,0,0" IsVisible="False">
               <ComboBox Name="FasterKindCombo" MinWidth="260"
-                        ToolTip.Tip="Exact keeps AMD's image byte for byte. Lossy is about twice as fast as AMD's, at the cost of a softer image and frame times that alternate between short and long."/>
+                        ToolTip.Tip="Exact: the same image as AMD's FSR. Lossy: about twice as fast, but softer and with uneven frame pacing."/>
               <TextBlock Name="FasterNoteText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
             </StackPanel>
             <RadioButton Name="RbOmni" GroupName="Fsr4" Content="Several builds, switchable in-game (experimental)"
-                         ToolTip.Tip="Puts the omniloader in place of OptiScaler's FSR upscaler. It loads every build you tick, and OptiScaler's overlay lists all their versions under FFX Upscaler, so you can switch between them without restarting the game."/>
+                         ToolTip.Tip="Installs a small loader in place of OptiScaler's FSR file. It loads every build you tick, and OptiScaler's overlay lists them under FFX Upscaler, so you can switch without restarting the game."/>
             <StackPanel Name="OmniPanel" Spacing="4" Margin="26,0,0,0" IsVisible="False">
               <StackPanel Name="OmniList" Spacing="2"/>
               <TextBlock Name="OmniNoteText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"
- Text="The first build ticked runs until you pick another in OptiScaler's overlay, under FFX Upscaler. Experimental: OptiScaler's FSR 4 model override does not reach builds behind the omniloader."/>
+ Text="The first ticked build runs until you pick another in OptiScaler's overlay, under FFX Upscaler. Experimental: the FSR 4 model setting under Advanced doesn't apply to these builds."/>
             </StackPanel>
             <TextBlock Name="Fsr4SourceNoteText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
@@ -98,7 +98,7 @@
             <StackPanel Name="ImportDriverHint" Spacing="6" IsVisible="False">
               <TextBlock TextWrapping="Wrap" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"
- Text="AMD's newest FSR 4, with a model for every Radeon, is in AMD's driver files. They are never downloaded here: import them from AMD's driver installer, or an archive or folder that holds them."/>
+ Text="AMD's newest FSR 4, with a model for every Radeon, comes in AMD's driver files. This app never downloads them. Import them from AMD's driver installer, or an archive or folder that contains them."/>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Name="ImportDriverButton" Content="Import AMD driver files…" Click="OnImportDriverFiles"/>
                 <TextBlock Name="ImportDriverStatus" VerticalAlignment="Center" TextWrapping="Wrap"
@@ -113,7 +113,7 @@
  Margin="0,10,12,0" Foreground="{StaticResource BrTextSecondary}"/>
           <ComboBox Grid.Row="4" Grid.Column="1" Name="FfxVersionCombo" MinWidth="260" Margin="0,10,0,0"
  HorizontalAlignment="Left" IsVisible="False" SelectionChanged="OnOptionChanged"
-                    ToolTip.Tip="One FidelityFX code covers FSR 2.3, 3.1 and 4.x — this picks which of them runs, via [FSR] UpscalerIndex."/>
+                    ToolTip.Tip="FSR 2.3, 3.1 and 4.x share one FidelityFX file. This picks which of them runs ([FSR] UpscalerIndex in OptiScaler.ini)."/>
           <TextBlock Grid.Row="5" Grid.Column="1" Name="FfxVersionNoteText" Margin="0,4,0,0"
  FontSize="{StaticResource SizeCaption}" TextWrapping="Wrap" IsVisible="False"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -141,16 +141,16 @@
                 <TextBlock Text="Model" VerticalAlignment="Center"
  Foreground="{StaticResource BrTextSecondary}"/>
                 <ComboBox Name="Fsr4ModelCombo" MinWidth="300"
-                          ToolTip.Tip="Which FSR 4 model OptiScaler asks for ([FSR] Fsr4Model). AMD's FSR 4.1.2 carries four: FP8 for RX 9000, INT8 for RX 7000, an INT8 model for RX 6000, and INT8 Lite for integrated graphics. You can change it in OptiScaler's overlay while the game runs."/>
+                          ToolTip.Tip="Which FSR 4 model OptiScaler uses ([FSR] Fsr4Model). FSR 4.1.2 has four: FP8 for RX 9000, INT8 for RX 7000, INT8 for RX 6000, and INT8 Lite for integrated graphics. You can also change it in OptiScaler's overlay while playing."/>
               </StackPanel>
               <TextBlock Name="Fsr4ModelNoteText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
             </StackPanel>
             <CheckBox Name="ChkForceFsr4" Content="Run FSR 4 even where OptiScaler says this GPU can't"
-                      ToolTip.Tip="Overrides the support OptiScaler detects for the GPU, under the name this OptiScaler release uses ([FSR] Fsr4GpuSupport, Fsr4ForceModel or Fsr4ForceEnableInt8). It cannot make a GPU run a model it lacks the hardware for; INT8 Lite is the one any GPU can run."/>
-            <CheckBox Name="ChkWatermark" Content="Show the FSR 4 watermark, to verify"
-                      ToolTip.Tip="Draws a watermark reporting FSR4, FSR4-i8 or FSR3 — the reliable way to see whether FSR 4 is really running or fell back. Turn it off once verified."/>
+                      ToolTip.Tip="Skips OptiScaler's check of whether your GPU supports FSR 4 (the .ini key depends on the OptiScaler version). It can't make a GPU run a model its hardware doesn't support. INT8 Lite runs on any GPU."/>
+            <CheckBox Name="ChkWatermark" Content="Show an FSR 4 watermark in game"
+                      ToolTip.Tip="Shows FSR4, FSR4-i8 or FSR3 on screen, so you can see which one is really running. Turn it off once you've checked."/>
           </StackPanel>
 
           <Border Height="1" Background="{StaticResource BrBorderSubtle}" Margin="0,2"/>
@@ -158,10 +158,10 @@
           <TextBlock Text="Add-ons" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
           <StackPanel Spacing="6">
-            <CheckBox Name="ChkFakenvapi" Content="fakenvapi — Reflex to Anti-Lag 2 or LatencyFlex"
-                      ToolTip.Tip="Installs nvapi64.dll and fakenvapi.ini from the optiscaler/fakenvapi releases. Translates Nvidia Reflex calls, and is required for Nukem's frame generation on AMD and Intel."/>
+            <CheckBox Name="ChkFakenvapi" Content="fakenvapi (Reflex on AMD and Intel)"
+                      ToolTip.Tip="Installs nvapi64.dll and fakenvapi.ini from optiscaler/fakenvapi. Turns Nvidia Reflex into AMD Anti-Lag 2 or LatencyFlex. Required for Nukem's frame generation on AMD and Intel."/>
             <CheckBox Name="ChkNukemFg" Content="Nukem DLSSG-to-FSR3 frame generation"
-                      ToolTip.Tip="Installs your imported dlssg_to_fsr3_amd_is_better.dll and turns frame generation on, with the keys this OptiScaler release reads. Needs fakenvapi on AMD and Intel, so it selects that too."/>
+                      ToolTip.Tip="Installs your imported dlssg_to_fsr3_amd_is_better.dll and turns on frame generation. On AMD and Intel it needs fakenvapi, so that gets ticked too."/>
           </StackPanel>
 
           <Border Height="1" Background="{StaticResource BrBorderSubtle}" Margin="0,2"/>
@@ -170,7 +170,7 @@
  Foreground="{StaticResource BrTextSecondary}"/>
           <StackPanel Spacing="6">
             <ComboBox Name="SpoofCombo" HorizontalAlignment="Stretch"
-                      ToolTip.Tip="Whether this game is told it has an Nvidia GPU, which is what unlocks a DLSS option on AMD and Intel. Off unless a game hides its DLSS option: nothing else needs it, and some games crash when the adapter lies. OptiPatcher is the alternative — it patches the game's own vendor check instead of lying, for the games it supports."/>
+                      ToolTip.Tip="Whether the game is told it's running on an Nvidia GPU. On AMD and Intel this can unlock a hidden DLSS option. Leave it off unless the game hides DLSS, as some games crash with it. For games it supports, OptiPatcher is an alternative: it patches the game's GPU check instead."/>
             <TextBlock Name="SpoofNoteText" TextWrapping="Wrap"
  FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
@@ -181,7 +181,7 @@
           <TextBlock Text="OptiScaler.ini" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
           <ComboBox Name="ProfileCombo" HorizontalAlignment="Stretch"
-                    ToolTip.Tip="The base .ini to write. Only the keys listed in the preview are overridden; everything else in the chosen file is left intact. Import your own in Settings."/>
+                    ToolTip.Tip="The OptiScaler.ini to start from. Only the keys shown in the preview are changed; the rest of the file is kept. Import your own in Settings."/>
         </StackPanel>
       </Border>
 

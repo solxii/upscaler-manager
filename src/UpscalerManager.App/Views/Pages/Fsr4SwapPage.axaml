@@ -13,7 +13,7 @@
             <TextBlock Grid.Column="0" Text="FSR 4 build" VerticalAlignment="Center"
  Margin="0,0,12,0" Foreground="{StaticResource BrTextSecondary}"/>
             <ComboBox Grid.Column="1" Name="BuildCombo" MinWidth="260" HorizontalAlignment="Left"
-                      ToolTip.Tip="Where the FSR 4 upscaler comes from. The same builds the omniloader offers, less the driver-style ones, which need OptiScaler to load them."/>
+                      ToolTip.Tip="Which FSR 4 build to put in the game. AMD driver files aren't listed here because they only work through OptiScaler."/>
           </Grid>
         </Border>
 
@@ -56,7 +56,7 @@
               ToolTip.Tip="Close without changing anything (Esc)."/>
       <Button Grid.Column="2" Name="ConfirmButton" Classes="BtnPrimary" Content="Confirm and write"
  Margin="8,0,0,0" IsEnabled="False" Click="OnConfirm"
-              ToolTip.Tip="Write exactly the files listed."/>
+              ToolTip.Tip="Copy the files listed above into the game folder."/>
     </Grid>
   </Grid>
 </UserControl>

@@ -63,20 +63,20 @@
       <!-- The filter belongs where the list is, not three screens away in Settings. -->
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="0,0,12,0"
  VerticalAlignment="Center">
-        <CheckBox Name="ChkHideNoUpscaler" Content="Hide: no upscaler"
+        <CheckBox Name="ChkHideNoUpscaler" Content="Hide games with no upscaler"
  IsCheckedChanged="OnHideNoUpscalerChanged"
-                  ToolTip.Tip="Hides games with no DLSS, FSR or XeSS library, which neither route can help. They stay scanned, so turning this off brings them straight back."/>
-        <CheckBox Name="ChkHideAntiCheat" Content="Hide: anti-cheat"
+                  ToolTip.Tip="Hides games where no DLSS, FSR or XeSS files were found. Turn this off to show them again."/>
+        <CheckBox Name="ChkHideAntiCheat" Content="Hide anti-cheat games"
  IsCheckedChanged="OnHideAntiCheatChanged"
-                  ToolTip.Tip="Hides games that ship Easy Anti-Cheat, BattlEye or Denuvo Anti-Cheat. OptiScaler and replacement DLLs change what a game loads, which is what those look for — using them online can get an account banned."/>
+                  ToolTip.Tip="Hides games that use Easy Anti-Cheat, BattlEye or Denuvo Anti-Cheat. Anti-cheat can detect changed game files, and playing online with them can get your account banned."/>
       </StackPanel>
       <Button Grid.Column="2" Name="RescanButton" Content="Rescan"
  Click="OnRescanClick" Margin="0,0,8,0"
  IsEnabled="{Binding IsIdle}"
-              ToolTip.Tip="Re-scan your libraries (Steam, Epic, GOG, Xbox, EA, Battle.net, Ubisoft) for installed games."/>
+              ToolTip.Tip="Look for installed games again in Steam, Epic, GOG, Xbox, EA, Battle.net and Ubisoft."/>
       <Button Grid.Column="3" Name="SettingsButton" Content="Settings"
  Click="OnSettingsClick" IsEnabled="{Binding IsIdle}"
-              ToolTip.Tip="The controller, the overlay key, download sources, storage, your own imported files, and app updates."/>
+              ToolTip.Tip="Controller, overlay key, download sources, storage, imported files and app updates."/>
     </Grid>
 
     <!-- GPU banner -->
@@ -84,7 +84,7 @@
  CornerRadius="{StaticResource RadiusCard}"
  Background="{StaticResource BrBgCard}"
  BorderThickness="1" BorderBrush="{StaticResource BrBorderSubtle}"
-            ToolTip.Tip="The GPU this app installs for. Install path guards apply whether or not it was detected.">
+            ToolTip.Tip="The graphics card the app chooses files for.">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
  Background="{Binding GpuBrush}"/>
@@ -103,10 +103,10 @@
  Foreground="{StaticResource BrTextPrimary}" TextWrapping="Wrap"/>
         <Button Grid.Column="1" Name="UpdateNowButton" Classes="BtnPrimary" Content="Update now" FontSize="{StaticResource SizeCaption}" Margin="8,0,0,0"
  Click="OnUpdateNowClick" IsEnabled="{Binding IsIdle}"
-                ToolTip.Tip="Downloads and applies the update, then restarts the app automatically — no terminal (works in Steam Gaming Mode). Your settings, imports, profiles and backups are kept. Disabled while an install or revert is running."/>
+                ToolTip.Tip="Downloads the update and restarts the app. No terminal needed, so it works in Steam Gaming Mode. Your settings, imports, profiles and backups are kept. Not available while an install or removal is running."/>
         <Button Grid.Column="2" Content="Open releases page" FontSize="{StaticResource SizeCaption}" Margin="8,0"
  Click="OnOpenReleasesClick"
-                ToolTip.Tip="Opens this app's GitHub releases page in your browser to read what changed."/>
+                ToolTip.Tip="Opens the release notes on GitHub in your browser."/>
         <Button Grid.Column="3" Content="✕" FontSize="{StaticResource SizeCaption}" Padding="8,4"
  Click="OnDismissUpdateBanner" ToolTip.Tip="Hide until next launch."/>
       </Grid>
@@ -208,7 +208,7 @@
  Background="{StaticResource BrBgElevated}"
  CornerRadius="{StaticResource RadiusChip}"
  Padding="6,2"
-                              ToolTip.Tip="No DLSS, FSR or XeSS library was found next to this game. OptiScaler hooks an upscaler a game already has rather than adding one, and there is nothing to swap — so neither route applies. If you believe this is wrong, the game may keep its libraries somewhere the scan does not reach.">
+                              ToolTip.Tip="No DLSS, FSR or XeSS files were found in this game's folder, so there is nothing to swap. OptiScaler can only work if the game supports one of them. If you know it does, its files may be in a folder the scan doesn't check.">
                         <TextBlock Text="No upscaler found" FontSize="{StaticResource SizeCaption}"
  Foreground="{StaticResource BrTextSecondary}"/>
                       </Border>
@@ -222,7 +222,7 @@
 
         <TextBlock IsVisible="{Binding HasNoGames}" HorizontalAlignment="Center" VerticalAlignment="Center"
  Foreground="{StaticResource BrTextSecondary}" TextAlignment="Center"
- Text="No games detected yet.&#x0a;Click Rescan, or import your own DLLs from Settings."/>
+ Text="No games found yet.&#x0a;Click Rescan, or import your own DLLs in Settings."/>
       </Grid>
     </Border>
 
@@ -236,7 +236,7 @@
         <TextBlock Name="HiddenNoticeText" Text="{Binding HiddenNotice}" IsVisible="{Binding HasHiddenGames}"
  VerticalAlignment="Center"
  Foreground="{StaticResource BrTextSecondary}"
-                   ToolTip.Tip="Turn off &quot;Hide games with no upscaler&quot; in Settings to show them."/>
+                   ToolTip.Tip="Turn off &quot;Hide games with no upscaler&quot; at the top to show them."/>
       </StackPanel>
     </Border>
   </Grid>
