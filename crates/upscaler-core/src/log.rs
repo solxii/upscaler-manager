@@ -26,10 +26,10 @@ pub fn is_enabled() -> bool {
 
 /// Writes one line to the active sink, if any.
 pub fn write(message: &str) {
-    if let Ok(guard) = SINK.read() {
-        if let Some(sink) = guard.as_ref() {
-            sink.write(message);
-        }
+    if let Ok(guard) = SINK.read()
+        && let Some(sink) = guard.as_ref()
+    {
+        sink.write(message);
     }
 }
 
