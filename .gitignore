@@ -9,3 +9,6 @@ artifacts/
 # Python bytecode from tools/
 __pycache__/
 *.pyc
+
+# Rust
+/target/

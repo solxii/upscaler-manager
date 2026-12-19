@@ -1,0 +1,11 @@
+[package]
+name = "upscaler-manager"
+description = "Controller-first manager for OptiScaler and game upscalers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+upscaler-core = { path = "../upscaler-core" }
