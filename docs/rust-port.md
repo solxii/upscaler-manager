@@ -35,3 +35,25 @@ The Rust workspace lives at the repo root: `crates/upscaler-core` (logic, no UI)
 
 What you ported (C# file -> Rust module), tests ported and passing, anything left out or
 stubbed, deviations from the C# behaviour and why, and dependencies added.
+
+## SOLXII principles (https://solxii.github.io/principles.html)
+
+These apply to every module and override convenience:
+
+- **Small:** few, well-known dependencies. Near-zero CPU when idle: no busy polling, no
+  timers that redraw an unchanged UI. No installer needed. Removing the app leaves nothing
+  behind (it can clean up its own desktop entry, data folder and caches on request).
+- **Long-lasting:** settings stay in plain, readable files. Updates never drop settings.
+  Anyone can rebuild from source with `cargo build`.
+- **Private:** no telemetry, analytics or accounts. Every internet connection the app can
+  make must be listed in `docs/network.md` (host, why, when, how to turn it off). If your
+  module adds or changes a connection, update that file.
+- **You stay in charge:** manual choices always win over automation. Update checks and
+  installs are offered, never forced. Everything automatic (update check, cover art
+  downloads, archive downloads, rescans) has a setting to turn it off.
+- **Honest:** known limits go in the docs. No nagging, no fake urgency. Donations never
+  unlock anything.
+- **For everyone:** usable with keyboard, controller and screen reader (set accessible
+  roles and labels on every control), readable, respects the system text size and colour
+  scheme, runs well on old and slow hardware. Plain language.
+- **Open:** GPL-3.0-or-later.
