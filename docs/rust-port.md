@@ -45,9 +45,12 @@ These apply to every module and override convenience:
   behind (it can clean up its own desktop entry, data folder and caches on request).
 - **Long-lasting:** settings stay in plain, readable files. Updates never drop settings.
   Anyone can rebuild from source with `cargo build`.
-- **Private:** no telemetry, analytics or accounts. Every internet connection the app can
-  make must be listed in `docs/network.md` (host, why, when, how to turn it off). If your
-  module adds or changes a connection, update that file.
+- **Private:** no telemetry, analytics or accounts. The app needs the internet to do its
+  job (downloading OptiScaler and friends), so network use is normal, but it is never
+  hidden: every host the app can contact is listed in `docs/network.md` and shown in the
+  app's Settings under "Network" (host, what it's for, when it's used, and its switch if
+  it has one). Connections live in the `net` module only, so the list stays complete.
+  If your module adds or changes a connection, update both.
 - **You stay in charge:** manual choices always win over automation. Update checks and
   installs are offered, never forced. Everything automatic (update check, cover art
   downloads, archive downloads, rescans) has a setting to turn it off.
