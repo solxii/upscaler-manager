@@ -88,6 +88,12 @@ pub struct ScanSourcesConfig {
     #[serde(rename = "ScanEA")]
     pub scan_ea: bool,
     pub scan_ubisoft: bool,
+    /// Battle.net was always scanned in the C# app; now it can be turned off.
+    pub scan_battle_net: bool,
+    /// Heroic Games Launcher (Epic, GOG, Amazon). Linux handhelds.
+    pub scan_heroic: bool,
+    /// Lutris. Linux handhelds.
+    pub scan_lutris: bool,
     pub custom_folders: Vec<String>,
     pub upscaler_filter: UpscalerFilterMode,
     /// Hide games that ship a kernel-level anti-cheat. Off by default.
@@ -103,6 +109,9 @@ impl Default for ScanSourcesConfig {
             scan_xbox: true,
             scan_ea: true,
             scan_ubisoft: true,
+            scan_battle_net: true,
+            scan_heroic: true,
+            scan_lutris: true,
             custom_folders: Vec::new(),
             upscaler_filter: UpscalerFilterMode::ShowAll,
             hide_anti_cheat_games: false,

@@ -14,3 +14,4 @@ pub mod log;
 pub mod models;
 pub mod paths;
 pub mod pe;
+pub mod scan;

@@ -176,6 +176,7 @@ mod tests {
             "ScanSources": {
                 "ScanSteam": true, "ScanEpic": false, "ScanGOG": true, "ScanXbox": false,
                 "ScanEA": true, "ScanUbisoft": false,
+                "ScanBattleNet": true, "ScanHeroic": false, "ScanLutris": true,
                 "CustomFolders": ["/mnt/games"],
                 "UpscalerFilter": 2,
                 "HideAntiCheatGames": true

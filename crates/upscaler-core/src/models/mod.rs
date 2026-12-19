@@ -17,7 +17,7 @@ pub mod version_order;
 
 pub use app_configuration::*;
 pub use datetime::IsoDateTime;
-pub use game::{ComponentSource, DetectedComponent, Game, GamePlatform, TechRole};
+pub use game::{ComponentSource, DetectedComponent, Game, GamePlatform, LaunchInfo, TechRole};
 pub use installation_manifest::{InstallationManifest, KeyFileSnapshot, ManifestFileRecord};
 pub use optiscaler_profile::OptiScalerProfile;
 pub use scan_exclusion::ScanExclusion;
