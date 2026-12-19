@@ -1,0 +1,419 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! Replaces Models/AppConfiguration.cs: the config.json model, the release caches and
+//! the custom FSR DLL record. Field names are the C# property names (PascalCase).
+
+use super::datetime::IsoDateTime;
+use super::scan_exclusion::ScanExclusion;
+use super::serde_util::{int_enum, named_f64};
+use serde::{Deserialize, Serialize};
+
+int_enum! {
+    /// How the scanner handles games that have no detectable upscaler DLLs.
+    pub enum UpscalerFilterMode {
+        /// Scan and show all games normally.
+        ShowAll = 0,
+        /// Scan all games, but hide those without detectable upscalers.
+        HideWithoutUpscaler = 1,
+        /// Do not add games without detectable DLSS / FSR / XeSS DLLs to the list.
+        SkipWithoutUpscaler = 2,
+    }
+    default ShowAll
+}
+
+/// Network and proxy configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct NetworkConfig {
+    /// When true, the OS proxy / HTTP_PROXY env vars are used.
+    pub use_system_proxy: bool,
+    /// "HTTPS" (HTTP CONNECT tunneling) or "SOCKS5".
+    pub proxy_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_port: Option<i32>,
+    pub proxy_requires_auth: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_username: Option<String>,
+    /// Stored in plaintext, as the C# app does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_password: Option<String>,
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        Self {
+            use_system_proxy: true,
+            proxy_type: "HTTPS".to_string(),
+            proxy_host: None,
+            proxy_port: None,
+            proxy_requires_auth: false,
+            proxy_username: None,
+            proxy_password: None,
+        }
+    }
+}
+
+/// A GitHub repository a component is downloaded from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct RepositoryConfig {
+    pub repo_owner: String,
+    pub repo_name: String,
+}
+
+impl RepositoryConfig {
+    pub fn new(owner: &str, name: &str) -> Self {
+        Self {
+            repo_owner: owner.to_string(),
+            repo_name: name.to_string(),
+        }
+    }
+
+    /// True when either half is blank.
+    pub fn is_blank(&self) -> bool {
+        self.repo_owner.is_empty() || self.repo_name.is_empty()
+    }
+}
+
+/// Which launchers are scanned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct ScanSourcesConfig {
+    pub scan_steam: bool,
+    pub scan_epic: bool,
+    #[serde(rename = "ScanGOG")]
+    pub scan_gog: bool,
+    pub scan_xbox: bool,
+    #[serde(rename = "ScanEA")]
+    pub scan_ea: bool,
+    pub scan_ubisoft: bool,
+    pub custom_folders: Vec<String>,
+    pub upscaler_filter: UpscalerFilterMode,
+    /// Hide games that ship a kernel-level anti-cheat. Off by default.
+    pub hide_anti_cheat_games: bool,
+}
+
+impl Default for ScanSourcesConfig {
+    fn default() -> Self {
+        Self {
+            scan_steam: true,
+            scan_epic: true,
+            scan_gog: true,
+            scan_xbox: true,
+            scan_ea: true,
+            scan_ubisoft: true,
+            custom_folders: Vec::new(),
+            upscaler_filter: UpscalerFilterMode::ShowAll,
+            hide_anti_cheat_games: false,
+        }
+    }
+}
+
+/// Root configuration (config.json in the app-data folder).
+///
+/// Unknown properties are ignored on load; null properties are omitted on save, as
+/// the C# serializer options do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct AppConfiguration {
+    pub app: RepositoryConfig,
+    pub opti_scaler: RepositoryConfig,
+    pub opti_scaler_betas: RepositoryConfig,
+    /// OptiScaler's daily builds (optiscaler/OptiScaler-nightly), tagged nightly-YYYYMMDD.
+    pub opti_scaler_nightly: RepositoryConfig,
+    pub opti_scaler_extras: RepositoryConfig,
+    pub fakenvapi: RepositoryConfig,
+    #[serde(rename = "NukemFG")]
+    pub nukem_fg: RepositoryConfig,
+    pub opti_patcher: RepositoryConfig,
+    pub language: String,
+    pub debug: bool,
+    pub default_profile_name: String,
+    pub auto_scan: bool,
+    pub animations_enabled: bool,
+    pub prefer_grid_view: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_gpu_id: Option<String>,
+    pub has_shown_initial_scan_prompt: bool,
+    pub has_completed_initial_scan: bool,
+    pub scan_drive_roots: Vec<String>,
+    /// Overlay key as a Windows virtual-key hex string ("0x2D" is Insert).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu_shortcut_key: Option<String>,
+    /// Drive the UI with a controller (Linux/evdev).
+    pub gamepad_navigation: bool,
+    /// Offer the DLSS Swapper archive as a download source.
+    pub swap_repository_downloads: bool,
+    /// Offer the FSR 4 INT8 builds from the OptiScaler-Extras repository.
+    pub source_opti_scaler_extras: bool,
+    /// Offer the faster FSR 4.1.1 builds. Off by default.
+    pub source_fsr4_shader_overrides: bool,
+    pub window_width: f64,
+    pub window_height: f64,
+    pub window_maximized: bool,
+    /// NaN when the position was never saved.
+    #[serde(with = "named_f64")]
+    pub window_left: f64,
+    #[serde(with = "named_f64")]
+    pub window_top: f64,
+    /// Null or "none" means do not inject one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_extras_version: Option<String>,
+    /// Null or "auto" means let the app choose.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_opti_scaler_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_opti_patcher_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_fakenvapi_version: Option<String>,
+    #[serde(
+        rename = "DefaultNukemFGVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_nukem_fg_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_custom_fsr4_dll_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_custom_fsr_sdk_version: Option<String>,
+    pub scan_sources: ScanSourcesConfig,
+    #[serde(rename = "SteamGridDBApiKey")]
+    pub steam_grid_db_api_key: String,
+    pub scan_exclusions: Vec<ScanExclusion>,
+    /// Labels of custom OptiScaler versions; each is a folder under Cache/OptiScaler/.
+    pub custom_opti_scaler_versions: Vec<String>,
+    pub network: NetworkConfig,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_migrated_app_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen_app_version: Option<String>,
+    /// UTC time of the last successful GitHub API check (survives restarts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_api_check_time: Option<IsoDateTime>,
+}
+
+impl AppConfiguration {
+    /// Name of the built-in default profile (`OptiScalerProfile.BuiltInDefaultName`).
+    pub const DEFAULT_PROFILE_NAME: &'static str = "OptiScaler Standard";
+}
+
+impl Default for AppConfiguration {
+    fn default() -> Self {
+        Self {
+            app: RepositoryConfig::default(),
+            opti_scaler: RepositoryConfig::default(),
+            opti_scaler_betas: RepositoryConfig::default(),
+            opti_scaler_nightly: RepositoryConfig::default(),
+            opti_scaler_extras: RepositoryConfig::default(),
+            fakenvapi: RepositoryConfig::default(),
+            nukem_fg: RepositoryConfig::default(),
+            opti_patcher: RepositoryConfig::default(),
+            language: "en".to_string(),
+            debug: false,
+            default_profile_name: Self::DEFAULT_PROFILE_NAME.to_string(),
+            auto_scan: true,
+            animations_enabled: true,
+            prefer_grid_view: true,
+            default_gpu_id: None,
+            has_shown_initial_scan_prompt: false,
+            has_completed_initial_scan: false,
+            scan_drive_roots: Vec::new(),
+            menu_shortcut_key: None,
+            gamepad_navigation: true,
+            swap_repository_downloads: true,
+            source_opti_scaler_extras: true,
+            source_fsr4_shader_overrides: false,
+            window_width: 1200.0,
+            window_height: 720.0,
+            window_maximized: false,
+            window_left: f64::NAN,
+            window_top: f64::NAN,
+            default_extras_version: None,
+            default_opti_scaler_version: None,
+            default_opti_patcher_version: None,
+            default_fakenvapi_version: None,
+            default_nukem_fg_version: None,
+            default_custom_fsr4_dll_version: None,
+            default_custom_fsr_sdk_version: None,
+            scan_sources: ScanSourcesConfig::default(),
+            steam_grid_db_api_key: String::new(),
+            scan_exclusions: Vec::new(),
+            custom_opti_scaler_versions: Vec::new(),
+            network: NetworkConfig::default(),
+            last_migrated_app_version: None,
+            last_seen_app_version: None,
+            last_api_check_time: None,
+        }
+    }
+}
+
+/// Version information for all components.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct ComponentVersions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opti_scaler_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fakenvapi_version: Option<String>,
+    #[serde(rename = "NukemFGVersion", skip_serializing_if = "Option::is_none")]
+    pub nukem_fg_version: Option<String>,
+}
+
+/// One release of a component that ships a single versioned artifact.
+pub trait ReleaseEntry {
+    fn version(&self) -> &str;
+    fn is_latest(&self) -> bool;
+    fn download_url(&self) -> Option<&str>;
+}
+
+/// What the shared load/save helpers need of a release cache file.
+pub trait ReleasesCacheFile {
+    fn release_count(&self) -> usize;
+}
+
+/// One OptiScaler release in the local releases cache (metadata only).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct OptiScalerReleaseEntry {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    pub is_beta: bool,
+    pub is_latest_stable: bool,
+    pub is_latest_beta: bool,
+    /// A daily build from the nightly repository.
+    pub is_nightly: bool,
+    pub is_latest_nightly: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct OptiScalerReleasesCache {
+    pub last_updated: IsoDateTime,
+    pub releases: Vec<OptiScalerReleaseEntry>,
+}
+
+impl ReleasesCacheFile for OptiScalerReleasesCache {
+    fn release_count(&self) -> usize {
+        self.releases.len()
+    }
+}
+
+/// One OptiScaler Extras (FSR4 INT8 mod) release.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct ExtrasReleaseEntry {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    pub is_latest: bool,
+    /// Marked pre-release upstream.
+    pub is_pre_release: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct ExtrasReleasesCache {
+    pub last_updated: IsoDateTime,
+    pub releases: Vec<ExtrasReleaseEntry>,
+}
+
+impl ReleasesCacheFile for ExtrasReleasesCache {
+    fn release_count(&self) -> usize {
+        self.releases.len()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct OptiPatcherReleaseEntry {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    pub is_latest: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct OptiPatcherReleasesCache {
+    pub last_updated: IsoDateTime,
+    pub releases: Vec<OptiPatcherReleaseEntry>,
+}
+
+impl ReleasesCacheFile for OptiPatcherReleasesCache {
+    fn release_count(&self) -> usize {
+        self.releases.len()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct FakenvapiReleaseEntry {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+    pub is_latest: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct FakenvapiReleasesCache {
+    pub last_updated: IsoDateTime,
+    pub releases: Vec<FakenvapiReleaseEntry>,
+}
+
+impl ReleasesCacheFile for FakenvapiReleasesCache {
+    fn release_count(&self) -> usize {
+        self.releases.len()
+    }
+}
+
+macro_rules! impl_release_entry {
+    ($($t:ty),+) => {$(
+        impl ReleaseEntry for $t {
+            fn version(&self) -> &str { &self.version }
+            fn is_latest(&self) -> bool { self.is_latest }
+            fn download_url(&self) -> Option<&str> { self.download_url.as_deref() }
+        }
+    )+};
+}
+impl_release_entry!(
+    ExtrasReleaseEntry,
+    OptiPatcherReleaseEntry,
+    FakenvapiReleaseEntry
+);
+
+/// Metadata for one DLL inside a user-imported custom FSR package.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct CustomDllFileEntry {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    pub has_authenticode_signature: bool,
+}
+
+/// A user-imported FSR DLL or DLL set, recorded as dll_info.json beside it in the cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct CustomFsr4DllInfo {
+    /// Cache folder name / display label.
+    pub version_label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_version: Option<String>,
+    /// SHA-256 of the imported DLL (uppercase hex).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    pub has_authenticode_signature: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_file_name: Option<String>,
+    /// UTC timestamp of the import, kept as text like the C# property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported_at_utc: Option<String>,
+    /// All DLLs in this package. Empty for legacy single-file imports.
+    pub files: Vec<CustomDllFileEntry>,
+}
