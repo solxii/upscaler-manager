@@ -14,9 +14,13 @@ thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
 regex = "1"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[target."cfg(windows)".dependencies]
+winreg = "0.55"
 
 [dev-dependencies]
 tempfile.workspace = true

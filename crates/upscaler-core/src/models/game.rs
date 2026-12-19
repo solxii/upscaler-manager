@@ -21,6 +21,10 @@ int_enum! {
         Ubisoft = 6,
         Manual = 7,
         Custom = 8,
+        /// Amazon Games, as listed by Heroic (nile). Added for the Linux scanners.
+        Amazon = 9,
+        /// A game installed through Lutris. Added for the Linux scanners.
+        Lutris = 10,
     }
     default Steam
 }
@@ -77,6 +81,26 @@ pub struct DetectedComponent {
     pub explanation: String,
 }
 
+/// What a launcher needs to start a game later. New in the Rust app: older files do not
+/// have it and the C# app ignores it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct LaunchInfo {
+    /// "steam", "heroic", "lutris" or "epic".
+    pub launcher: String,
+    /// Steam appid, Heroic app name, Lutris numeric id, Epic app name.
+    pub id: String,
+    /// Heroic runner ("legendary", "gog", "nile") or Lutris runner ("wine", "linux"...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    /// Lutris slug.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    /// True when the launcher is the Flatpak build.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flatpak: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct Game {
@@ -127,6 +151,10 @@ pub struct Game {
     /// Every upscaling/frame-gen component found next to the game, individually.
     pub detected_components: Vec<DetectedComponent>,
 
+    /// How to start the game through its launcher (set by the scanners).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchInfo>,
+
     // UI customization (not set by the scanner).
     pub is_hidden: bool,
     pub display_order: i32,
@@ -143,5 +171,39 @@ impl Game {
             || self.fsr_path.is_some()
             || self.xess_path.is_some()
             || self.is_optiscaler_installed
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    #[test]
+    fn a_game_written_without_launch_info_loads_and_saves_without_it() {
+        let json = r#"{"Name":"G","InstallPath":"/g","Platform":1,"AppId":"x"}"#;
+        let game: Game = serde_json::from_str(json).unwrap();
+        assert!(game.launch.is_none());
+        let out = serde_json::to_value(&game).unwrap();
+        assert!(out.get("Launch").is_none());
+    }
+
+    #[test]
+    fn launch_info_round_trips_and_omits_empty_fields() {
+        let game = Game {
+            launch: Some(LaunchInfo {
+                launcher: "heroic".into(),
+                id: "Sugar".into(),
+                runner: Some("legendary".into()),
+                ..LaunchInfo::default()
+            }),
+            platform: GamePlatform::Amazon,
+            ..Game::default()
+        };
+        let out = serde_json::to_value(&game).unwrap();
+        assert_eq!(out["Launch"]["Launcher"], "heroic");
+        assert!(out["Launch"].get("Slug").is_none());
+        assert!(out["Launch"].get("Flatpak").is_none());
+        assert_eq!(out["Platform"], 9);
+        assert_eq!(serde_json::from_value::<Game>(out).unwrap(), game);
     }
 }
