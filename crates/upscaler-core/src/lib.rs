@@ -5,3 +5,9 @@
 // Rust port of src/UpscalerManager.Core. Each module names the C# files it replaces.
 
 pub mod log;
+
+pub mod config;
+pub mod exclusions;
+pub mod hash;
+pub mod models;
+pub mod paths;
