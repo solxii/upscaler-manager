@@ -1,9 +1,32 @@
 # Network connections
 
 Upscaler Manager has no telemetry and no accounts. This is every connection it can make.
-Each one can be turned off in Settings unless marked otherwise.
+Each one can be turned off in Settings unless marked otherwise. The same list is shown
+in Settings > Network (it comes from `net::connections()` in `upscaler-core`, and a test
+keeps the two in step).
+
+Every request carries the same User-Agent, `UpscalerManager/<app version>`, and nothing
+else about you or your computer: no name, no machine name, no system details, no id.
+Nothing is downloaded or installed without you pressing a button; the automatic
+connections below only read lists.
 
 | Host | Why | When | Setting |
 | --- | --- | --- | --- |
-| api.github.com, github.com, objects.githubusercontent.com | List and download OptiScaler, fakenvapi, OptiPatcher, FSR 4 community builds, and this app's own releases | When you open the install page or check for updates | Update check: Settings. Others: only on request |
-| (filled in as modules are ported) | | | |
+| api.github.com | Check this app's own repository (solxii/upscaler-manager) for a newer release | At startup | `CheckAppUpdates` |
+| api.github.com | List releases of OptiScaler, fakenvapi, OptiPatcher and other components | When the install page opens, at most every 15 minutes | `CheckComponentReleases` |
+| github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | Download a component or an app update you chose to install | Only when you press install or update | Only on request |
+| beeradmoore.github.io, dlss-swapper-downloads.beeradmoore.com | List and download archived DLSS, XeSS and FidelityFX DLLs (DLSS Swapper archive) | The index when the swap picker opens, files when you press download | `SwapRepositoryDownloads` |
+| cdn.cloudflare.steamstatic.com | Cover art for Steam games that Steam has not stored on this computer | While the game list loads, once per game, again after 30 days | `DownloadCoverArt` |
+
+## Notes
+
+- Proxy: `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` are honoured, or the proxy set in
+  Settings (HTTP or SOCKS5). Certificates are checked against the system certificate store.
+- GitHub allows a limited number of requests per hour without a token. Release lists are
+  cached on disk and re-read with `ETag`, which costs nothing against that limit when
+  nothing changed. If you set the environment variable `UPSCALER_MANAGER_GITHUB_TOKEN`,
+  it is sent to api.github.com only, to raise that limit. It is never stored.
+- Steam art already on disk (`appcache/librarycache`, and your own art in
+  `userdata/*/config/grid`) is used first, with no connection at all.
+- Known limit: a download from the DLSS Swapper archive is a volunteer-hosted file; the
+  app checks it against the archive's published hash but cannot vouch for the host.
