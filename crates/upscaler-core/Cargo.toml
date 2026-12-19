@@ -14,9 +14,15 @@ thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
 regex = "1"
+md-5 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "socks-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+sevenz-rust2 = { version = "0.28", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "util"] }

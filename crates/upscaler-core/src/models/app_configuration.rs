@@ -20,6 +20,12 @@ int_enum! {
     default ShowAll
 }
 
+/// New settings are left out of the file while they are on (the default), so a config
+/// written by the C# app reads and writes back unchanged until the user switches one off.
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 /// Network and proxy configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
@@ -145,6 +151,20 @@ pub struct AppConfiguration {
     pub gamepad_navigation: bool,
     /// Offer the DLSS Swapper archive as a download source.
     pub swap_repository_downloads: bool,
+    /// Check this app's own repository for a newer release at startup. New in the Rust
+    /// app; files written by the C# app lack it and read as on, as before. Only written
+    /// when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub check_app_updates: bool,
+    /// List component releases (OptiScaler, fakenvapi, ...) from GitHub on its own.
+    /// When off, the lists come from the local caches until the user asks. New in the
+    /// Rust app, on by default.
+    #[serde(skip_serializing_if = "is_true")]
+    pub check_component_releases: bool,
+    /// Fetch game cover art from the Steam CDN. Local Steam art is still used. New in
+    /// the Rust app, on by default.
+    #[serde(skip_serializing_if = "is_true")]
+    pub download_cover_art: bool,
     /// Offer the FSR 4 INT8 builds from the OptiScaler-Extras repository.
     pub source_opti_scaler_extras: bool,
     /// Offer the faster FSR 4.1.1 builds. Off by default.
@@ -221,6 +241,9 @@ impl Default for AppConfiguration {
             menu_shortcut_key: None,
             gamepad_navigation: true,
             swap_repository_downloads: true,
+            check_app_updates: true,
+            check_component_releases: true,
+            download_cover_art: true,
             source_opti_scaler_extras: true,
             source_fsr4_shader_overrides: false,
             window_width: 1200.0,
