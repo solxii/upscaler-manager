@@ -11,7 +11,7 @@ use super::fidelityfx_layout::{self as layout, FidelityFxRole};
 use super::fidelityfx_version;
 use super::fsr4_swap::FidelityFxFile;
 use super::walk;
-use crate::pe::{self, PeFileInfo};
+use crate::pe;
 use std::path::Path;
 
 const FFX_EXPORTS: [&str; 5] = [
@@ -25,20 +25,7 @@ const FFX_EXPORTS: [&str; 5] = [
 const LARGEST_WORTH_READING: u64 = 512 << 20;
 const MOST_DLLS_TO_LOOK_AT: usize = 6000;
 
-/// The version a PE reports: its file version, else its product version, with an
-/// all-zero version treated as absent - a DLL with no version resource reports 0.0.0.0
-/// rather than nothing, and "DLSS 0.0.0.0" is not a choice.
-///
-/// Stand-in for `DllLibraryService.VersionOf`, which the library module owns.
-pub(crate) fn version_of(pe: &PeFileInfo) -> Option<String> {
-    [&pe.file_version, &pe.product_version]
-        .into_iter()
-        .flatten()
-        .map(|c| c.trim())
-        .filter(|c| !c.is_empty())
-        .find(|c| !c.split(['.', ',']).all(|p| matches!(p.trim(), "0" | "")))
-        .map(|c| c.replace(',', "."))
-}
+pub(crate) use crate::manage::dll_library::version_of;
 
 /// What `path` is in AMD's DX12 runtime, or `None` when it is none of it. Vulkan builds are
 /// not covered: the FSR 4 modules are DX12.
@@ -151,6 +138,7 @@ pub fn scan(folder: &Path) -> Vec<FidelityFxFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pe::PeFileInfo;
     use crate::pe::test_data::{TEST_AMD64, TEST_I386, build_pe, build_versioned_pe_exporting};
     use std::fs;
     use std::path::PathBuf;
