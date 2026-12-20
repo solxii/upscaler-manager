@@ -116,8 +116,8 @@ impl Session {
             }
             None if game.is_optiscaler_installed => checks.push(warn(
                 "OptiScaler install",
-                "OptiScaler files are in the game, but this app has no record of installing \
-                 them, so it cannot restore the game's own files."
+                "OptiScaler was installed without this app, so Remove can't restore the game's \
+                 original files. Reinstall here to let the app track it."
                     .into(),
             )),
             None => checks.push(ok("OptiScaler install", "Not installed.".into())),

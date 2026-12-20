@@ -122,8 +122,31 @@ impl BackupStore {
         Ok(Self { root })
     }
 
+    /// The store folder for a game folder. The folder named by the path as given wins; when it
+    /// holds no record, a record written under another spelling of the same real folder
+    /// (a symlinked Steam library, `~/.steam/steam` against `~/.local/share/Steam`) is used,
+    /// so one install is never split in two.
     pub fn backup_root(&self, game_dir: &Path) -> PathBuf {
-        self.root.join(compute_game_slug(game_dir))
+        let direct = self.root.join(compute_game_slug(game_dir));
+        if direct.join(MANIFEST_FILE_NAME).is_file() {
+            return direct;
+        }
+        self.root_by_real_path(game_dir).unwrap_or(direct)
+    }
+
+    fn root_by_real_path(&self, game_dir: &Path) -> Option<PathBuf> {
+        let real = fs::canonicalize(game_dir).ok()?;
+        let by_real = self.root.join(compute_game_slug(&real));
+        if by_real.join(MANIFEST_FILE_NAME).is_file() {
+            return Some(by_real);
+        }
+        fs::read_dir(&self.root).ok()?.flatten().find_map(|e| {
+            let dir = e.path();
+            let bytes = fs::read(dir.join(MANIFEST_FILE_NAME)).ok()?;
+            let m: InstallationManifest = json::from_slice(&bytes).ok()?;
+            let installed = m.installed_game_directory.filter(|d| !d.is_empty())?;
+            (fs::canonicalize(installed).ok()? == real).then_some(dir)
+        })
     }
 
     pub fn files_dir(&self, game_dir: &Path) -> PathBuf {
@@ -818,6 +841,33 @@ mod tests {
         assert_eq!(
             found,
             vec!["OptiScaler.ini", "optiscaler.DLL", "libxess.dll"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_written_under_another_spelling_of_the_folder_is_found() {
+        let (tmp, store, game) = setup();
+        // The library is reached by a symlink, as ~/.steam/steam is.
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("Games"), &link).unwrap();
+        let via_link = link.join("Some Game").join("bin");
+        let m = InstallationManifest {
+            operation_status: "committed".into(),
+            installed_game_directory: Some(game.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        store.save_manifest(&game, &m).unwrap();
+        assert_ne!(compute_game_slug(&game), compute_game_slug(&via_link));
+        assert!(store.load_manifest(&via_link).is_some());
+        assert_eq!(store.backup_root(&via_link), store.backup_root(&game));
+        // A folder with no record anywhere still gets its own.
+        let other = tmp.path().join("Games").join("Other");
+        fs::create_dir_all(&other).unwrap();
+        assert!(store.load_manifest(&other).is_none());
+        assert_eq!(
+            store.backup_root(&other),
+            tmp.path().join("Backups").join(compute_game_slug(&other))
         );
     }
 
