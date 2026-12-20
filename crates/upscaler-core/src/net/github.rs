@@ -415,7 +415,6 @@ mod tests {
         let repo = RepositoryConfig {
             repo_owner: "o".into(),
             repo_name: "r".into(),
-            ..Default::default()
         };
         assert!(matches!(
             client(&server).latest_release(&repo, &CancelToken::new()),
