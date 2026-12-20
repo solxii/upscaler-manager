@@ -21,3 +21,5 @@ pub mod paths;
 pub mod pe;
 pub mod profiles;
 pub mod scan;
+pub mod storage;
+pub mod swap;
