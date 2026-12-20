@@ -1,0 +1,1058 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! The install itself: `InstallOptiScaler` of Services/GameInstallationService.cs plus the
+//! composition `ManagerService.InstallAsync` did around it, as one transaction.
+
+use super::addons::{self, PreparedOmni};
+use super::ini_select::{
+    nukem_frame_generation_keys, optiscaler_library_directory, select_legacy_fsr4_update,
+    select_upscaler,
+};
+use super::layout::{self, CRITICAL_FILES, KNOWN_ARTIFACTS};
+use super::paths::{is_plain_file_name, is_within, join_safe, relative_to};
+use super::txn::Txn;
+use super::{DriverFileInput, InstallError, Installer, OmniBuildInput};
+use crate::analyze;
+use crate::backup::BackupOutcome;
+use crate::components::fsr4_shader_overrides as faster;
+use crate::components::upscaler_choice::{self, UpscalerSelection};
+use crate::components::walk;
+use crate::components::{SpoofMethod, omniloader};
+use crate::hash;
+use crate::ini::{INI_FILE_NAME, IniKeyChange, modify_optiscaler_ini_key};
+use crate::models::{
+    Game, InstallationManifest, IsoDateTime, KeyFileSnapshot, ManifestFileRecord, OptiScalerProfile,
+};
+use crate::profiles;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Where the FSR 4 upscaler comes from. Everything is a path to a file already on disk
+/// (downloaded or imported by the component layer).
+#[derive(Debug, Clone, Default)]
+pub enum Fsr4Source {
+    /// OptiScaler's own files only.
+    #[default]
+    OptiScalerOwn,
+    /// The user's imported DLLs laid over the install: names OptiScaler ships are swapped
+    /// in place (with loader-name equivalence), names in `inject_names` may be added.
+    CustomDlls {
+        dir: PathBuf,
+        inject_names: Vec<String>,
+    },
+    /// A community INT8 build, installed under the name its release ships.
+    Int8Community { dll: PathBuf, version: String },
+    /// The faster FSR 4.1.1 build (already downloaded and checked), replacing the upscaler
+    /// OptiScaler loads. The GPU check ([`faster::refusal_for`]) is the caller's.
+    FasterShaders { dll: PathBuf },
+    /// Several builds behind the omniloader, switchable in the overlay.
+    Omniloader { builds: Vec<OmniBuildInput> },
+}
+
+/// The ini keys the Manager owns. Applied last, so they win over whatever a backend set.
+/// Off toggles leave keys untouched (OptiScaler's auto behaviour).
+#[derive(Debug, Clone, Default)]
+pub struct ForcedIni {
+    pub selection: UpscalerSelection,
+    /// Model and force keys, named per release (see `components::fsr4::ini_keys`).
+    pub fsr4_keys: Vec<IniKeyChange>,
+    pub fsr4_watermark: bool,
+    /// `[Menu] ShortcutKey`, when one is configured.
+    pub menu_shortcut_key: Option<String>,
+}
+
+/// Everything one install needs, as plain inputs.
+#[derive(Debug, Clone)]
+pub struct InstallPlan {
+    /// The extracted OptiScaler release.
+    pub release_dir: PathBuf,
+    pub optiscaler_version: Option<String>,
+    /// The name OptiScaler.dll is installed under (`dxgi.dll`, `winmm.dll`, ...).
+    pub injection_dll_name: String,
+    /// Install here instead of the folder worked out from the game.
+    pub override_game_dir: Option<PathBuf>,
+    /// Profile to write into OptiScaler.ini; `None` keeps the release's own (or, over an
+    /// existing ini, the player's settings).
+    pub profile: Option<OptiScalerProfile>,
+    /// The extracted fakenvapi release (only `nvapi64.dll` and `fakenvapi.ini` are used).
+    pub fakenvapi_dir: Option<PathBuf>,
+    /// The folder holding Nukem's `dlssg_to_fsr3_amd_is_better.dll`.
+    pub nukem_dir: Option<PathBuf>,
+    /// More folders of known-good copies, to recognise residue of an old install by hash.
+    pub residue_cache_dirs: Vec<PathBuf>,
+    pub fsr4: Fsr4Source,
+    pub spoof: SpoofMethod,
+    /// OptiPatcher.asi, required when `spoof` is [`SpoofMethod::OptiPatcher`].
+    pub optipatcher_asi: Option<PathBuf>,
+    pub driver_files: Vec<DriverFileInput>,
+    pub ini: ForcedIni,
+}
+
+impl InstallPlan {
+    pub fn new(release_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            release_dir: release_dir.into(),
+            optiscaler_version: None,
+            injection_dll_name: crate::components::registry::DEFAULT_INJECTION_DLL.to_string(),
+            override_game_dir: None,
+            profile: None,
+            fakenvapi_dir: None,
+            nukem_dir: None,
+            residue_cache_dirs: Vec::new(),
+            fsr4: Fsr4Source::default(),
+            spoof: SpoofMethod::default(),
+            optipatcher_asi: None,
+            driver_files: Vec::new(),
+            ini: ForcedIni::default(),
+        }
+    }
+}
+
+/// What an install did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct InstallOutcome {
+    pub game_dir: String,
+    pub optiscaler_version: Option<String>,
+    pub files_installed: usize,
+    pub files_backed_up: usize,
+    /// Things left out or worth telling the user (a profile that did not apply, a driver
+    /// file that replaced an INT8 build).
+    pub notes: Vec<String>,
+}
+
+pub(crate) fn eq_ic(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
+}
+
+pub(crate) fn contains_ic(list: &[String], item: &str) -> bool {
+    list.iter().any(|x| eq_ic(x, item))
+}
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A fresh 32-hex-digit id (`Guid.ToString("N")` in C#).
+pub(crate) fn new_operation_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut h = Sha256::new();
+    h.update(nanos.to_le_bytes());
+    h.update(std::process::id().to_le_bytes());
+    h.update(COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    hex::encode(&h.finalize()[..16])
+}
+
+pub(crate) fn install_date_now() -> String {
+    // yyyy-MM-dd HH:mm:ss; UTC, as there is no local-offset lookup in std.
+    let now = IsoDateTime::utc_now();
+    now.as_str()
+        .get(..19)
+        .map(|s| s.replace('T', " "))
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------
+// Manifest bookkeeping
+// ---------------------------------------------------------------------------------------
+
+/// `TrackManifestFileMutation`: records a file as overwritten (restore on revert) or
+/// created (delete on revert).
+pub(crate) fn track_mutation(
+    manifest: &mut InstallationManifest,
+    relative_path: &str,
+    existed_before: bool,
+    pre_install_hash: Option<String>,
+    post_install_hash: Option<String>,
+) {
+    if relative_path.trim().is_empty() {
+        return;
+    }
+    if existed_before {
+        let pos = manifest
+            .files_overwritten
+            .iter()
+            .position(|r| eq_ic(&r.relative_path, relative_path));
+        let record = match pos {
+            Some(i) => &mut manifest.files_overwritten[i],
+            None => {
+                manifest.files_overwritten.push(ManifestFileRecord {
+                    relative_path: relative_path.to_string(),
+                    backup_relative_path: Some(relative_path.to_string()),
+                    ..Default::default()
+                });
+                manifest.files_overwritten.last_mut().expect("just pushed")
+            }
+        };
+        record.existed_before = true;
+        // An earlier install already recorded what the game's own file looked like; a
+        // later pass over our own copy must not erase that.
+        if pre_install_hash.is_some() {
+            record.pre_install_sha256 = pre_install_hash;
+        }
+        record.post_install_sha256 = post_install_hash;
+    } else {
+        let pos = manifest
+            .files_created
+            .iter()
+            .position(|r| eq_ic(&r.relative_path, relative_path));
+        let record = match pos {
+            Some(i) => &mut manifest.files_created[i],
+            None => {
+                manifest.files_created.push(ManifestFileRecord {
+                    relative_path: relative_path.to_string(),
+                    ..Default::default()
+                });
+                manifest.files_created.last_mut().expect("just pushed")
+            }
+        };
+        record.existed_before = false;
+        record.pre_install_sha256 = None;
+        record.post_install_sha256 = post_install_hash;
+    }
+}
+
+fn capture_pre_install_key_snapshot(game_dir: &Path, injection_dll: &str) -> Vec<KeyFileSnapshot> {
+    let mut keys: Vec<String> = CRITICAL_FILES.iter().map(|s| s.to_string()).collect();
+    for extra in [
+        injection_dll,
+        "OptiScaler.ini",
+        "nvapi64.dll",
+        "dlssg_to_fsr3_amd_is_better.dll",
+        "amd_fidelityfx_upscaler_dx12.dll",
+        "amdxcffx64.dll",
+    ] {
+        if !contains_ic(&keys, extra) {
+            keys.push(extra.to_string());
+        }
+    }
+    let mut snaps: Vec<KeyFileSnapshot> = keys
+        .into_iter()
+        .map(|rel| {
+            let full = game_dir.join(&rel);
+            let existed = full.is_file();
+            KeyFileSnapshot {
+                sha256: existed.then(|| hash::sha256(&full)).flatten(),
+                relative_path: rel,
+                existed,
+            }
+        })
+        .collect();
+    snaps.sort_by_key(|s| s.relative_path.to_lowercase());
+    snaps
+}
+
+// ---------------------------------------------------------------------------------------
+// Placing a file
+// ---------------------------------------------------------------------------------------
+
+/// What every placement works with: one game folder, its journal and its manifest.
+pub(crate) struct Ctx<'a> {
+    pub(crate) installer: &'a Installer,
+    pub(crate) store_key: &'a Path,
+    pub(crate) game_dir: &'a Path,
+    pub(crate) txn: &'a mut Txn,
+    pub(crate) manifest: &'a mut InstallationManifest,
+    pub(crate) placed: usize,
+}
+
+impl Ctx<'_> {
+    /// Copies `src` into the game as `relative` and records it so revert can undo it.
+    ///
+    /// The bookkeeping is the subtle part and is why every add-on shares this: never
+    /// re-backup a file already protected by an original backup, and never mistake a file
+    /// placed earlier for a game original. `previously_ours` covers a component whose
+    /// records an OptiScaler update lost while its DLLs are still on disk.
+    pub(crate) fn place(
+        &mut self,
+        relative: &str,
+        src: &Path,
+        previously_ours: bool,
+        tag: &str,
+    ) -> Result<(), InstallError> {
+        let dest = join_safe(self.game_dir, relative)?;
+        if !src.is_file() {
+            return Err(InstallError::msg(format!(
+                "The file to install was not found: {}",
+                src.display()
+            )));
+        }
+        let store = self.installer.store();
+        let m = &*self.manifest;
+        let prior_backed_up = m
+            .files_overwritten
+            .iter()
+            .any(|r| eq_ic(&r.relative_path, relative))
+            || contains_ic(&m.backed_up_files, relative);
+        let prior_created = m
+            .files_created
+            .iter()
+            .any(|r| eq_ic(&r.relative_path, relative))
+            || previously_ours;
+        let backup_in_store = join_safe(&store.files_dir(self.store_key), relative)
+            .map(|p| p.is_file())
+            .unwrap_or(false);
+
+        let existed = dest.is_file();
+        let mut pre_hash = None;
+        if existed && !prior_backed_up && !prior_created {
+            pre_hash = hash::sha256(&dest);
+            match store.backup_file(self.store_key, self.game_dir, relative, None)? {
+                BackupOutcome::BackedUp => {
+                    crate::log!("[{tag}] Backed up existing {relative}");
+                    self.manifest.backed_up_files.push(relative.to_string());
+                }
+                BackupOutcome::AlreadyBackedUp => {
+                    // The store keeps the first copy, the original; this file stands in for it.
+                    crate::log!("[{tag}] A backup of {relative} was already stored; kept it");
+                    if !contains_ic(&self.manifest.backed_up_files, relative) {
+                        self.manifest.backed_up_files.push(relative.to_string());
+                    }
+                }
+                BackupOutcome::SourceMissing => {}
+            }
+        }
+
+        // An original backup surviving in the store (from a previous install cycle) must
+        // keep its "overwritten" record so uninstall restores it.
+        let treat_as_original =
+            (existed && !prior_created) || prior_backed_up || (prior_created && backup_in_store);
+        if treat_as_original
+            && backup_in_store
+            && !contains_ic(&self.manifest.backed_up_files, relative)
+        {
+            self.manifest.backed_up_files.push(relative.to_string());
+        }
+
+        let created_dirs = self.txn.copy_in(src, &dest)?;
+        for dir in created_dirs {
+            if let Some(rel) = relative_to(self.game_dir, &dir)
+                && !contains_ic(&self.manifest.installed_directories, &rel)
+            {
+                self.manifest.installed_directories.push(rel);
+            }
+        }
+        if !contains_ic(&self.manifest.installed_files, relative) {
+            self.manifest.installed_files.push(relative.to_string());
+        }
+        track_mutation(
+            self.manifest,
+            relative,
+            treat_as_original,
+            pre_hash,
+            hash::sha256(&dest),
+        );
+        self.placed += 1;
+        if self.placed.is_multiple_of(8) {
+            self.checkpoint();
+        }
+        Ok(())
+    }
+
+    /// Writes the manifest as it stands, so a crash can be recovered from what was done.
+    pub(crate) fn checkpoint(&self) {
+        if let Err(e) = self
+            .installer
+            .store()
+            .save_manifest(self.store_key, self.manifest)
+        {
+            crate::log!("[Install] Could not save a manifest checkpoint: {e}");
+        }
+    }
+
+    /// Puts `relative` (or the directory) on the list of markers the analyzer expects.
+    pub(crate) fn mark(&mut self, relative: &str) {
+        if !contains_ic(&self.manifest.expected_final_markers, relative) {
+            self.manifest
+                .expected_final_markers
+                .push(relative.to_string());
+        }
+    }
+
+    pub(crate) fn mark_directory(&mut self, dir: &Path) {
+        if let Some(rel) = relative_to(self.game_dir, dir)
+            && !contains_ic(&self.manifest.installed_directories, &rel)
+        {
+            self.manifest.installed_directories.push(rel);
+        }
+    }
+
+    /// Remembers OptiScaler.ini before the first edit to it.
+    pub(crate) fn touch_ini(&mut self) -> Result<(), InstallError> {
+        self.txn.touch(&self.game_dir.join(INI_FILE_NAME))
+    }
+
+    pub(crate) fn rel(&self, full: &Path) -> Result<String, InstallError> {
+        relative_to(self.game_dir, full)
+            .ok_or_else(|| InstallError::UnsafePath(full.display().to_string()))
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Preflight
+// ---------------------------------------------------------------------------------------
+
+struct ReleaseFile {
+    abs: PathBuf,
+    rel: String,
+}
+
+fn file_name_of(rel: &str) -> &str {
+    rel.rsplit(['/', '\\']).next().unwrap_or(rel)
+}
+
+fn list_release_files(dir: &Path) -> Vec<ReleaseFile> {
+    let mut files = Vec::new();
+    walk::for_each_file(dir, false, |p| {
+        if let Some(rel) = relative_to(dir, p) {
+            files.push(ReleaseFile {
+                abs: p.to_path_buf(),
+                rel,
+            });
+        }
+        true
+    });
+    files
+}
+
+fn find_named(dir: &Path, name: &str) -> Vec<PathBuf> {
+    list_release_files(dir)
+        .into_iter()
+        .filter(|f| eq_ic(file_name_of(&f.rel), name))
+        .map(|f| f.abs)
+        .collect()
+}
+
+/// Folders the game directory must lie in: the game's own, never somewhere else.
+pub(crate) fn allowed_roots(game: &Game) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if !game.install_path.is_empty() {
+        roots.push(PathBuf::from(&game.install_path));
+    }
+    if let Some(dir) = Path::new(&game.executable_path).parent()
+        && !game.executable_path.is_empty()
+        && !dir.as_os_str().is_empty()
+    {
+        roots.push(dir.to_path_buf());
+    }
+    roots
+}
+
+pub(crate) fn inside_game(game: &Game, dir: &Path) -> bool {
+    allowed_roots(game).iter().any(|r| is_within(r, dir))
+}
+
+struct Prepared {
+    files: Vec<ReleaseFile>,
+    main_dll: PathBuf,
+    game_dir: PathBuf,
+    store_key: PathBuf,
+    fake_files: Vec<(String, PathBuf)>,
+    nukem_dll: Option<PathBuf>,
+    omni: Vec<PreparedOmni>,
+    notes: Vec<String>,
+}
+
+fn preflight(game: &Game, plan: &InstallPlan) -> Result<Prepared, InstallError> {
+    if !plan.release_dir.is_dir() {
+        return Err(InstallError::msg(
+            "Updates cache directory not found. Please download OptiScaler first.",
+        ));
+    }
+    let files = list_release_files(&plan.release_dir);
+    if files.is_empty() {
+        return Err(InstallError::msg(
+            "Cache directory is empty. Download update again.",
+        ));
+    }
+    if !is_plain_file_name(&plan.injection_dll_name) {
+        return Err(InstallError::msg(format!(
+            "'{}' is not a usable file name for OptiScaler.",
+            plan.injection_dll_name
+        )));
+    }
+    let main_dll = ["OptiScaler.dll", "nvngx.dll"]
+        .iter()
+        .find_map(|name| {
+            files
+                .iter()
+                .find(|f| eq_ic(file_name_of(&f.rel), name))
+                .map(|f| f.abs.clone())
+        })
+        .ok_or_else(|| {
+            InstallError::msg(
+                "Installation failed because the downloaded package is corrupt or incomplete (missing OptiScaler.dll). Please delete this version from the cache and try the installation again.",
+            )
+        })?;
+
+    // The folder: given, or worked out; always inside the game's own folders.
+    let game_dir = match &plan.override_game_dir {
+        Some(dir) => {
+            crate::log!("[Install] Using override game directory: {}", dir.display());
+            dir.clone()
+        }
+        None => layout::determine_install_directory(game).ok_or_else(|| {
+            InstallError::msg(
+                "Could not automatically detect the game directory. Please use Manual Install.",
+            )
+        })?,
+    };
+    if !game_dir.is_dir() {
+        return Err(InstallError::msg(
+            "Installation cancelled or valid directory not found.",
+        ));
+    }
+    if !inside_game(game, &game_dir) {
+        return Err(InstallError::msg(
+            "The install folder is not inside the game's own folder, so nothing was written.",
+        ));
+    }
+    let store_key = if game.install_path.is_empty() {
+        game_dir.clone()
+    } else {
+        PathBuf::from(&game.install_path)
+    };
+
+    // Add-on packages: found before anything is written.
+    let mut fake_files = Vec::new();
+    if let Some(dir) = &plan.fakenvapi_dir {
+        for name in ["nvapi64.dll", "fakenvapi.ini"] {
+            if let Some(p) = find_named(dir, name).into_iter().next() {
+                fake_files.push((name.to_string(), p));
+            }
+        }
+        if fake_files.is_empty() {
+            return Err(InstallError::msg(
+                "Installation failed because the Fakenvapi package is corrupt or incomplete.",
+            ));
+        }
+    }
+    let nukem_dll = match &plan.nukem_dir {
+        Some(dir) => Some(
+            find_named(dir, "dlssg_to_fsr3_amd_is_better.dll")
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    InstallError::msg(
+                        "Installation failed because the NukemFG package is corrupt or incomplete.",
+                    )
+                })?,
+        ),
+        None => None,
+    };
+
+    let mut omni = Vec::new();
+    let mut notes = Vec::new();
+    match &plan.fsr4 {
+        Fsr4Source::OptiScalerOwn => {}
+        Fsr4Source::CustomDlls { dir, .. } => {
+            if !dir.is_dir() {
+                return Err(InstallError::msg(
+                    "No custom DLLs imported. Add them in Settings first.",
+                ));
+            }
+        }
+        Fsr4Source::Int8Community { dll, .. } => {
+            if !dll.is_file() {
+                return Err(InstallError::msg(
+                    "The downloaded INT8 build is incomplete.",
+                ));
+            }
+        }
+        Fsr4Source::FasterShaders { dll } => {
+            if !dll.is_file() {
+                return Err(InstallError::msg("The faster FSR 4 build is missing."));
+            }
+            // OptiScaler's own upscaler must be the 4.1.1 the build is made from.
+            let bundled = find_named(&plan.release_dir, faster::DLL_NAME)
+                .into_iter()
+                .next();
+            let version = bundled
+                .and_then(|p| crate::pe::inspect(&p).ok())
+                .and_then(|i| i.file_version);
+            if let Some(mismatch) = faster::base_mismatch(version.as_deref()) {
+                return Err(InstallError::msg(mismatch));
+            }
+        }
+        Fsr4Source::Omniloader { builds } => {
+            if !omniloader::is_available() {
+                return Err(InstallError::msg(
+                    "This build of the app does not include the omniloader.",
+                ));
+            }
+            let (prepared, skipped) = addons::prepare_omni_builds(builds)?;
+            omni = prepared;
+            notes = skipped;
+        }
+    }
+    if plan.spoof == SpoofMethod::OptiPatcher
+        && !plan.optipatcher_asi.as_deref().is_some_and(Path::is_file)
+    {
+        return Err(InstallError::msg(
+            "OptiPatcher could not be found. Download it or use another Nvidia override.",
+        ));
+    }
+    for file in &plan.driver_files {
+        if !file.path.is_file() {
+            return Err(InstallError::msg(format!(
+                "The imported {} {} is gone. Import it again in Settings.",
+                file.file_name(),
+                file.version
+            )));
+        }
+    }
+
+    Ok(Prepared {
+        files,
+        main_dll,
+        game_dir,
+        store_key,
+        fake_files,
+        nukem_dll,
+        omni,
+        notes,
+    })
+}
+
+// ---------------------------------------------------------------------------------------
+// The forced ini keys
+// ---------------------------------------------------------------------------------------
+
+/// Writes the OptiScaler.ini keys the Manager is responsible for, and only those:
+/// `[Upscalers]` and `[FSR] UpscalerIndex` from the chosen upscaler, the legacy
+/// `[FSR] Fsr4Update` where a release still has it, the FSR 4 model and force keys, the
+/// opt-in `[FSR] Fsr4EnableWatermark`, `[Spoofing] Dxgi`, `[Plugins] LoadAsiPlugins` for
+/// OptiPatcher and `[Menu] ShortcutKey`.
+pub fn apply_forced_ini_keys(
+    game_dir: &Path,
+    forced: &ForcedIni,
+    spoof: SpoofMethod,
+) -> std::io::Result<()> {
+    // Only where the release still has the key; it is gone from current OptiScaler.
+    select_legacy_fsr4_update(game_dir)?;
+
+    // Which upscaler runs at all, and for the FidelityFX family which provider version:
+    // the DX12 default is XeSS and the FSR keys are not read while it runs.
+    let sel = &forced.selection;
+    if sel.is_auto() {
+        select_upscaler(game_dir, upscaler_choice::auto(), None)?;
+        // Clear any provider index an earlier install left behind.
+        modify_optiscaler_ini_key(game_dir, "FSR", "UpscalerIndex", "auto")?;
+    } else {
+        select_upscaler(game_dir, sel.choice(), sel.ffx_provider_index)?;
+        if !sel.is_fidelity_fx() {
+            modify_optiscaler_ini_key(game_dir, "FSR", "UpscalerIndex", "auto")?;
+        }
+    }
+    for key in &forced.fsr4_keys {
+        modify_optiscaler_ini_key(game_dir, &key.section, &key.key, &key.value)?;
+    }
+    if forced.fsr4_watermark {
+        modify_optiscaler_ini_key(game_dir, "FSR", "Fsr4EnableWatermark", "true")?;
+    }
+    // Written on every install, including "auto": the ini is preserved across a reinstall,
+    // so leaving the key alone would keep a force the user has since turned off.
+    let dxgi = match spoof {
+        SpoofMethod::On => "true",
+        SpoofMethod::Off => "false",
+        _ => "auto",
+    };
+    modify_optiscaler_ini_key(game_dir, "Spoofing", "Dxgi", dxgi)?;
+    if spoof == SpoofMethod::OptiPatcher {
+        modify_optiscaler_ini_key(game_dir, "Plugins", "LoadAsiPlugins", "true")?;
+    }
+    if let Some(key) = forced
+        .menu_shortcut_key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+    {
+        modify_optiscaler_ini_key(game_dir, "Menu", "ShortcutKey", key)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
+// install
+// ---------------------------------------------------------------------------------------
+
+impl Installer {
+    /// Installs OptiScaler and everything in `plan` into the game, under one manifest.
+    ///
+    /// All inputs are checked before the first write. If anything fails afterwards the
+    /// game folder is put back exactly as it was (a failed first install leaves no store
+    /// entry; a failed update leaves the previous install and its manifest).
+    pub fn install(
+        &self,
+        game: &mut Game,
+        plan: &InstallPlan,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<InstallOutcome, InstallError> {
+        crate::log!(
+            "[Install] Starting OptiScaler installation for game: {}",
+            game.name
+        );
+        crate::log!(
+            "[Install] Version: {:?}, Injection: {}",
+            plan.optiscaler_version,
+            plan.injection_dll_name
+        );
+        let mut prep = preflight(game, plan)?;
+        let game_dir = prep.game_dir.clone();
+        let store_key = prep.store_key.clone();
+        crate::log!("[Install] Detected game directory: {}", game_dir.display());
+        crate::log!(
+            "[Install] External backup store: {}",
+            self.store.backup_root(&store_key).display()
+        );
+
+        // An install that never committed leaves its originals in the store: put the game
+        // back first, so what is backed up below is the game's own again.
+        self.recover_store_entry(game, &store_key)?;
+        self.clean_stale_stashes(&store_key);
+
+        // Only a committed manifest is trusted (update mode).
+        let prior = self
+            .store
+            .load_manifest(&store_key)
+            .filter(|m| m.operation_status.eq_ignore_ascii_case("committed"));
+        if let Some(p) = &prior {
+            crate::log!(
+                "[Install] Update mode - preserving {} original game file backup(s), tracking {} OptiScaler-created file(s)",
+                p.files_overwritten.len() + p.backed_up_files.len(),
+                p.files_created.len()
+            );
+        }
+
+        // The player's settings, read before the release's ini lands on top of them.
+        let wants_profile = plan
+            .profile
+            .as_ref()
+            .is_some_and(|p| !p.ini_settings.is_empty());
+        let existing_ini = game_dir.join(INI_FILE_NAME);
+        let preserved = if !wants_profile && existing_ini.is_file() {
+            match profiles::create_profile_from_ini(&existing_ini, "__PreservedOnReinstall", "") {
+                Ok(p) if !p.ini_settings.is_empty() => {
+                    let keys: usize = p.ini_settings.values().map(|s| s.len()).sum();
+                    crate::log!(
+                        "[Install] Preserving {keys} existing OptiScaler.ini setting(s) across the reinstall"
+                    );
+                    Some(p)
+                }
+                Ok(_) => None,
+                Err(e) => {
+                    crate::log!(
+                        "[Install] Could not read the existing OptiScaler.ini to preserve it: {e}"
+                    );
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        let mut manifest = self.start_manifest(&game_dir, plan, prior.as_ref());
+        let stash = self
+            .store
+            .backup_root(&store_key)
+            .join(format!(".txn-{}", manifest.operation_id));
+        let mut txn = Txn::new(&game_dir, stash);
+        // Persisted as in-progress so a crash can be recovered later.
+        self.store.save_manifest(&store_key, &manifest)?;
+
+        let result = self.run_install(
+            &mut Ctx {
+                installer: self,
+                store_key: &store_key,
+                game_dir: &game_dir,
+                txn: &mut txn,
+                manifest: &mut manifest,
+                placed: 0,
+            },
+            game,
+            plan,
+            &mut prep,
+            preserved,
+            prior.is_some(),
+            progress,
+        );
+
+        let result = result.and_then(|()| {
+            manifest.expected_final_markers = {
+                let mut seen = Vec::<String>::new();
+                for m in manifest.expected_final_markers.drain(..) {
+                    if !contains_ic(&seen, &m) {
+                        seen.push(m);
+                    }
+                }
+                seen
+            };
+            manifest.operation_status = "committed".into();
+            manifest.finished_at_utc = IsoDateTime::utc_now().as_str().to_string();
+            self.store.save_manifest(&store_key, &manifest)?;
+            Ok(())
+        });
+
+        if let Err(e) = result {
+            crate::log!("[Install] Installation failed. Starting rollback. Error: {e}");
+            let counts = txn.rollback();
+            crate::log!(
+                "[Install] Rollback completed. Restored={}, Deleted={}, Failed={}",
+                counts.restored,
+                counts.deleted,
+                counts.failed
+            );
+            match prior {
+                // The update did not happen: the previous install stands as it was.
+                Some(prior) if counts.failed == 0 => {
+                    let _ = self.store.save_manifest(&store_key, &prior);
+                }
+                _ => {
+                    manifest.operation_status = "failed".into();
+                    manifest.finished_at_utc = IsoDateTime::utc_now().as_str().to_string();
+                    let _ = self.store.save_manifest(&store_key, &manifest);
+                    if counts.failed == 0 {
+                        self.store.delete_backup(&store_key);
+                    }
+                }
+            }
+            return Err(if counts.failed == 0 {
+                e
+            } else {
+                InstallError::msg(format!(
+                    "{e} Some files could not be put back; the backup was kept so Repair can finish."
+                ))
+            });
+        }
+        txn.commit();
+
+        game.is_optiscaler_installed = true;
+        if let Some(v) = plan.optiscaler_version.as_deref().filter(|v| !v.is_empty()) {
+            game.optiscaler_version = Some(v.to_string());
+        }
+        self.reanalyze(game);
+        crate::log!(
+            "[Install] OptiScaler installation completed successfully for {}",
+            game.name
+        );
+        Ok(InstallOutcome {
+            game_dir: game_dir.to_string_lossy().into_owned(),
+            optiscaler_version: plan.optiscaler_version.clone(),
+            files_installed: manifest.installed_files.len(),
+            files_backed_up: manifest.backed_up_files.len(),
+            notes: prep.notes,
+        })
+    }
+
+    pub(crate) fn reanalyze(&self, game: &mut Game) {
+        analyze::invalidate_cache_for_path(Path::new(&game.install_path));
+        analyze::analyze_game(game, self, true);
+        analyze::flush_cache_to_disk();
+    }
+
+    pub(crate) fn clean_stale_stashes(&self, store_key: &Path) {
+        if let Ok(entries) = std::fs::read_dir(self.store.backup_root(store_key)) {
+            for e in entries.flatten() {
+                if e.file_name().to_string_lossy().starts_with(".txn-") {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        }
+    }
+
+    fn start_manifest(
+        &self,
+        game_dir: &Path,
+        plan: &InstallPlan,
+        prior: Option<&InstallationManifest>,
+    ) -> InstallationManifest {
+        let mut m = InstallationManifest {
+            operation_id: new_operation_id(),
+            operation_status: "in_progress".into(),
+            started_at_utc: IsoDateTime::utc_now().as_str().to_string(),
+            injection_method: plan.injection_dll_name.clone(),
+            install_date: install_date_now(),
+            optiscaler_version: plan.optiscaler_version.clone(),
+            includes_optiscaler: true,
+            // The exact directory used (already resolved for UE games): uninstall reads
+            // it directly, avoiding re-detection.
+            installed_game_directory: Some(game_dir.to_string_lossy().into_owned()),
+            applied_profile_name: plan.profile.as_ref().map(|p| p.name.clone()),
+            ..Default::default()
+        };
+        m.pre_install_key_files =
+            capture_pre_install_key_snapshot(game_dir, &plan.injection_dll_name);
+        if let Some(p) = prior {
+            // The previous install's records stay: what it backed up is still the game's
+            // original, what it created is still ours to delete.
+            m.pre_install_key_files = p.pre_install_key_files.clone();
+            m.files_created = p.files_created.clone();
+            m.files_overwritten = p.files_overwritten.clone();
+            m.installed_files = p.installed_files.clone();
+            m.backed_up_files = p.backed_up_files.clone();
+            m.installed_directories = p.installed_directories.clone();
+            m.expected_final_markers = p.expected_final_markers.clone();
+            m.includes_fakenvapi = p.includes_fakenvapi;
+            m.includes_nukem_fg = p.includes_nukem_fg;
+            m.includes_extras = p.includes_extras;
+            m.includes_opti_patcher = p.includes_opti_patcher;
+            m.includes_custom_fsr4_dll = p.includes_custom_fsr4_dll;
+            m.includes_custom_fsr_sdk = p.includes_custom_fsr_sdk;
+            m.extras_version = p.extras_version.clone();
+            m.custom_fsr4_dll_version = p.custom_fsr4_dll_version.clone();
+            m.custom_fsr_sdk_version = p.custom_fsr_sdk_version.clone();
+        }
+        let marker = plan.injection_dll_name.clone();
+        if !contains_ic(&m.expected_final_markers, &marker) {
+            m.expected_final_markers.push(marker);
+        }
+        m
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_install(
+        &self,
+        ctx: &mut Ctx,
+        game: &mut Game,
+        plan: &InstallPlan,
+        prep: &mut Prepared,
+        preserved: Option<OptiScalerProfile>,
+        is_update: bool,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<(), InstallError> {
+        let game_dir = ctx.game_dir.to_path_buf();
+        let version = plan.optiscaler_version.as_deref().unwrap_or("");
+
+        // Residue of an earlier install that was never removed: with no valid backup, any
+        // known OptiScaler file is an orphan, and backing it up as an "original" would
+        // corrupt the next uninstall. Deleted through the journal, so a failure restores it.
+        if !is_update {
+            let mut caches = vec![plan.release_dir.clone()];
+            caches.extend(plan.fakenvapi_dir.clone());
+            caches.extend(plan.nukem_dir.clone());
+            caches.extend(plan.residue_cache_dirs.iter().cloned());
+            let known: Vec<String> = KNOWN_ARTIFACTS.iter().map(|s| s.to_string()).collect();
+            for residue in self
+                .store
+                .find_residues_in_game_dir(&game_dir, &known, &caches)
+            {
+                match join_safe(&game_dir, &residue).and_then(|p| ctx.txn.remove(&p)) {
+                    Ok(()) => {
+                        crate::log!("[Install] Deleted residue from previous install: {residue}")
+                    }
+                    Err(e) => crate::log!("[Install] Could not delete residue '{residue}': {e}"),
+                }
+            }
+        }
+
+        progress(&format!("Installing OptiScaler {version}…"));
+        // Step 1: the main DLL under the chosen injection name.
+        crate::log!(
+            "[Install] Installing main DLL as: {}",
+            plan.injection_dll_name
+        );
+        let injection = plan.injection_dll_name.clone();
+        ctx.place(&injection, &prep.main_dll, false, "Install")?;
+
+        // Step 2: everything else the release ships.
+        let main_names = ["OptiScaler.dll", "nvngx.dll"];
+        let mut extra = 0;
+        for f in &prep.files {
+            if main_names.iter().any(|n| eq_ic(file_name_of(&f.rel), n)) {
+                continue;
+            }
+            ctx.place(&f.rel, &f.abs, false, "Install")?;
+            extra += 1;
+        }
+        crate::log!("[Install] Copied {extra} additional files");
+
+        // Step 2.5: the profile, or the settings the player already had.
+        let profile = plan
+            .profile
+            .as_ref()
+            .filter(|p| !p.ini_settings.is_empty())
+            .cloned()
+            .or(preserved);
+        if let Some(profile) = profile {
+            ctx.touch_ini()?;
+            match profiles::write_optiscaler_ini_to_file(&game_dir, &profile) {
+                Ok(()) => crate::log!(
+                    "[Install] Generated OptiScaler.ini from profile: {}",
+                    profile.name
+                ),
+                Err(e) => {
+                    crate::log!(
+                        "[Install] Warning: Failed to generate OptiScaler.ini from profile: {e}"
+                    );
+                    prep.notes.push(format!(
+                        "The profile {} could not be applied.",
+                        profile.name
+                    ));
+                }
+            }
+        }
+
+        // Step 3: fakenvapi.
+        if !prep.fake_files.is_empty() {
+            crate::log!("[Install] Installing Fakenvapi...");
+            for (name, path) in &prep.fake_files {
+                ctx.place(name, path, false, "Install")?;
+            }
+            ctx.manifest.includes_fakenvapi = true;
+            ctx.mark("nvapi64.dll");
+        }
+
+        // Step 4: Nukem's frame generation, where OptiScaler looks for it first.
+        if let Some(dll) = &prep.nukem_dll {
+            crate::log!("[Install] Installing NukemFG...");
+            let lib = optiscaler_library_directory(&game_dir);
+            let rel = ctx.rel(&lib.join("dlssg_to_fsr3_amd_is_better.dll"))?;
+            ctx.place(&rel, dll, false, "Install")?;
+            // Enabled is needed too: OptiScaler defaults it to false, so the input alone
+            // deploys the DLL and never turns frame generation on.
+            ctx.touch_ini()?;
+            let keys = nukem_frame_generation_keys(&game_dir);
+            for key in &keys {
+                modify_optiscaler_ini_key(&game_dir, &key.section, &key.key, &key.value)
+                    .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+            }
+            crate::log!(
+                "[Install] Frame generation set to Nukem's: {}",
+                keys.iter()
+                    .map(|k| k.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            ctx.manifest.includes_nukem_fg = true;
+            ctx.mark(&rel);
+        }
+
+        // The FSR 4 source.
+        ctx.checkpoint();
+        let backend_name =
+            addons::place_backend(ctx, game, &plan.fsr4, &prep.omni, progress, &mut prep.notes)?;
+
+        // OptiPatcher patches vendor checks in memory instead of spoofing the adapter.
+        if plan.spoof == SpoofMethod::OptiPatcher
+            && let Some(asi) = &plan.optipatcher_asi
+        {
+            progress("Installing OptiPatcher…");
+            addons::place_optipatcher(ctx, asi)?;
+        }
+
+        addons::place_driver_files_over(
+            ctx,
+            &plan.driver_files,
+            backend_name.as_deref(),
+            &mut prep.notes,
+            progress,
+        )?;
+
+        // The keys the Manager owns, last, so they win over anything a backend set.
+        ctx.touch_ini()?;
+        apply_forced_ini_keys(&game_dir, &plan.ini, plan.spoof)
+            .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+        progress("Done.");
+        Ok(())
+    }
+}
