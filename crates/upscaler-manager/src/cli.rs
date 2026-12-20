@@ -1,0 +1,738 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! The command line: the same operations as the window, run headless through
+//! `upscaler_core::session::Session`. Replaces nothing in the C# app (new in the Rust port).
+
+use serde::Serialize;
+use std::collections::HashMap;
+use std::io::{BufRead, IsTerminal, Write};
+use upscaler_core::session::{
+    BackendKind, Channel, CheckState, GameFilter, GameSummary, InstallRequest, Progress, Session,
+    SessionError,
+};
+
+pub const OK: i32 = 0;
+pub const FAILED: i32 = 1;
+pub const USAGE: i32 = 2;
+pub const NO_GAME: i32 = 3;
+pub const DECLINED: i32 = 4;
+
+const COMMANDS: &[&str] = &[
+    "scan",
+    "info",
+    "doctor",
+    "versions",
+    "install",
+    "remove",
+    "repair",
+    "swap",
+    "unswap",
+    "storage",
+    "update-check",
+    "uninstall-app",
+    "help",
+    "--help",
+    "-h",
+    "--version",
+    "-V",
+];
+
+/// True when the first argument is a command line subcommand; the window starts otherwise.
+pub fn is_command(args: &[String]) -> bool {
+    args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))
+}
+
+pub fn help() -> String {
+    format!(
+        "Upscaler Manager {ver}
+
+Usage: upscaler-manager [COMMAND]
+Without a command the window opens (--software forces the software renderer).
+
+Commands (<game> is an id such as steam:1245620, or part of its name):
+  scan [--json]                       List the games found.
+  info <game>                         Show a game's upscalers and what the Manager changed.
+  doctor <game>                       Check an install and say what is wrong.
+  versions [--channel stable|beta|nightly]
+                                      List OptiScaler versions.
+  install <game> [--version V] [--upscaler auto|ffx|dlss|xess|fsr22|fsr21]
+                 [--fsr4-source default|int8|custom|faster|omni]
+                 [--omni-build ID]... [--yes]
+                                      Show what an install does, then install.
+  remove <game> [--yes]               Remove OptiScaler and restore the original files.
+  repair <game>                       Report files that went missing or changed.
+  swap <game> <dll> <version>         Replace a game's DLL with another version.
+  unswap <game> <dll> [--force]       Put the original DLL back.
+  storage                             List what the Manager keeps on disk.
+  update-check                        Check for a newer Manager. Nothing is downloaded.
+  uninstall-app [--yes] [--all]       Remove the menu entry and icons. Asks before deleting
+                                      downloads, settings, logs and backups (--all: no asking).
+  --version                           Print the version.
+  --help                              Print this text.
+
+Options for every command:
+  --json       Machine-readable output.
+  --verbose    Also print the log lines on the terminal.
+  --yes, -y    Do not ask for confirmation.
+
+Exit codes: 0 done, 1 failed (or a doctor check failed), 2 wrong usage,
+            3 no game or more than one game matches, 4 you answered no.
+Games are only ever changed by install, remove, swap, unswap and uninstall-app; every
+change can be undone. Log: the Logs folder in the Manager's data folder.",
+        ver = env!("CARGO_PKG_VERSION")
+    )
+}
+
+struct Args {
+    positional: Vec<String>,
+    flags: HashMap<String, Vec<String>>,
+}
+
+impl Args {
+    /// `valued` flags take the next argument; any other `--flag` is a switch.
+    fn parse(args: &[String], valued: &[&str]) -> Result<Self, String> {
+        let mut out = Args {
+            positional: Vec::new(),
+            flags: HashMap::new(),
+        };
+        let mut i = 0;
+        while i < args.len() {
+            let a = &args[i];
+            if let Some(name) = a.strip_prefix("--").filter(|n| !n.is_empty()) {
+                let (name, inline) = match name.split_once('=') {
+                    Some((n, v)) => (n, Some(v.to_string())),
+                    None => (name, None),
+                };
+                if valued.contains(&name) {
+                    let value = match inline {
+                        Some(v) => v,
+                        None => {
+                            i += 1;
+                            args.get(i)
+                                .cloned()
+                                .ok_or_else(|| format!("--{name} needs a value."))?
+                        }
+                    };
+                    out.flags.entry(name.to_string()).or_default().push(value);
+                } else if inline.is_some() {
+                    return Err(format!("--{name} takes no value."));
+                } else {
+                    out.flags.entry(name.to_string()).or_default();
+                }
+            } else if a == "-y" {
+                out.flags.entry("yes".into()).or_default();
+            } else if a.starts_with('-') && a.len() > 1 {
+                return Err(format!("Unknown option {a}."));
+            } else {
+                out.positional.push(a.clone());
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    fn has(&self, flag: &str) -> bool {
+        self.flags.contains_key(flag)
+    }
+
+    fn value(&self, flag: &str) -> Option<&str> {
+        self.flags
+            .get(flag)
+            .and_then(|v| v.last())
+            .map(String::as_str)
+    }
+
+    fn known(&self, allowed: &[&str]) -> Result<(), String> {
+        let common = ["json", "verbose", "yes"];
+        match self
+            .flags
+            .keys()
+            .find(|k| !allowed.contains(&k.as_str()) && !common.contains(&k.as_str()))
+        {
+            Some(k) => Err(format!("Unknown option --{k}.")),
+            None => Ok(()),
+        }
+    }
+
+    fn need(&self, n: usize, usage: &str) -> Result<(), String> {
+        if self.positional.len() == n {
+            Ok(())
+        } else {
+            Err(format!("Usage: upscaler-manager {usage}"))
+        }
+    }
+}
+
+/// Runs the command in `args` and returns the exit code.
+pub fn run(args: &[String]) -> i32 {
+    let Some((command, rest)) = args.split_first() else {
+        return USAGE;
+    };
+    match command.as_str() {
+        "--version" | "-V" => {
+            println!("Upscaler Manager {}", env!("CARGO_PKG_VERSION"));
+            return OK;
+        }
+        "--help" | "-h" | "help" => {
+            println!("{}", help());
+            return OK;
+        }
+        _ => {}
+    }
+    if rest.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{}", help());
+        return OK;
+    }
+    let valued: &[&str] = match command.as_str() {
+        "versions" => &["channel"],
+        "install" => &["version", "upscaler", "fsr4-source", "omni-build"],
+        _ => &[],
+    };
+    let parsed = match Args::parse(rest, valued) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let json = parsed.has("json");
+    upscaler_core::logfile::install(parsed.has("verbose"));
+    let outcome = match command.as_str() {
+        "scan" => scan(&parsed, json),
+        "info" => info(&parsed, json),
+        "doctor" => doctor(&parsed, json),
+        "versions" => versions(&parsed, json),
+        "install" => install(&parsed, json),
+        "remove" => remove(&parsed, json),
+        "repair" => repair(&parsed, json),
+        "swap" => swap(&parsed, json),
+        "unswap" => unswap(&parsed, json),
+        "storage" => storage(&parsed, json),
+        "update-check" => update_check(&parsed, json),
+        "uninstall-app" => uninstall_app(&parsed, json),
+        _ => Err(Failure::Usage("Unknown command.".into())),
+    };
+    match outcome {
+        Ok(code) => code,
+        Err(f) => f.report(json),
+    }
+}
+
+enum Failure {
+    Usage(String),
+    Session(SessionError),
+    Declined,
+}
+
+impl From<SessionError> for Failure {
+    fn from(e: SessionError) -> Self {
+        Failure::Session(e)
+    }
+}
+
+impl From<String> for Failure {
+    fn from(e: String) -> Self {
+        Failure::Usage(e)
+    }
+}
+
+impl Failure {
+    fn report(self, json: bool) -> i32 {
+        let (code, message, candidates) = match self {
+            Failure::Usage(m) => return usage(&m),
+            Failure::Declined => (DECLINED, "Nothing was changed.".to_string(), Vec::new()),
+            Failure::Session(SessionError::Ambiguous { query, candidates }) => (
+                NO_GAME,
+                format!("More than one game matches '{query}'. Use the id of one of these:"),
+                candidates,
+            ),
+            Failure::Session(SessionError::NoSuchGame(q)) => (
+                NO_GAME,
+                format!("No game matches '{q}'. Run 'upscaler-manager scan' to see the list."),
+                Vec::new(),
+            ),
+            Failure::Session(e) => (FAILED, e.to_string(), Vec::new()),
+        };
+        if json {
+            let value = serde_json::json!({ "error": message, "candidates": candidates });
+            println!("{value}");
+        } else {
+            eprintln!("{message}");
+            for c in &candidates {
+                eprintln!("  {}  {}", c.id, c.name);
+            }
+        }
+        code
+    }
+}
+
+fn usage(message: &str) -> i32 {
+    eprintln!("{message}\nRun 'upscaler-manager --help' for the list of commands.");
+    USAGE
+}
+
+fn print_json<T: Serialize>(value: &T) {
+    match serde_json::to_string_pretty(value) {
+        Ok(text) => println!("{text}"),
+        Err(e) => eprintln!("Could not write the result: {e}"),
+    }
+}
+
+/// Asks a yes/no question; anything but yes (including no terminal) is no.
+fn confirm(question: &str, args: &Args) -> bool {
+    args.has("yes") || ask(question)
+}
+
+fn ask(question: &str) -> bool {
+    if !std::io::stdin().is_terminal() {
+        eprintln!("{question} Not asked: no terminal. Pass --yes (or --all) to go ahead.");
+        return false;
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    if std::io::stdin().lock().read_line(&mut line).is_err() {
+        return false;
+    }
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// A session with the games already scanned.
+fn scanned(json: bool) -> Session {
+    let session = Session::new();
+    let quiet = json;
+    session.scan_games(&mut |p| {
+        if !quiet {
+            eprintln!("{}", p.message);
+        }
+    });
+    session
+}
+
+fn progress_printer(json: bool) -> impl FnMut(&Progress) {
+    let mut last_step = String::new();
+    let mut last_pct = -10.0;
+    move |p: &Progress| {
+        if json {
+            return;
+        }
+        match p.percent {
+            Some(pct) if pct - last_pct >= 10.0 || pct >= 100.0 => {
+                eprintln!("{} {pct:.0}%", p.message);
+                last_pct = pct;
+            }
+            Some(_) => {}
+            None if p.message != last_step => {
+                eprintln!("{}", p.message);
+                last_step = p.message.clone();
+                last_pct = -10.0;
+            }
+            None => {}
+        }
+    }
+}
+
+fn one_game(args: &Args, usage: &str) -> Result<String, Failure> {
+    args.need(1, usage)?;
+    Ok(args.positional[0].clone())
+}
+
+fn upscalers_text(g: &GameSummary) -> String {
+    let mut parts = Vec::new();
+    if let Some(v) = &g.dlss_version {
+        parts.push(format!("DLSS {v}"));
+    }
+    if let Some(v) = &g.fsr_version {
+        parts.push(format!("FSR {v}"));
+    }
+    if let Some(v) = &g.xess_version {
+        parts.push(format!("XeSS {v}"));
+    }
+    if parts.is_empty() {
+        "none found".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
+// -- Commands ------------------------------------------------------------------------------
+
+fn scan(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    args.need(0, "scan [--json]")?;
+    let session = scanned(json);
+    let games = session.list_games(&GameFilter::default());
+    if json {
+        print_json(&games);
+    } else if games.is_empty() {
+        println!("No games found.");
+    } else {
+        for g in &games {
+            let state = match (&g.optiscaler_version, g.optiscaler_installed) {
+                (Some(v), true) => format!("OptiScaler {v}"),
+                (None, true) => "OptiScaler".to_string(),
+                _ => String::new(),
+            };
+            println!(
+                "{:<22} {}  [{}]  {}",
+                g.id,
+                g.name,
+                upscalers_text(g),
+                state
+            );
+        }
+        println!("{} game(s).", games.len());
+    }
+    Ok(OK)
+}
+
+fn info(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    let query = one_game(args, "info <game>")?;
+    let session = scanned(json);
+    let info = session.game_info(&query)?;
+    if json {
+        print_json(&info);
+        return Ok(OK);
+    }
+    let g = &info.summary;
+    println!("{}  ({})", g.name, g.id);
+    println!("Folder:      {}", g.install_path);
+    println!("Upscalers:   {}", upscalers_text(g));
+    if let Some(v) = &g.dlss_frame_gen_version {
+        println!("Frame gen:   DLSS-G {v}");
+    }
+    match (&g.optiscaler_version, g.optiscaler_installed) {
+        (Some(v), true) => println!("OptiScaler:  {v} in {}", info.installed_directory),
+        (None, true) => println!("OptiScaler:  installed in {}", info.installed_directory),
+        _ => println!("OptiScaler:  not installed"),
+    }
+    if let Some(a) = &g.anti_cheat {
+        println!("Anti-cheat:  {a} (OptiScaler can get you banned online)");
+    }
+    for slot in info.swap_slots.iter().filter(|s| s.swapped.is_some()) {
+        println!("Swapped:     {}", slot.file_name);
+    }
+    if let Some(build) = &info.fsr4.active_build {
+        println!("FSR 4 set:   {build}");
+    }
+    match &info.launch {
+        Some(l) => println!("Start with:  {} {}", l.program, l.args.join(" ")),
+        None => println!("Start with:  not known"),
+    }
+    Ok(OK)
+}
+
+fn doctor(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    let query = one_game(args, "doctor <game>")?;
+    let session = scanned(json);
+    let report = session.doctor(&query)?;
+    if json {
+        print_json(&report);
+    } else {
+        println!("{}", report.game.name);
+        for c in &report.checks {
+            let mark = match c.state {
+                CheckState::Ok => "ok  ",
+                CheckState::Warn => "warn",
+                CheckState::Fail => "FAIL",
+            };
+            println!("[{mark}] {}: {}", c.label, c.detail);
+        }
+        println!(
+            "{}",
+            if report.healthy {
+                "Nothing is wrong."
+            } else {
+                "Something is wrong. See the lines marked FAIL."
+            }
+        );
+    }
+    Ok(if report.healthy { OK } else { FAILED })
+}
+
+fn versions(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&["channel"])?;
+    args.need(0, "versions [--channel stable|beta|nightly]")?;
+    let channel = match args.value("channel") {
+        Some(c) => Some(
+            c.parse::<Channel>()
+                .map_err(|_| "The channel is stable, beta or nightly.".to_string())?,
+        ),
+        None => None,
+    };
+    let session = Session::new();
+    // Listing may use the network (GitHub), unless switched off in Settings.
+    let _ = session.check_for_updates(false, &upscaler_core::net::CancelToken::new());
+    let list = session.optiscaler_versions(channel);
+    if json {
+        print_json(&list);
+    } else if list.is_empty() {
+        println!("No versions known. Connect to the internet and try again.");
+    } else {
+        for v in &list {
+            println!(
+                "{:<10} {:<28}{}{}",
+                format!("{:?}", v.channel).to_lowercase(),
+                v.label,
+                if v.latest { "  latest" } else { "" },
+                if v.downloaded { "  downloaded" } else { "" }
+            );
+        }
+    }
+    Ok(OK)
+}
+
+fn install(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&["version", "upscaler", "fsr4-source", "omni-build"])?;
+    let query = one_game(
+        args,
+        "install <game> [--version V] [--upscaler ID] [--fsr4-source KIND] [--yes]",
+    )?;
+    let mut request = InstallRequest {
+        game: query,
+        version: args.value("version").map(str::to_string),
+        ..Default::default()
+    };
+    if let Some(u) = args.value("upscaler") {
+        request.upscaler = u.to_string();
+    }
+    if let Some(s) = args.value("fsr4-source") {
+        request.backend = s.parse::<BackendKind>().map_err(|_| {
+            "The FSR 4 source is default, int8, custom, faster or omni.".to_string()
+        })?;
+    }
+    if let Some(builds) = args.flags.get("omni-build") {
+        request.omni_builds = builds.clone();
+    }
+    let session = scanned(json);
+    let preview = session.install_preview(&request)?;
+    if !preview.problems.is_empty() {
+        if json {
+            print_json(&preview);
+        } else {
+            for p in &preview.problems {
+                eprintln!("{p}");
+            }
+        }
+        return Ok(FAILED);
+    }
+    if !json {
+        println!(
+            "Install OptiScaler {} in {}:",
+            preview.version.as_deref().unwrap_or("(latest)"),
+            preview.game
+        );
+        for f in &preview.files {
+            println!("  {f}");
+        }
+        for n in preview.conflicts.iter().chain(&preview.notes) {
+            println!("Note: {n}");
+        }
+    }
+    if !confirm("Install now?", args) {
+        return Err(Failure::Declined);
+    }
+    let cancel = upscaler_core::net::CancelToken::new();
+    let mut progress = progress_printer(json);
+    let report = session.install(&request, &mut progress, &cancel)?;
+    if json {
+        print_json(&report);
+    } else {
+        println!(
+            "Installed OptiScaler {} in {}: {} file(s), {} original(s) backed up.",
+            report.optiscaler_version.as_deref().unwrap_or(""),
+            report.game,
+            report.files_installed,
+            report.files_backed_up
+        );
+        for n in &report.notes {
+            println!("Note: {n}");
+        }
+        println!(
+            "Set the launch option or DLL override for your launcher as the OptiScaler page says."
+        );
+    }
+    Ok(OK)
+}
+
+fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    let query = one_game(args, "remove <game> [--yes]")?;
+    let session = scanned(json);
+    let game = session.find_game(&query)?;
+    if !confirm(
+        &format!(
+            "Remove OptiScaler from {} and restore the original files?",
+            game.name
+        ),
+        args,
+    ) {
+        return Err(Failure::Declined);
+    }
+    let report = session.uninstall(&game.id)?;
+    if json {
+        print_json(&report);
+    } else {
+        println!(
+            "Removed from {}: {} file(s) deleted, {} original(s) restored.",
+            report.game, report.deleted, report.restored
+        );
+        for m in &report.missing_backups {
+            println!("No backup for {m}");
+        }
+        for f in &report.failed {
+            println!("Could not remove {f}");
+        }
+    }
+    Ok(if report.failed.is_empty() { OK } else { FAILED })
+}
+
+fn repair(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    let query = one_game(args, "repair <game>")?;
+    let session = scanned(json);
+    let summary = session.repair(&query)?;
+    if json {
+        print_json(&summary);
+    } else {
+        if summary.recovered_incomplete_install {
+            println!("An interrupted install was cleaned up.");
+        }
+        if summary.issues.is_empty() {
+            println!("Every recorded file is in place.");
+        }
+        for i in &summary.issues {
+            println!("{i:?}");
+        }
+    }
+    Ok(OK)
+}
+
+fn swap(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    args.need(3, "swap <game> <dll> <version>")?;
+    let session = scanned(json);
+    let cancel = upscaler_core::net::CancelToken::new();
+    let mut progress = progress_printer(json);
+    let report = session.swap_dll(
+        &args.positional[0],
+        &args.positional[1],
+        &args.positional[2],
+        true,
+        &mut progress,
+        &cancel,
+    )?;
+    if json {
+        print_json(&report);
+    } else {
+        println!(
+            "{} is now {} in {} ({} cop{}).",
+            report.file_name,
+            report.version,
+            report.game,
+            report.copies,
+            if report.copies == 1 { "y" } else { "ies" }
+        );
+    }
+    Ok(OK)
+}
+
+fn unswap(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&["force"])?;
+    args.need(2, "unswap <game> <dll> [--force]")?;
+    let session = scanned(json);
+    let report = session.undo_swap(&args.positional[0], &args.positional[1], args.has("force"))?;
+    if json {
+        print_json(&report);
+    } else {
+        println!(
+            "{} is back to the original in {}.",
+            report.file_name, report.game
+        );
+    }
+    Ok(OK)
+}
+
+fn storage(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    args.need(0, "storage")?;
+    let session = Session::new();
+    let list = session.storage_list();
+    if json {
+        print_json(&list);
+    } else if list.is_empty() {
+        println!("Nothing is stored.");
+    } else {
+        for e in &list {
+            println!("{:>10}  {}  {}", e.size, e.group, e.label);
+            if let Some(n) = &e.note {
+                println!("            {n}");
+            }
+        }
+    }
+    Ok(OK)
+}
+
+fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
+    args.known(&[])?;
+    args.need(0, "update-check")?;
+    let info = Session::new().app_update_check();
+    if json {
+        print_json(&info);
+    } else if info.update_available {
+        println!(
+            "Version {} is available (you have {}). {}",
+            info.latest_version.as_deref().unwrap_or("?"),
+            info.current_version,
+            info.releases_url
+        );
+    } else if info.latest_version.is_some() {
+        println!("You have the latest version ({}).", info.current_version);
+    } else {
+        println!("Could not check. You have {}.", info.current_version);
+    }
+    Ok(OK)
+}
+
+fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
+    use upscaler_core::desktop::{RemoveOptions, plan_app_traces, uninstall_app_traces};
+    args.known(&["all"])?;
+    args.need(0, "uninstall-app [--yes] [--all]")?;
+    let entry_only = RemoveOptions::default();
+    let data: Vec<_> = plan_app_traces(&RemoveOptions::everything())
+        .into_iter()
+        .filter(|t| !plan_app_traces(&entry_only).contains(t))
+        .collect();
+    // Data is deleted only when asked for: --all, or a yes to the question (never by --yes).
+    let delete_data = if args.has("all") {
+        true
+    } else if data.is_empty() || json || args.has("yes") {
+        false
+    } else {
+        println!("The Manager also keeps data on disk:");
+        for t in &data {
+            println!("  {:?}: {} ({} bytes)", t.kind, t.path.display(), t.bytes);
+        }
+        ask("Delete that data too?")
+    };
+    let options = if delete_data {
+        RemoveOptions::everything()
+    } else {
+        entry_only
+    };
+    if !confirm("Remove the menu entry and icons?", args) {
+        return Err(Failure::Declined);
+    }
+    let report = uninstall_app_traces(&options);
+    if json {
+        print_json(&report);
+    } else {
+        for t in &report.removed {
+            println!("Removed {}", t.path.display());
+        }
+        for f in &report.failed {
+            println!("{f}");
+        }
+        println!("Games keep their changes: run 'remove' for each game first to restore them.");
+        println!("Delete the program file itself to finish.");
+    }
+    Ok(if report.failed.is_empty() { OK } else { FAILED })
+}

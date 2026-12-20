@@ -7,6 +7,7 @@
 //! `SLINT_BACKEND=winit-software` force it.
 
 mod app;
+mod cli;
 mod input;
 mod model;
 mod nav;
@@ -24,6 +25,9 @@ pub fn log_line(s: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if cli::is_command(&args) {
+        std::process::exit(cli::run(&args));
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
             "Upscaler Manager {}\n\nOptions:\n  --software   use the software renderer\n  -h, --help   show this text",

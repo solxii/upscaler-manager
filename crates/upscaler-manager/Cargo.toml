@@ -10,6 +10,8 @@ build = "build.rs"
 
 [dependencies]
 upscaler-core = { path = "../upscaler-core" }
+serde.workspace = true
+serde_json.workspace = true
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",

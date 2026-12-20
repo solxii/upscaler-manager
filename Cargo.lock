@@ -4763,6 +4763,8 @@ name = "upscaler-manager"
 version = "0.37.0"
 dependencies = [
  "png 0.17.16",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "upscaler-core",

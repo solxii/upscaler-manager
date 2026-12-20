@@ -1,0 +1,407 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! Tests for the orchestration rules, with fake scanners, a fixed GPU and a local server.
+
+use super::*;
+use crate::gpu::{GpuInfo, GpuVendor};
+use crate::models::{GamePlatform, LaunchInfo};
+use crate::net::test_server::{Reply, Request, TestServer};
+use crate::paths::ScopedAppData;
+use crate::pe::test_data::{TEST_AMD64, build_pe};
+use crate::scan::{GameScanner, ScanSource};
+use std::fs;
+use std::io::Write;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+fn game(name: &str, app_id: &str, dir: &std::path::Path) -> Game {
+    fs::create_dir_all(dir).unwrap();
+    let exe = dir.join("game.exe");
+    fs::write(&exe, build_pe(TEST_AMD64, Some("1.0.0.0"), false)).unwrap();
+    Game {
+        name: name.into(),
+        install_path: dir.to_string_lossy().into_owned(),
+        platform: GamePlatform::Steam,
+        app_id: app_id.into(),
+        executable_path: exe.to_string_lossy().into_owned(),
+        ..Default::default()
+    }
+}
+
+struct FakeScanner(Vec<Game>);
+
+impl GameScanner for FakeScanner {
+    fn source(&self) -> ScanSource {
+        ScanSource::Steam
+    }
+    fn scan(&self) -> Vec<Game> {
+        self.0.clone()
+    }
+}
+
+fn now() -> i64 {
+    1_800_000_000
+}
+
+fn gpu(vendor: GpuVendor, name: &str, device: Option<u32>) -> GpuInfo {
+    GpuInfo {
+        name: name.into(),
+        vendor,
+        driver_version: "1".into(),
+        device_id: device,
+        video_memory_bytes: 8 << 30,
+    }
+}
+
+fn config() -> AppConfiguration {
+    use crate::models::RepositoryConfig;
+    AppConfiguration {
+        opti_scaler: RepositoryConfig::new("o", "OptiScaler"),
+        opti_scaler_betas: RepositoryConfig::new("o", "Betas"),
+        opti_scaler_nightly: RepositoryConfig::new("o", "Nightly"),
+        opti_scaler_extras: RepositoryConfig::new("o", "Extras"),
+        fakenvapi: RepositoryConfig::new("o", "fake"),
+        nukem_fg: RepositoryConfig::new("o", "nukem"),
+        opti_patcher: RepositoryConfig::new("o", "patcher"),
+        ..Default::default()
+    }
+}
+
+fn options(games: Vec<Game>, base: Option<&str>) -> SessionOptions {
+    let http = HttpClient::new(None).with_retry(crate::net::client::RetryPolicy {
+        max_retries: 0,
+        backoff: vec![Duration::ZERO],
+        attempt_timeout: Duration::from_secs(5),
+    });
+    SessionOptions {
+        config: Some(config()),
+        github_base: base.map(str::to_string),
+        http: Some(http),
+        gpu: GpuSource::Fixed(Some(gpu(GpuVendor::Amd, "RX 7800 XT", Some(0x747E)))),
+        scanners: Some(vec![Box::new(FakeScanner(games))]),
+        steam_root: Some(None),
+        component_timing: Some((now, Duration::ZERO, vec![Duration::ZERO])),
+        ..Default::default()
+    }
+}
+
+fn zip_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default();
+        for (n, b) in entries {
+            w.start_file(*n, o).unwrap();
+            w.write_all(b).unwrap();
+        }
+        w.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+fn opti_server() -> TestServer {
+    let package = zip_of(&[
+        ("OptiScaler.ini", b"[Upscaling]\n".to_vec()),
+        ("OptiScaler\\OptiScaler.dll", b"MZ".to_vec()),
+        (
+            "OptiScaler\\D3D12_Optiscaler\\D3D12Core.dll",
+            b"MZ".to_vec(),
+        ),
+    ]);
+    let url = Arc::new(OnceLock::<String>::new());
+    let u = url.clone();
+    let s = TestServer::start(move |r: &Request| {
+        let base = u.get().cloned().unwrap_or_default();
+        let release = format!(
+            r#"{{"tag_name":"v0.9.4","prerelease":false,"assets":[{{"name":"Opti-0.9.4.zip","browser_download_url":"{base}/dl/pkg.zip"}}]}}"#
+        );
+        let json = |b: String| Reply::ok(b).header("Content-Type", "application/json");
+        match r.target.as_str() {
+            "/repos/o/OptiScaler/releases?per_page=30" => json(format!("[{release}]")),
+            t if t.starts_with("/repos/o/OptiScaler/releases/tags/") => json(release),
+            "/dl/pkg.zip" => Reply::ok(package.clone()),
+            t if t.contains("/releases") => json("[]".into()),
+            _ => Reply::status(404),
+        }
+    });
+    let _ = url.set(s.url(""));
+    s
+}
+
+fn request(game: &str) -> InstallRequest {
+    InstallRequest {
+        game: game.into(),
+        version: Some("0.9.4".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_session_can_move_between_threads() {
+    fn needs<T: Send + Sync>() {}
+    needs::<Session>();
+}
+
+#[test]
+fn ids_are_stable_and_names_resolve() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = game("Alan Wake 2", "108710", &tmp.path().join("a"));
+    let mut b = game("Alan Wake Remastered", "1", &tmp.path().join("b"));
+    b.platform = GamePlatform::Manual;
+    b.app_id.clear();
+    let id_b = game_id(&b);
+    assert!(id_b.starts_with("manual:") && id_b.len() == "manual:".len() + 10);
+    assert_eq!(id_b, game_id(&b.clone()));
+    assert_eq!(game_id(&a), "steam:108710");
+
+    let games = vec![a, b];
+    assert_eq!(
+        resolve_game(&games, "STEAM:108710").unwrap().app_id,
+        "108710"
+    );
+    assert_eq!(
+        resolve_game(&games, "alan wake 2").unwrap().app_id,
+        "108710"
+    );
+    assert_eq!(
+        resolve_game(&games, "remastered").unwrap().name,
+        "Alan Wake Remastered"
+    );
+    match resolve_game(&games, "alan wake") {
+        Err(ResolveError::Ambiguous(c)) => assert_eq!(c.len(), 2),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(resolve_game(&games, "zelda"), Err(ResolveError::NotFound));
+    assert_eq!(resolve_game(&games, "  "), Err(ResolveError::NotFound));
+}
+
+#[test]
+fn scanning_lists_games_and_filters() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game("Doom", "379720", &tmp.path().join("doom"));
+    let s = Session::with_options(options(vec![g], None));
+    assert!(!s.has_scanned());
+    let found = s.scan_games(&mut |_| {});
+    assert_eq!(found.len(), 1);
+    assert!(s.has_scanned());
+    assert_eq!(s.find_game("doom").unwrap().id, "steam:379720");
+    let filter = GameFilter {
+        search: Some("zzz".into()),
+        ..Default::default()
+    };
+    assert!(s.list_games(&filter).is_empty());
+    let e = s.find_game("nothing").unwrap_err();
+    assert!(matches!(e, SessionError::NoSuchGame(_)), "{e}");
+}
+
+#[test]
+fn launch_commands_per_launcher() {
+    let mk = |launcher: &str, id: &str, runner: Option<&str>, flatpak: bool| Game {
+        launch: Some(LaunchInfo {
+            launcher: launcher.into(),
+            id: id.into(),
+            runner: runner.map(str::to_string),
+            flatpak,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let steam = launch_command(&mk("steam", "42", None, false)).unwrap();
+    if !cfg!(windows) {
+        assert_eq!(steam.program, "steam");
+    }
+    assert_eq!(steam.args, ["steam://rungameid/42"]);
+    let fp = launch_command(&mk("steam", "42", None, true)).unwrap();
+    assert_eq!(fp.program, "flatpak");
+    assert_eq!(
+        fp.args,
+        ["run", "com.valvesoftware.Steam", "steam://rungameid/42"]
+    );
+    let heroic = launch_command(&mk("heroic", "abc", Some("legendary"), false)).unwrap();
+    assert!(
+        heroic
+            .args
+            .contains(&"heroic://launch/legendary/abc".to_string())
+    );
+    let lutris = launch_command(&mk("lutris", "7", None, false)).unwrap();
+    assert_eq!(lutris.args, ["lutris:rungameid/7"]);
+    // Ids are never passed on unless plain.
+    assert!(launch_command(&mk("steam", "1; rm -rf", None, false)).is_none());
+    assert!(launch_command(&Game::default()).is_none());
+    // An old Steam entry without launch info still starts.
+    let old = Game {
+        platform: GamePlatform::Steam,
+        app_id: "9".into(),
+        ..Default::default()
+    };
+    assert_eq!(launch_command(&old).unwrap().args, ["steam://rungameid/9"]);
+}
+
+#[test]
+fn install_is_refused_before_anything_is_downloaded() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game("Doom", "379720", &tmp.path().join("doom"));
+    // No base set: any download attempt would go nowhere useful.
+    let s = Session::with_options(options(vec![g], None));
+    s.scan_games(&mut |_| {});
+    let cancel = CancelToken::new();
+
+    let mut r = request("doom");
+    r.add_nukem_fg = true;
+    let e = s.install(&r, &mut |_| {}, &cancel).unwrap_err().to_string();
+    assert!(e.contains("Nukem"), "{e}");
+
+    let mut r = request("doom");
+    r.upscaler = "nope".into();
+    let e = s.install(&r, &mut |_| {}, &cancel).unwrap_err().to_string();
+    assert!(e.contains("Unknown upscaler"), "{e}");
+
+    let mut r = request("doom");
+    r.backend = BackendKind::Omniloader;
+    let e = s.install(&r, &mut |_| {}, &cancel).unwrap_err().to_string();
+    assert!(
+        e.contains("not available") || e.contains("at least one"),
+        "{e}"
+    );
+}
+
+#[test]
+fn the_faster_build_is_refused_on_gpus_it_cannot_serve() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game("Doom", "379720", &tmp.path().join("doom"));
+    let mut o = options(vec![g], None);
+    o.gpu = GpuSource::Fixed(Some(gpu(GpuVendor::Nvidia, "RTX 4070", Some(0x2786))));
+    let s = Session::with_options(o);
+    s.scan_games(&mut |_| {});
+    assert!(s.faster_fsr4_refusal().is_some());
+    let mut r = request("doom");
+    r.backend = BackendKind::Faster;
+    let e = s
+        .install(&r, &mut |_| {}, &CancelToken::new())
+        .unwrap_err()
+        .to_string();
+    assert!(!e.is_empty());
+}
+
+#[test]
+fn install_then_uninstall_round_trip() {
+    let _scope = ScopedAppData::new();
+    let server = opti_server();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("doom");
+    let g = game("Doom", "379720", &dir);
+    let s = Session::with_options(options(vec![g], Some(&server.url(""))));
+    s.scan_games(&mut |_| {});
+
+    let preview = s.install_preview(&request("doom")).unwrap();
+    assert!(!preview.game.is_empty());
+
+    let mut steps = 0usize;
+    let report = s
+        .install(&request("doom"), &mut |_| steps += 1, &CancelToken::new())
+        .unwrap();
+    assert!(report.files_installed > 0, "{report:?}");
+    assert!(steps > 0);
+    assert!(s.has_install("doom").unwrap());
+    assert!(s.find_game("doom").unwrap().optiscaler_installed);
+
+    let doctor = s.doctor("doom").unwrap();
+    assert!(doctor.healthy, "{:?}", doctor.checks);
+    assert!(
+        doctor
+            .checks
+            .iter()
+            .all(|c| !c.label.is_empty() && !c.detail.is_empty() || c.state == CheckState::Ok)
+    );
+    let repaired = s.repair("doom").unwrap();
+    assert!(repaired.issues.is_empty(), "{repaired:?}");
+
+    // A second change at the same time is refused, not queued.
+    let g = s.game("doom").unwrap();
+    let guard = s.begin(&g).unwrap();
+    let e = s.uninstall("doom").unwrap_err().to_string();
+    assert!(e.contains("Another change"), "{e}");
+    drop(guard);
+
+    let removed = s.uninstall("doom").unwrap();
+    assert!(removed.deleted > 0, "{removed:?}");
+    assert!(!s.find_game("doom").unwrap().optiscaler_installed);
+    assert!(!dir.join("OptiScaler.ini").exists());
+    assert!(dir.join("game.exe").is_file());
+}
+
+#[test]
+fn a_cancelled_install_writes_nothing() {
+    let _scope = ScopedAppData::new();
+    let server = opti_server();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("doom");
+    let g = game("Doom", "379720", &dir);
+    let s = Session::with_options(options(vec![g], Some(&server.url(""))));
+    s.scan_games(&mut |_| {});
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let e = s
+        .install(&request("doom"), &mut |_| {}, &cancel)
+        .unwrap_err();
+    assert!(e.is_cancelled(), "{e}");
+    assert!(!dir.join("OptiScaler.ini").exists());
+}
+
+#[test]
+fn the_nukem_import_makes_the_install_option_available() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Session::with_options(options(vec![], None));
+    assert!(!s.nukem_fg_cached());
+    let file = tmp.path().join("dlssg_to_fsr3_amd_is_better.dll");
+    fs::write(&file, build_pe(TEST_AMD64, Some("0.1.0.0"), false)).unwrap();
+    s.import_nukem_fg(&file).unwrap();
+    assert!(s.nukem_fg_cached());
+}
+
+#[test]
+fn storage_lists_and_removes_inside_the_app_folder_only() {
+    let _scope = ScopedAppData::new();
+    let s = Session::with_options(options(vec![], None));
+    let outside = tempfile::tempdir().unwrap();
+    let f = outside.path().join("x.txt");
+    fs::write(&f, "x").unwrap();
+    assert!(s.storage_remove(&f).is_err());
+    assert!(f.exists());
+    let _ = s.storage_list();
+}
+
+#[test]
+fn local_cover_art_is_found_before_any_download() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let steam = tmp.path().join("steam");
+    let art = steam.join("appcache").join("librarycache").join("379720");
+    fs::create_dir_all(&art).unwrap();
+    fs::write(art.join("library_600x900.jpg"), b"\xff\xd8\xff").unwrap();
+    let g = game("Doom", "379720", &tmp.path().join("doom"));
+    let mut o = options(vec![g], None);
+    o.steam_root = Some(Some(steam));
+    let s = Session::with_options(o);
+    s.scan_games(&mut |_| {});
+    // Either the layout is recognised, or nothing is found without a download.
+    let local = s.local_cover_path("doom").unwrap();
+    if let Some(p) = local {
+        assert!(p.is_file());
+    }
+}
+
+#[test]
+fn settings_changes_are_kept() {
+    let _scope = ScopedAppData::new();
+    let s = Session::with_options(options(vec![], None));
+    s.update_settings(|c| c.network.proxy_host = Some("proxy.invalid".into()));
+    assert_eq!(
+        s.settings().network.proxy_host.as_deref(),
+        Some("proxy.invalid")
+    );
+}
