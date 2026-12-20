@@ -1,0 +1,324 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Settings: look, network list with switches for everything automatic, updates, about.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { ChoiceItem, NetItem } from "types.slint";
+import { NavItem, MonoLabel, Btn, RevealFlick, Nav } from "widgets.slint";
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 8px;
+    alignment: start;
+    MonoLabel {
+        raw: root.title;
+        font-size: Theme.s(12px);
+    }
+    @children
+}
+
+component Panel inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        alignment: start;
+        @children
+    }
+}
+
+component Switch inherits NavItem {
+    in property <bool> on;
+    width: Theme.s(48px);
+    height: Theme.s(28px);
+    border-radius: Theme.s(14px);
+    background: on ? Theme.rust : Theme.border-2;
+    accessible-role: switch;
+    checkable: true;
+    checked: on;
+    Rectangle {
+        width: Theme.s(22px);
+        height: Theme.s(22px);
+        border-radius: Theme.s(11px);
+        y: (parent.height - self.height) / 2;
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        background: Theme.on-accent;
+    }
+}
+
+component Choice inherits HorizontalLayout {
+    in property <string> title;
+    in property <[ChoiceItem]> choices;
+    padding: 14px;
+    padding-left: 18px;
+    spacing: 8px;
+    Text {
+        text: root.title;
+        font-family: Theme.sans;
+        font-size: Theme.s(15px);
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+    Rectangle { }
+    for c in root.choices: Btn {
+        nav-id: c.id;
+        text: c.label;
+        group: 5;
+        on: c.on;
+        checkable: true;
+        checked: c.on;
+        label: root.title + ": " + c.label;
+        font: Theme.s(14px);
+        pad: 14px;
+        border-color: c.on ? Theme.cobalt : Theme.border;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <[ChoiceItem]> themes;
+    in property <[ChoiceItem]> text-sizes;
+    in property <[NetItem]> net;
+    in property <string> update-text;
+    in property <string> controllers;
+    in property <string> version;
+
+    RevealFlick {
+        group: 5;
+        content-height: col.preferred-height + 48px;
+        interactive: false;
+        col := VerticalLayout {
+            x: max(28px, (parent.width - 820px) / 2);
+            y: 20px;
+            width: min(820px, parent.width - 56px);
+            spacing: 22px;
+            HorizontalLayout {
+                spacing: 16px;
+                Btn {
+                    nav-id: Ids.set-back;
+                    text: "Back";
+                    group: 5;
+                    kind: 2;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: "Settings";
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(28px);
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                }
+            }
+            Section {
+                title: "Look";
+                Panel {
+                    VerticalLayout {
+                        Choice {
+                            title: "Colours";
+                            choices: root.themes;
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        Choice {
+                            title: "Text size";
+                            choices: root.text-sizes;
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Network";
+                Text {
+                    text: "These are all the places the app can connect to. Nothing about you is sent. Anything that happens on its own has a switch.";
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                }
+                Panel {
+                    VerticalLayout {
+                        for n[i] in root.net: VerticalLayout {
+                            if i > 0: Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                            HorizontalLayout {
+                                padding: 14px;
+                                padding-left: 18px;
+                                spacing: 16px;
+                                accessible-role: text;
+                                accessible-label: n.host + ". " + n.purpose + ". " + n.when + (n.automatic ? "" : ". Only when you press a button.");
+                                VerticalLayout {
+                                    spacing: 3px;
+                                    Text {
+                                        text: n.host;
+                                        font-family: Theme.mono;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.text;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: n.purpose;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.text-2;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: n.when;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(13px);
+                                        color: Theme.muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if n.automatic: VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        nav-id: n.id;
+                                        group: 5;
+                                        on: n.on;
+                                        label: n.purpose + (n.on ? ": on" : ": off");
+                                        description: n.when;
+                                    }
+                                }
+                                if !n.automatic: VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: "Only when you press a button";
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(13px);
+                                        color: Theme.muted;
+                                        horizontal-alignment: right;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Updates";
+                Panel {
+                    HorizontalLayout {
+                        padding: 14px;
+                        padding-left: 18px;
+                        spacing: 16px;
+                        Text {
+                            text: root.update-text;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(14px);
+                            color: Theme.text-2;
+                            vertical-alignment: center;
+                        }
+                        Btn {
+                            nav-id: Ids.set-update-now;
+                            text: "Check for updates";
+                            group: 5;
+                            horizontal-stretch: 0;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Controllers";
+                Text {
+                    text: root.controllers;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.text-2;
+                }
+            }
+            Section {
+                title: "About";
+                Text {
+                    text: "Upscaler Manager " + root.version + " by SOLXII. Free software under GPL-3.0-or-later. No accounts, no telemetry.";
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.text-2;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    NavItem {
+                        nav-id: Ids.set-donate;
+                        group: 5;
+                        label: "Support the project. Optional, and nothing is locked behind it.";
+                        width: dt.preferred-width + 8px;
+                        height: Theme.s(28px);
+                        dt := Text {
+                            text: "Support the project (optional)";
+                            font-family: Theme.sans;
+                            font-size: Theme.s(14px);
+                            color: Theme.cobalt;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Doctor section: what the app found about this device.
+export component DoctorPage inherits Rectangle {
+    in property <[string]> lines;
+    in property <string> summary;
+    RevealFlick {
+        group: 6;
+        content-height: col.preferred-height + 48px;
+        interactive: false;
+        col := VerticalLayout {
+            x: max(28px, (parent.width - 820px) / 2);
+            y: 24px;
+            width: min(820px, parent.width - 56px);
+            spacing: 14px;
+            Text {
+                text: "Doctor";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(28px);
+                color: Theme.text;
+                accessible-role: text;
+            }
+            Text {
+                text: root.summary;
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.s(14px);
+                color: Theme.muted;
+            }
+            Panel {
+                VerticalLayout {
+                    padding: 14px;
+                    padding-left: 18px;
+                    spacing: 10px;
+                    for l in root.lines: Text {
+                        text: l;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(14px);
+                        color: Theme.text-2;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Btn {
+                    nav-id: Ids.doctor-run;
+                    text: "Check again";
+                    group: 6;
+                    kind: 1;
+                    pad: 16px;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gallery view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5B8DEF}a:hover{color:#8FB2F5}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #0E0F13; color: #F4F1EA; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="height: 64px; padding: 0 32px; display: flex; align-items: center; gap: 24px; border-bottom: 1px solid #2A2D35">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="width: 28px; height: 28px; border-radius: 4px; background: {{accent}}; display: flex; align-items: center; justify-content: center">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13L13 3M8 3h5v5" stroke="#0E0F13" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 17px">Upscaler Manager</span>
+      <span class="mono" style="font-size: 11px; color: #A3A7B3; letter-spacing: 0.08em; border-left: 1px solid #2A2D35; padding-left: 10px">SOLXII</span>
+    </div>
+    <nav style="display: flex; align-items: center; gap: 4px; margin-left: 0" aria-label="Sections">
+      <span style="font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 600; color: #A3A7B3; border: 1px solid #2A2D35; border-radius: 4px; padding: 2px 7px">L1</span>
+      <a href="#" style="text-decoration: none; padding: 8px 16px; border-radius: 4px; background: #23262E; color: #F4F1EA; font-weight: 600; font-size: 15px">Library</a>
+      <a href="#" style="text-decoration: none; padding: 8px 16px; border-radius: 4px; color: #A3A7B3; font-weight: 500; font-size: 15px">Installed</a>
+      <a href="#" style="text-decoration: none; padding: 8px 16px; border-radius: 4px; color: #A3A7B3; font-weight: 500; font-size: 15px; display: flex; gap: 8px; align-items: center">Updates <span style="background: {{accent}}; color: #0E0F13; border-radius: 4px; padding: 0 7px; font-size: 12px; font-weight: 600">3</span></a>
+      <a href="#" style="text-decoration: none; padding: 8px 16px; border-radius: 4px; color: #A3A7B3; font-weight: 500; font-size: 15px">Doctor</a>
+      <span style="font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 600; color: #A3A7B3; border: 1px solid #2A2D35; border-radius: 4px; padding: 2px 7px">R1</span>
+    </nav>
+    <div role="group" aria-label="View" style="margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 4px; background: #1A1C22; border: 1px solid #2A2D35">
+      <button type="button" aria-pressed="true" style="height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: #2A2D35; color: #F4F1EA; font: inherit; font-size: 14px; font-weight: 600; display: flex; gap: 7px; align-items: center"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1 11.5h3M5.5 11.5h3M10 11.5h3" stroke="currentColor" stroke-width="1.5"/></svg>Gallery</button>
+      <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #A3A7B3; font: inherit; font-size: 14px">Grid</button>
+      <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #A3A7B3; font: inherit; font-size: 14px">List</button>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; background: #1A1C22; border: 1px solid #2A2D35; border-radius: 4px; padding: 6px 12px 6px 10px">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: #5FD39A"></span>
+      <span style="font-size: 14px; color: #D6D3CB">Steam Deck</span>
+      <span class="mono" style="font-size: 12px; color: #A3A7B3">FSR 4 Lite</span>
+    </div>
+  </header>
+
+  <section style="flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 256px; gap: 40px; padding: 28px 48px 16px">
+    <div style="display: flex; flex-direction: column; gap: 18px; justify-content: center">
+      <div style="display: flex; gap: 8px; align-items: center">
+        <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #A3A7B3">Steam · Proton 10.0</span>
+        <span style="font-size: 13px; color: #FFC46B; background: #2A2213; border-radius: 4px; padding: 2px 8px">Update ready</span>
+      </div>
+      <h1 style="margin: 0; font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 56px; line-height: 1.02; letter-spacing: -0.01em; text-wrap: balance">Cyberpunk 2077</h1>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <span class="mono" style="font-size: 13px; padding: 4px 10px; border-radius: 4px; background: #14261C; color: #7EE2AC">DLSS 310.2.1</span>
+        <span class="mono" style="font-size: 13px; padding: 4px 10px; border-radius: 4px; background: #132235; color: #7DB8FF">XeSS 1.3.1</span>
+        <span class="mono" style="font-size: 13px; padding: 4px 10px; border-radius: 4px; background: #14261C; color: #7EE2AC">DLSS FG</span>
+        <span class="mono" style="font-size: 13px; padding: 4px 10px; border-radius: 4px; background: #16213A; color: #8FB2F5">OptiScaler 0.9.4 → 0.9.5</span>
+      </div>
+      <div style="background: #1A1C22; border: 1px solid #2A2D35; border-radius: 4px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; max-width: 640px">
+        <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #A3A7B3">Recipe for this device</span>
+        <span style="font-size: 17px; color: #F4F1EA">OptiScaler 0.9.5 · FSR 4.1.2 INT8 Lite · fakenvapi · Handheld profile</span>
+        <span style="font-size: 14px; color: #A3A7B3">Picked for 800p on an RDNA 2 APU. The Handheld profile starts at Balanced with frame generation off.</span>
+      </div>
+      <div style="display: flex; gap: 14px; margin-top: 6px">
+        <button type="button" style="height: 56px; padding: 0 26px 0 14px; border-radius: 4px; border: 0; background: {{accent}}; color: #0E0F13; font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 18px; display: flex; align-items: center; gap: 12px; cursor: pointer">
+          <span style="width: 30px; height: 30px; border-radius: 50%; background: #0E0F13; color: {{accent}}; display: flex; align-items: center; justify-content: center; font-size: 15px">A</span>
+          Update to recipe
+          <span style="width: 1px; height: 28px; background: rgba(10,13,20,0.3); margin-left: 6px"></span>
+          <span aria-label="More install choices" style="font-size: 14px">▾</span>
+        </button>
+        <button type="button" style="height: 56px; padding: 0 22px 0 14px; border-radius: 4px; border: 1px solid #2A2D35; background: #1A1C22; color: #F4F1EA; font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 17px; display: flex; align-items: center; gap: 12px; cursor: pointer">
+          <span style="width: 30px; height: 30px; border-radius: 50%; border: 2px solid #5B8CFF; color: #5B8CFF; display: flex; align-items: center; justify-content: center; font-size: 14px; box-sizing: border-box">X</span>
+          Customise
+        </button>
+      </div>
+    </div>
+    <div style="align-self: center; width: 256px; height: 352px; border-radius: 4px; background: #E9E33A; box-shadow: 0 0 0 3px {{accent}}; display: flex; align-items: flex-end; padding: 22px; box-sizing: border-box">
+      <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 30px; color: #12141A; line-height: 1">CYBER<br>PUNK</span>
+    </div>
+  </section>
+
+  <section style="padding: 0 48px 18px; display: flex; flex-direction: column; gap: 12px" aria-label="Your games">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <h2 style="margin: 0; font-family: Inter, system-ui, sans-serif; font-size: 18px; font-weight: 600">All games</h2>
+      <span style="font-size: 14px; color: #A3A7B3">14 found · Steam, Heroic, Lutris</span>
+    </div>
+    <div style="display: flex; gap: 14px">
+      <sc-for list="{{games}}" as="g" hint-placeholder-count="8">
+        <div style="width: 128px; flex: none; display: flex; flex-direction: column; gap: 8px">
+          <div style="height: 172px; border-radius: 4px; background: {{g.bg}}; box-shadow: {{g.ring}}; position: relative; display: flex; align-items: flex-end; padding: 10px; box-sizing: border-box">
+            <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 14px; color: {{g.fg}}; line-height: 1.1">{{g.short}}</span>
+            <span style="position: absolute; top: 8px; right: 8px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: {{g.badgeBg}}; color: {{g.badgeFg}}">{{g.badge}}</span>
+          </div>
+          <span style="font-size: 13px; color: #D6D3CB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.name}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <footer style="height: 52px; padding: 0 32px; display: flex; align-items: center; gap: 26px; background: #121419; border-top: 1px solid #2A2D35; font-size: 14px; color: #A3A7B3">
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #4FCB8A; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">A</span>Open</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #5B8CFF; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">X</span>Quick install</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #F2C14E; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">Y</span>Play</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #F06A6A; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">B</span>Back</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="height: 22px; padding: 0 7px; border-radius: 4px; border: 1px solid #3A3E48; font-size: 12px; display: flex; align-items: center">⧉</span>Change view</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="height: 22px; padding: 0 7px; border-radius: 4px; border: 1px solid #3A3E48; font-size: 12px; display: flex; align-items: center">☰</span>Settings</span>
+    <span style="margin-left: auto; color: #A3A7B3">Playing on battery · 71%</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E2622F","options":["#E2622F","#C1440E","#5B8DEF"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#E2622F';
+    const B = {
+      ok: ['#14261C', '#7EE2AC'], up: ['#2A2213', '#FFC46B'], ac: ['#2E1517', '#FF8D8D'], none: ['#22252C', '#A3A7B3']
+    };
+    const list = [
+      ['Cyberpunk 2077', 'CYBERPUNK', '#E9E33A', '#12141A', 'Update', 'up', true],
+      ['Stellar Blade', 'STELLAR BLADE', '#2B3A55', '#F2EFE6', 'Installed', 'ok'],
+      ['Hogwarts Legacy', 'HOGWARTS', '#3F4A3A', '#EFE7CF', 'Ready', 'none'],
+      ['Hades II', 'HADES II', '#3A1420', '#F5C66B', 'No upscaler', 'none'],
+      ['Hunt: Showdown 1896', 'HUNT 1896', '#2A2520', '#D9CBB0', 'Anti-cheat', 'ac'],
+      ['Elden Ring Nightreign', 'NIGHTREIGN', '#1D2230', '#D7C08A', 'Installed', 'ok'],
+      ['Clair Obscur: Expedition 33', 'EXPEDITION 33', '#2D2338', '#EADFC8', 'Update', 'up'],
+      ['Black Myth: Wukong', 'WUKONG', '#2B2016', '#E8C98E', 'Ready', 'none']
+    ];
+    const games = list.map(([name, short, bg, fg, badge, k, focus]) => ({
+      name, short, bg, fg, badge, badgeBg: B[k][0], badgeFg: B[k][1],
+      ring: focus ? '0 0 0 3px #5B8DEF' : 'none'
+    }));
+    return { accent, games };
+  }
+}
+</script>
+</body>
+</html>

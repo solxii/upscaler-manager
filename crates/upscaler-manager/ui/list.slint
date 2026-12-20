@@ -1,0 +1,292 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// List view: a table with one row per game and a split action button.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { GameItem, MenuItem } from "types.slint";
+import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
+
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <bool> mono;
+    in property <color> tint: Theme.muted;
+    Text {
+        x: 14px;
+        width: parent.width - 20px;
+        text: root.text;
+        font-family: root.mono ? Theme.mono : Theme.sans;
+        font-size: root.mono ? Theme.s(12px) : Theme.s(14px);
+        color: root.tint;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component ListView inherits Rectangle {
+    in property <[GameItem]> games;
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    in property <string> sort-label;
+    in property <string> selected-label;
+    in property <string> update-label;
+    in property <bool> update-enabled;
+    in property <[MenuItem]> menu;
+    in property <bool> menu-open;
+    in property <int> menu-row;
+    property <length> row-h: Theme.s(56px);
+    property <length> w-check: 44px;
+    property <length> w-store: Theme.s(130px);
+    property <length> w-has: Theme.s(180px);
+    property <length> w-opti: Theme.s(120px);
+    property <length> w-fsr: Theme.s(150px);
+    property <length> w-status: Theme.s(120px);
+    property <length> w-action: Theme.s(150px);
+
+    VerticalLayout {
+        padding: 18px;
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 10px;
+            SearchField {
+                nav-id: Ids.search;
+                label: "Search games";
+                placeholder: root.search-placeholder;
+                text <=> root.search;
+                max-width: 340px;
+                min-width: 180px;
+                horizontal-stretch: 1;
+                y: (parent.height - self.height) / 2;
+            }
+            Btn {
+                nav-id: Ids.list-sort;
+                text: root.sort-label;
+                on: true;
+                y: (parent.height - self.height) / 2;
+            }
+            Btn {
+                nav-id: Ids.list-selected;
+                text: root.selected-label;
+                kind: 2;
+                description: "Clear the selection";
+                y: (parent.height - self.height) / 2;
+            }
+            Rectangle { }
+            Btn {
+                nav-id: Ids.list-update;
+                text: root.update-label;
+                kind: 1;
+                pad: 14px;
+                disabled: !root.update-enabled;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Rectangle {
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 4px;
+            clip: true;
+            accessible-role: table;
+            accessible-label: "Games";
+            VerticalLayout {
+                // Header
+                Rectangle {
+                    height: Theme.s(38px);
+                    HorizontalLayout {
+                        Rectangle {
+                            width: root.w-check;
+                        }
+                        for h[i] in ["Game", "Store", "In the game", "OptiScaler", "FSR 4 from", "Status"]: Rectangle {
+                            min-width: i == 0 ? 220px : i == 1 ? root.w-store : i == 2 ? root.w-has : i == 3 ? root.w-opti : i == 4 ? root.w-fsr : root.w-status;
+                            max-width: i == 0 ? 10000px : i == 1 ? root.w-store : i == 2 ? root.w-has : i == 3 ? root.w-opti : i == 4 ? root.w-fsr : root.w-status;
+                            horizontal-stretch: i == 0 ? 1 : 0;
+                            MonoLabel {
+                                x: 14px;
+                                raw: h;
+                                font-size: Theme.s(12px);
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            width: root.w-action;
+                            MonoLabel {
+                                x: 0;
+                                width: parent.width - 14px;
+                                raw: "Action";
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                font-size: Theme.s(12px);
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                }
+                RevealFlick {
+                    group: 3;
+                    content-height: root.games.length * root.row-h + (root.menu-open ? 330px : 0px);
+                    for g[i] in root.games: Rectangle {
+                        y: i * root.row-h;
+                        height: root.row-h;
+                        width: parent.width;
+                        background: g.checked ? Theme.inset : transparent;
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        HorizontalLayout {
+                            Rectangle {
+                                width: root.w-check;
+                                NavItem {
+                                    nav-id: 2000 + i * 4;
+                                    label: "Select " + g.name;
+                                    group: 3;
+                                    checkable: true;
+                                    checked: g.checked;
+                                    width: 24px;
+                                    height: 24px;
+                                    x: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    ring-gap: 1px;
+                                    Rectangle {
+                                        width: 16px;
+                                        height: 16px;
+                                        border-radius: 4px;
+                                        border-width: 1.5px;
+                                        border-color: g.checked ? Theme.rust : Theme.border-2;
+                                        background: g.checked ? Theme.rust : transparent;
+                                        if g.checked: CheckMark {
+                                            tint: Theme.on-accent;
+                                            size: 11px;
+                                        }
+                                    }
+                                }
+                            }
+                            NavItem {
+                                nav-id: 2001 + i * 4;
+                                label: "Open " + g.name;
+                                group: 3;
+                                horizontal-stretch: 1;
+                                min-width: 220px;
+                                height: parent.height;
+                                ring-gap: -2px;
+                                background: self.hovered ? Theme.surface-2 : transparent;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    spacing: 12px;
+                                    Rectangle {
+                                        width: 28px;
+                                        height: Theme.s(40px);
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: g.bg;
+                                    }
+                                    Text {
+                                        text: g.name;
+                                        font-family: Theme.sans;
+                                        font-weight: 600;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                            Cell {
+                                width: root.w-store;
+                                text: g.store;
+                            }
+                            Cell {
+                                width: root.w-has;
+                                text: g.has;
+                                mono: true;
+                                tint: Theme.text-2;
+                            }
+                            Cell {
+                                width: root.w-opti;
+                                text: g.opti;
+                                mono: true;
+                                tint: Theme.text-2;
+                            }
+                            Cell {
+                                width: root.w-fsr;
+                                text: g.fsr;
+                            }
+                            Rectangle {
+                                width: root.w-status;
+                                Badge {
+                                    x: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: g.badge;
+                                    kind: g.badge-kind;
+                                    font: Theme.s(12px);
+                                    pad-x: 9px;
+                                    pad-y: 3px;
+                                }
+                            }
+                            Rectangle {
+                                width: root.w-action;
+                                Rectangle {
+                                    x: parent.width - self.width - 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: Theme.s(110px) + 28px;
+                                    height: Theme.s(32px);
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    border-radius: 4px;
+                                    background: Theme.surface;
+                                    clip: true;
+                                    act := NavItem {
+                                        nav-id: 2002 + i * 4;
+                                        label: g.action + " " + g.name;
+                                        group: 3;
+                                        x: 0;
+                                        width: parent.width - mor.width;
+                                        height: parent.height;
+                                        ring-gap: 0px;
+                                        background: self.hovered ? Theme.surface-2 : transparent;
+                                        at := Text {
+                                            text: g.action;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.s(13px);
+                                            color: Theme.text;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    mor := NavItem {
+                                        nav-id: 2003 + i * 4;
+                                        label: "More actions for " + g.name;
+                                        group: 3;
+                                        x: parent.width - self.width;
+                                        width: 28px;
+                                        height: parent.height;
+                                        ring-gap: 0px;
+                                        accessible-expandable: true;
+                                        accessible-expanded: root.menu-open && root.menu-row == i;
+                                        background: self.hovered ? Theme.surface-2 : transparent;
+                                        Rectangle {
+                                            width: 1px;
+                                            background: Theme.border;
+                                        }
+                                        Chevron { }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.menu-open: ActionMenu {
+                        x: parent.width - self.width - 14px;
+                        y: (root.menu-row + 1) * root.row-h - 6px;
+                        items: root.menu;
+                    }
+                }
+            }
+        }
+    }
+}

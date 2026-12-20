@@ -1,0 +1,69 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Plain data the Rust side fills in. Keep it dumb: no logic here.
+export struct TagItem { text: string, kind: int }
+
+export struct GameItem {
+    id: int,
+    name: string,
+    short: string,
+    bg: color,
+    fg: color,
+    badge: string,
+    badge-kind: int,
+    store: string,
+    runtime: string,
+    has: string,
+    opti: string,
+    fsr: string,
+    action: string,
+    checked: bool,
+    selected: bool,
+}
+
+export struct LabelValue { label: string, value: string }
+
+export struct MenuItem { id: int, label: string, hint: string, sep: bool, on: bool, danger: bool }
+
+export struct ChipItem { id: int, label: string, on: bool }
+
+export struct VersionItem { id: int, chan: string, kind: int, name: string, note: string, date: string, picked: bool }
+
+export struct SourceItem { id: int, label: string, sub: string, picked: bool }
+
+export struct AdvItem { id: int, group: string, label: string, value: string, tone: int }
+
+export struct CheckItem { ok: bool, text: string }
+
+export struct ChoiceItem { id: int, label: string, on: bool }
+
+export struct NetItem { id: int, host: string, purpose: string, when: string, automatic: bool, on: bool }
+
+export struct DeviceInfo { name: string, gpu: string, battery: string }
+
+export struct Recipe { title: string, line: string, detail: string }
+
+// Everything the game page shows, in one piece so Rust can replace it in one go.
+export struct PageData {
+    game: GameItem,
+    tags: [TagItem],
+    subtitle: string,
+    installed-label: string,
+    ver-chan: string,
+    ver-kind: int,
+    ver-name: string,
+    ver-open: bool,
+    chips: [ChipItem],
+    versions: [VersionItem],
+    upscaler: string,
+    show-fsr: bool,
+    src-name: string,
+    src-open: bool,
+    sources: [SourceItem],
+    adv-open: bool,
+    adv-summary: string,
+    adv: [AdvItem],
+    primary: string,
+    checks: [CheckItem],
+    files: string,
+    files-note: string,
+}

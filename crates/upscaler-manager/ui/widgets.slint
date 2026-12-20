@@ -1,0 +1,492 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Shared building blocks. Every control that can be used has an accessible role and label.
+import { Theme } from "theme.slint";
+import { MenuItem } from "types.slint";
+
+// Shared focus state. `focus-id` is the one control that has the cobalt ring.
+// Rust owns it so mouse, keyboard and controller all move the same marker.
+export global Nav {
+    in-out property <int> focus-id: 0;
+    // True while the search box has the keyboard.
+    in-out property <bool> editing: false;
+    in-out property <int> reveal-seq: 0;
+    in-out property <int> reveal-group: 0;
+    in-out property <length> reveal-x;
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-w;
+    in-out property <length> reveal-h;
+    callback activate(int);
+    callback key(string, bool);
+    callback search-edited(string);
+    public function reveal(group: int, x: length, y: length, w: length, h: length) {
+        reveal-group = group;
+        reveal-x = x;
+        reveal-y = y;
+        reveal-w = w;
+        reveal-h = h;
+        reveal-seq += 1;
+    }
+}
+
+// Small uppercase label in IBM Plex Mono.
+export component MonoLabel inherits Text {
+    in property <string> raw;
+    text: raw.to-uppercase();
+    font-family: Theme.mono;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: Theme.muted;
+    font-size: Theme.s(12px);
+}
+
+// A focusable control. Draws the focus ring and takes real keyboard focus when it gets the
+// marker, so screen readers follow along. Unused keys go on to the window.
+export component NavItem inherits Rectangle {
+    in property <int> nav-id;
+    in property <string> label;
+    in property <string> description;
+    in property <bool> checkable;
+    in property <bool> checked;
+    in property <bool> clickable: true;
+    in property <int> group: 0;
+    in property <length> ring-width: 2px;
+    in property <length> ring-gap: 2px;
+    in property <length> ring-radius: 4px;
+    in property <bool> disabled: false;
+    out property <bool> focused: Nav.focus-id == nav-id;
+    out property <bool> hovered: ta.has-hover && !disabled;
+    callback pressed();
+    public function take-focus() {
+        fs.focus();
+    }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.description;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-enabled: !root.disabled;
+    accessible-action-default => {
+        root.pressed();
+        Nav.activate(root.nav-id);
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            reject
+        }
+    }
+    @children
+    ta := TouchArea {
+        enabled: root.clickable && !root.disabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.pressed();
+            Nav.activate(root.nav-id);
+        }
+    }
+    Rectangle {
+        x: -root.ring-gap - root.ring-width;
+        y: -root.ring-gap - root.ring-width;
+        width: root.width + 2 * (root.ring-gap + root.ring-width);
+        height: root.height + 2 * (root.ring-gap + root.ring-width);
+        border-width: root.ring-width;
+        border-color: Theme.cobalt;
+        border-radius: root.ring-radius + root.ring-gap + root.ring-width;
+        visible: root.focused;
+    }
+    changed focused => {
+        if root.focused {
+            fs.focus();
+            Nav.reveal(root.group, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+}
+
+// Scroll area that keeps the focused control in view.
+export component RevealFlick inherits Flickable {
+    in property <int> group;
+    in property <int> seq: Nav.reveal-seq;
+    in property <length> margin: 24px;
+    changed seq => {
+        if Nav.reveal-group != root.group {
+            return;
+        }
+        if root.content-height > root.height {
+            // Position of the control inside the visible area.
+            if Nav.reveal-y < root.absolute-position.y + root.margin {
+                root.content-y = min(0px, root.content-y + (root.absolute-position.y + root.margin - Nav.reveal-y));
+            } else if Nav.reveal-y + Nav.reveal-h > root.absolute-position.y + root.height - root.margin {
+                root.content-y = max(root.height - root.content-height, root.content-y - (Nav.reveal-y + Nav.reveal-h - root.absolute-position.y - root.height + root.margin));
+            }
+        }
+        if root.content-width > root.width {
+            if Nav.reveal-x < root.absolute-position.x + root.margin {
+                root.content-x = min(0px, root.content-x + (root.absolute-position.x + root.margin - Nav.reveal-x));
+            } else if Nav.reveal-x + Nav.reveal-w > root.absolute-position.x + root.width - root.margin {
+                root.content-x = max(root.width - root.content-width, root.content-x - (Nav.reveal-x + Nav.reveal-w - root.absolute-position.x - root.width + root.margin));
+            }
+        }
+    }
+}
+
+// Controller button hint: coloured circle with a letter.
+export component Pad inherits Rectangle {
+    in property <string> letter;
+    in property <color> tint;
+    in property <color> ink: #0E0F13;
+    in property <length> size: 24px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: tint;
+    Text {
+        text: root.letter;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: root.size * 0.5;
+        color: root.ink;
+    }
+}
+
+// Small outlined key hint such as L1 or R1.
+export component KeyHint inherits Rectangle {
+    in property <string> text;
+    border-width: 1px;
+    border-color: Theme.border-2;
+    border-radius: 4px;
+    height: Theme.s(22px);
+    width: max(Theme.s(22px), t.preferred-width + 14px);
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.s(12px);
+        color: Theme.muted;
+    }
+}
+
+export component Chevron inherits Path {
+    // direction: 0 down, 1 up, 2 left, 3 right
+    in property <int> direction: 0;
+    in property <length> size: 10px;
+    width: size;
+    height: size;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    stroke-width: 1.6px;
+    stroke: Theme.muted;
+    fill: transparent;
+    commands: direction == 0 ? "M 1.5 3.5 L 5 7 L 8.5 3.5" : direction == 1 ? "M 1.5 6.5 L 5 3 L 8.5 6.5" : direction == 2 ? "M 6.5 1.5 L 3 5 L 6.5 8.5" : "M 3.5 1.5 L 7 5 L 3.5 8.5";
+}
+
+export component CheckMark inherits Path {
+    in property <length> size: 12px;
+    in property <color> tint: Theme.rust;
+    width: size;
+    height: size;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    stroke-width: 1.8px;
+    stroke: tint;
+    fill: transparent;
+    commands: "M 1.5 5.5 L 4 8 L 8.5 2";
+}
+
+// Mono tag such as "DLSS 310.2.1".
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <length> font: Theme.s(13px);
+    in property <length> pad-x: 10px;
+    in property <length> pad-y: 4px;
+    in property <bool> upper: false;
+    background: Theme.tag-bg(kind);
+    border-radius: 4px;
+    width: t.preferred-width + 2 * pad-x;
+    height: t.preferred-height + 2 * pad-y;
+    t := Text {
+        text: root.upper ? root.text.to-uppercase() : root.text;
+        font-family: Theme.mono;
+        font-weight: root.upper ? 600 : 400;
+        letter-spacing: root.upper ? 0.8px : 0px;
+        font-size: root.font;
+        color: Theme.tag-fg(root.kind);
+    }
+}
+
+// Status badge on tiles and in the list.
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <length> font: Theme.s(11px);
+    in property <length> pad-x: 7px;
+    in property <length> pad-y: 2px;
+    background: Theme.tag-bg(kind);
+    border-radius: 4px;
+    width: t.preferred-width + 2 * pad-x;
+    height: t.preferred-height + 2 * pad-y;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: root.font;
+        color: Theme.tag-fg(root.kind);
+    }
+}
+
+// Placeholder cover: coloured tile with the game title (no network yet).
+export component Cover inherits Rectangle {
+    in property <string> title;
+    in property <color> tint;
+    in property <color> ink;
+    in property <length> font: Theme.s(14px);
+    in property <length> pad: 10px;
+    border-radius: 4px;
+    background: tint;
+    Text {
+        x: root.pad;
+        y: root.height - self.height - root.pad;
+        width: root.width - 2 * root.pad;
+        text: root.title;
+        wrap: word-wrap;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: root.font;
+        color: root.ink;
+    }
+}
+
+// Three-line menu icon, drawn so it does not depend on the font.
+export component MenuIcon inherits Rectangle {
+    width: 16px;
+    height: 12px;
+    for i in 3: Rectangle {
+        y: i * 5px;
+        height: 2px;
+        width: 16px;
+        background: Theme.text-2;
+    }
+}
+
+// Rounded button used for toolbar items. kind: 0 normal, 1 primary (rust), 2 ghost.
+export component Btn inherits NavItem {
+    in property <string> text;
+    in property <int> kind: 0;
+    in property <length> font: Theme.s(13px);
+    in property <length> pad: 12px;
+    in property <bool> on;
+    height: Theme.s(34px);
+    width: t.preferred-width + 2 * pad;
+    border-radius: 4px;
+    border-width: kind == 1 ? 0px : 1px;
+    border-color: Theme.border;
+    background: kind == 1 ? Theme.rust : on ? Theme.surface-2 : self.hovered ? Theme.surface-2 : kind == 2 ? transparent : Theme.surface;
+    label: text;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: root.kind == 1 || root.on ? 600 : 400;
+        font-size: root.font;
+        color: root.kind == 1 ? Theme.on-accent : root.on ? Theme.text : Theme.text-2;
+    }
+}
+
+// Main action: label on the left, drop-down arrow on the right. Two focus targets.
+export component SplitButton inherits Rectangle {
+    in property <string> text;
+    in property <int> main-id;
+    in property <int> drop-id;
+    in property <string> description;
+    in property <bool> show-pad: true;
+    in property <length> font: Theme.s(18px);
+    in-out property <bool> expanded;
+    callback main-pressed();
+    callback drop-pressed();
+    background: Theme.rust;
+    border-radius: 4px;
+    min-height: Theme.s(44px);
+    main := NavItem {
+        x: 0;
+        y: 0;
+        width: root.width - drop.width;
+        height: root.height;
+        nav-id: root.main-id;
+        label: root.text;
+        description: root.description;
+        ring-gap: 2px;
+        pressed => { root.main-pressed(); }
+        Rectangle {
+            background: main.hovered ? #FFFFFF22 : transparent;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            if root.show-pad: Rectangle {
+                width: Theme.s(30px);
+                Pad {
+                    y: (parent.height - self.height) / 2;
+                    letter: "A";
+                    tint: Theme.on-accent;
+                    ink: Theme.rust;
+                    size: Theme.s(30px);
+                }
+            }
+            Text {
+                text: root.text;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: root.font;
+                color: Theme.on-accent;
+                vertical-alignment: center;
+            }
+        }
+    }
+    drop := NavItem {
+        x: root.width - self.width;
+        y: 0;
+        width: max(Theme.s(44px), root.height);
+        height: root.height;
+        nav-id: root.drop-id;
+        label: "More choices for the main action";
+        description: "Choose install, install and play, play, check with Doctor or remove";
+        accessible-expandable: true;
+        accessible-expanded: root.expanded;
+        pressed => { root.drop-pressed(); }
+        Rectangle {
+            width: 1px;
+            x: 0;
+            background: Theme.on-accent;
+            opacity: 0.3;
+        }
+        Rectangle {
+            background: Theme.on-accent;
+            opacity: drop.hovered ? 0.22 : 0.12;
+        }
+        Chevron {
+            direction: 0;
+            stroke: Theme.on-accent;
+            size: 14px;
+        }
+    }
+}
+
+// Pop-up menu for the split button.
+export component ActionMenu inherits Rectangle {
+    in property <[MenuItem]> items;
+    width: 320px;
+    height: col.preferred-height + 12px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border-2;
+    border-radius: 4px;
+    accessible-role: list;
+    accessible-label: "Main action";
+    col := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        for it in root.items: VerticalLayout {
+            if it.sep: Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 4px;
+                    height: 1px;
+                    x: 6px;
+                    width: parent.width - 12px;
+                    background: Theme.border;
+                }
+            }
+            NavItem {
+                nav-id: it.id;
+                label: it.label;
+                description: it.hint;
+                height: Theme.s(46px);
+                border-radius: 4px;
+                background: it.on || self.hovered ? Theme.selected : transparent;
+                group: 9;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 16px;
+                        if it.on: CheckMark { size: 12px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: it.label;
+                            font-family: Theme.sans;
+                            font-weight: 600;
+                            font-size: Theme.s(14px);
+                            color: it.danger ? Theme.bad : Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: it.hint;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(12px);
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Search box. Enter (or a click) starts typing; Esc or the arrow keys leave it.
+export component SearchField inherits NavItem {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> typing: Nav.editing && self.focused;
+    clickable: false;
+    height: Theme.s(38px);
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: self.focused ? Theme.cobalt : Theme.border;
+    background: Theme.surface;
+    accessible-role: text-input;
+    accessible-value: ti.text;
+    changed typing => {
+        if root.typing {
+            ti.focus();
+        } else if root.focused {
+            root.take-focus();
+        }
+    }
+    Text {
+        x: 12px;
+        text: root.placeholder;
+        visible: ti.text == "";
+        accessible-role: none;
+        font-family: Theme.sans;
+        font-size: Theme.s(14px);
+        color: Theme.faint;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        text <=> root.text;
+        font-family: Theme.sans;
+        font-size: Theme.s(14px);
+        color: Theme.text;
+        single-line: true;
+        accessible-role: none;
+        edited => {
+            Nav.search-edited(self.text);
+        }
+        accepted => {
+            Nav.key("\n", false);
+        }
+    }
+    TouchArea {
+        enabled: !root.typing;
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            Nav.activate(root.nav-id);
+        }
+    }
+}

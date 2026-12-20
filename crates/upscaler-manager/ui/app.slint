@@ -1,0 +1,195 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Window shell. All state lives in Rust; this file only draws it.
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { Nav, ActionMenu } from "widgets.slint";
+import { TopBar, Footer } from "chrome.slint";
+import { Gallery } from "gallery.slint";
+import { Grid } from "grid.slint";
+import { ListView } from "list.slint";
+import { GamePage } from "game.slint";
+import { SettingsPage, DoctorPage } from "settings.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem } from "types.slint";
+
+export * from "types.slint";
+export { Theme, Nav }
+
+export component AppWindow inherits Window {
+    title: "Upscaler Manager";
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 800px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-family: Theme.sans;
+
+    // 0 home, 1 game page, 2 settings
+    in property <int> screen: 0;
+    // 0 gallery, 1 grid, 2 list
+    in property <int> view: 0;
+    // 0 library, 1 installed, 2 updates, 3 doctor
+    in property <int> section: 0;
+    in property <DeviceInfo> device;
+    in property <int> update-count;
+    in property <string> status;
+    in property <[GameItem]> games;
+    in property <GameItem> hero;
+    in property <[TagItem]> hero-tags;
+    in property <Recipe> recipe;
+    in property <string> primary;
+    in property <string> found;
+    in property <[MenuItem]> menu;
+    in property <bool> menu-open;
+    in property <int> menu-row;
+    in property <bool> update-ready;
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    // Grid
+    in property <string> recipe-line;
+    in property <[LabelValue]> side-rows;
+    in property <string> doctor-line;
+    in property <string> driver-line;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
+    in property <string> update-all-label;
+    in property <bool> update-all-enabled;
+    // List
+    in property <string> sort-label;
+    in property <string> selected-label;
+    in property <string> update-label;
+    in property <bool> update-enabled;
+    // Game page
+    in property <PageData> page;
+    // Settings and Doctor
+    in property <[ChoiceItem]> themes;
+    in property <[ChoiceItem]> text-sizes;
+    in property <[NetItem]> net;
+    in property <string> update-text;
+    in property <string> controllers;
+    in property <string> version;
+    in property <[string]> doctor-lines;
+    in property <string> doctor-summary;
+    callback grid-columns(int);
+
+    // Follows the system colour scheme; "unknown" counts as dark.
+    property <bool> sys-dark: Palette.color-scheme != ColorScheme.light;
+    changed sys-dark => {
+        Theme.system-dark = self.sys-dark;
+    }
+
+    init => {
+        Theme.system-dark = self.sys-dark;
+        Theme.system-scale = self.default-font-size > 0px ? self.default-font-size / 14px : 1.0;
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            Nav.key(e.text, e.modifiers.shift);
+            accept
+        }
+        VerticalLayout {
+            if root.screen == 0: TopBar {
+                view: root.view;
+                section: root.section;
+                update-count: root.update-count;
+                device: root.device;
+                show-hints: true;
+            }
+            Rectangle {
+                if root.screen == 0 && root.section == 3: DoctorPage {
+                    lines: root.doctor-lines;
+                    summary: root.doctor-summary;
+                }
+                if root.screen == 0 && root.section != 3 && root.view == 0: Gallery {
+                    games: root.games;
+                    hero: root.hero;
+                    tags: root.hero-tags;
+                    recipe: root.recipe;
+                    primary: root.primary;
+                    found: root.found;
+                    menu: root.menu;
+                    menu-open: root.menu-open;
+                    update-ready: root.update-ready;
+                    empty: root.games.length == 0;
+                }
+                if root.screen == 0 && root.section != 3 && root.view == 1: Grid {
+                    games: root.games;
+                    sel: root.hero;
+                    tags: root.hero-tags;
+                    recipe-line: root.recipe-line;
+                    rows: root.side-rows;
+                    doctor-line: root.doctor-line;
+                    driver-line: root.driver-line;
+                    primary: root.primary;
+                    menu: root.menu;
+                    menu-open: root.menu-open;
+                    search-placeholder: root.search-placeholder;
+                    search <=> root.search;
+                    store-label: root.store-label;
+                    hide-anticheat: root.hide-anticheat;
+                    hide-noup: root.hide-noup;
+                    update-all-label: root.update-all-label;
+                    update-all-enabled: root.update-all-enabled;
+                    cols-changed(n) => {
+                        root.grid-columns(n);
+                    }
+                }
+                if root.screen == 0 && root.section != 3 && root.view == 2: ListView {
+                    games: root.games;
+                    search-placeholder: root.search-placeholder;
+                    search <=> root.search;
+                    sort-label: root.sort-label;
+                    selected-label: root.selected-label;
+                    update-label: root.update-label;
+                    update-enabled: root.update-enabled;
+                    menu: root.menu;
+                    menu-open: root.menu-open;
+                    menu-row: root.menu-row;
+                }
+                if root.screen == 1: GamePage {
+                    game: root.page.game;
+                    tags: root.page.tags;
+                    subtitle: root.page.subtitle;
+                    installed-label: root.page.installed-label;
+                    ver-chan: root.page.ver-chan;
+                    ver-kind: root.page.ver-kind;
+                    ver-name: root.page.ver-name;
+                    ver-open: root.page.ver-open;
+                    chips: root.page.chips;
+                    versions: root.page.versions;
+                    upscaler: root.page.upscaler;
+                    show-fsr: root.page.show-fsr;
+                    src-name: root.page.src-name;
+                    src-open: root.page.src-open;
+                    sources: root.page.sources;
+                    adv-open: root.page.adv-open;
+                    adv-summary: root.page.adv-summary;
+                    adv: root.page.adv;
+                    primary: root.page.primary;
+                    menu: root.menu;
+                    menu-open: root.menu-open;
+                    checks: root.page.checks;
+                    files: root.page.files;
+                    files-note: root.page.files-note;
+                }
+                if root.screen == 2: SettingsPage {
+                    themes: root.themes;
+                    text-sizes: root.text-sizes;
+                    net: root.net;
+                    update-text: root.update-text;
+                    controllers: root.controllers;
+                    version: root.version;
+                }
+            }
+            Footer {
+                screen: root.screen;
+                filters: root.screen == 1 || (root.screen == 0 && root.view != 0);
+                status: root.status;
+            }
+        }
+    }
+}

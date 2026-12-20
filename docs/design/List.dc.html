@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>List view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E0F13}
+a{color:#5B8DEF}a:hover{color:#8FB2F5}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+th{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#A3A7B3;text-align:left;padding:10px 14px;border-bottom:1px solid #2A2D35;white-space:nowrap}
+td{padding:0 14px;height:56px;border-bottom:1px solid #161B28;font-size:14px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 820px; box-sizing: border-box; background: #0E0F13; color: #F4F1EA; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+
+  <header style="min-height: 60px; padding: 10px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; border-bottom: 1px solid #2A2D35; box-sizing: border-box">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="width: 26px; height: 26px; border-radius: 4px; background: {{accent}}; display: flex; align-items: center; justify-content: center">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13L13 3M8 3h5v5" stroke="#0E0F13" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 16px">Upscaler Manager</span>
+      <span class="mono" style="font-size: 11px; color: #A3A7B3; letter-spacing: 0.08em; border-left: 1px solid #2A2D35; padding-left: 10px">SOLXII</span>
+    </div>
+    <nav style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px" aria-label="Sections">
+      <a href="#" style="text-decoration: none; padding: 7px 14px; border-radius: 4px; background: #23262E; color: #F4F1EA; font-weight: 600; font-size: 14px">Library</a>
+      <a href="#" style="text-decoration: none; padding: 7px 14px; border-radius: 4px; color: #A3A7B3; font-size: 14px">Installed</a>
+      <a href="#" style="text-decoration: none; padding: 7px 14px; border-radius: 4px; color: #A3A7B3; font-size: 14px; display: flex; gap: 7px; align-items: center">Updates <span style="background: {{accent}}; color: #0E0F13; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 600">3</span></a>
+      <a href="#" style="text-decoration: none; padding: 7px 14px; border-radius: 4px; color: #A3A7B3; font-size: 14px">Doctor</a>
+    </nav>
+    <div role="group" aria-label="View" style="margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 4px; background: #1A1C22; border: 1px solid #2A2D35">
+      <button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #A3A7B3; font: inherit; font-size: 13px">Gallery</button>
+      <button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #A3A7B3; font: inherit; font-size: 13px">Grid</button>
+      <button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; border-radius: 4px; background: #2A2D35; color: #F4F1EA; font: inherit; font-size: 13px; font-weight: 600">List</button>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; background: #1A1C22; border: 1px solid #2A2D35; border-radius: 4px; padding: 5px 12px 5px 10px">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: #5FD39A"></span>
+      <span style="font-size: 13px; color: #D6D3CB">RX 9070 XT</span>
+      <span class="mono" style="font-size: 11px; color: #A3A7B3">FSR 4 FP8</span>
+    </div>
+    <button type="button" aria-label="Settings" style="width: 36px; height: 36px; border-radius: 4px; border: 1px solid #2A2D35; background: #1A1C22; color: #D6D3CB; font-size: 16px; cursor: pointer">☰</button>
+  </header>
+
+  <main style="padding: 20px 28px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+      <label for="search-list" style="position: absolute; left: -9999px">Search games</label>
+      <input id="search-list" type="search" placeholder="Search 14 games" style="flex: 1 1 220px; max-width: 340px; height: 38px; border-radius: 4px; border: 1px solid #2A2D35; background: #1A1C22; color: #F4F1EA; padding: 0 12px; font: inherit; font-size: 14px">
+      <button type="button" style="height: 34px; padding: 0 12px; border-radius: 4px; border: 1px solid #2A2D35; background: #23262E; color: #F4F1EA; font: inherit; font-size: 13px">Sort: needs attention first</button>
+      <button type="button" style="height: 34px; padding: 0 12px; border-radius: 4px; border: 1px solid #2A2D35; background: transparent; color: #A3A7B3; font: inherit; font-size: 13px">3 selected</button>
+      <button type="button" style="margin-left: auto; height: 34px; padding: 0 14px; border-radius: 4px; border: 0; background: {{accent}}; color: #0E0F13; font: inherit; font-size: 13px; font-weight: 600">Update selected (3)</button>
+    </div>
+    <div style="overflow-x: auto; border: 1px solid #2A2D35; border-radius: 4px; background: #121419">
+      <table style="width: 100%; border-collapse: collapse">
+        <thead>
+          <tr><th style="width: 28px"><span style="position: absolute; left: -9999px">Select</span></th><th>Game</th><th>Store</th><th>In the game</th><th>OptiScaler</th><th>FSR 4 from</th><th>Status</th><th style="text-align: right">Action</th></tr>
+        </thead>
+        <tbody>
+          <sc-for list="{{games}}" as="g" hint-placeholder-count="10">
+            <tr style="background: {{g.rowBg}}">
+              <td><span style="width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid {{g.boxBorder}}; background: {{g.boxBg}}; display: block; box-sizing: border-box"></span></td>
+              <td>
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <span style="width: 28px; height: 40px; border-radius: 4px; background: {{g.bg}}; flex: none"></span>
+                  <span style="font-weight: 600">{{g.name}}</span>
+                </div>
+              </td>
+              <td style="color: #A3A7B3">{{g.store}}</td>
+              <td class="mono" style="font-size: 12px; color: #D6D3CB">{{g.has}}</td>
+              <td class="mono" style="font-size: 12px; color: #D6D3CB">{{g.opti}}</td>
+              <td style="color: #A3A7B3">{{g.fsr}}</td>
+              <td><span style="font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 4px; background: {{g.badgeBg}}; color: {{g.badgeFg}}">{{g.badge}}</span></td>
+              <td style="text-align: right">
+                <span style="display: inline-flex; height: 32px; border-radius: 4px; overflow: hidden; border: 1px solid #2A2D35; background: #1A1C22">
+                  <button type="button" style="border: 0; background: transparent; color: #F4F1EA; font: inherit; font-size: 13px; padding: 0 12px; cursor: pointer">{{g.action}}</button>
+                  <button type="button" aria-label="More actions" style="border: 0; border-left: 1px solid #2A2D35; background: transparent; color: #A3A7B3; width: 28px; cursor: pointer">▾</button>
+                </span>
+              </td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E2622F","options":["#E2622F","#C1440E","#5B8DEF"]},"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#E2622F';
+    const B = { ok: ['#14261C', '#7EE2AC'], up: ['#2A2213', '#FFC46B'], ac: ['#2E1517', '#FF8D8D'], none: ['#22252C', '#A3A7B3'] };
+    const list = [
+      ['Cyberpunk 2077', '#E9E33A', 'Steam', 'DLSS 310.2 · XeSS 1.3', '0.9.4 → 0.9.5', 'AMD driver 4.1.2', 'Update', 'up', 'Update', true],
+      ['Clair Obscur: Expedition 33', '#2D2338', 'Steam', 'DLSS 310.1 · FSR 3.1', '0.9.4 → 0.9.5', 'OptiScaler\u2019s own', 'Update', 'up', 'Update', true],
+      ['Alan Wake 2', '#1A2A2E', 'Heroic · Epic', 'DLSS 310.2 · FSR 3.1', '0.9.3 → 0.9.5', 'AMD driver 4.1.2', 'Update', 'up', 'Update', true],
+      ['Stellar Blade', '#2B3A55', 'Steam', 'DLSS 310.9 · XeSS 2.0', '0.9.5', 'AMD driver 4.1.2', 'Installed', 'ok', 'Play'],
+      ['Elden Ring Nightreign', '#1D2230', 'Steam', 'DLSS 310.4', '0.9.5', 'OptiScaler\u2019s own', 'Installed', 'ok', 'Play'],
+      ['Hogwarts Legacy', '#3F4A3A', 'Heroic · Epic', 'DLSS 3.5 · XeSS 1.3', '\u2014', '\u2014', 'Ready', 'none', 'Install'],
+      ['Black Myth: Wukong', '#2B2016', 'Steam', 'DLSS 310.1 · FSR 3.1', '\u2014', '\u2014', 'Ready', 'none', 'Install'],
+      ['The Witcher 3', '#33281C', 'Lutris · GOG', 'DLSS 3.1 · FSR 2.2', '\u2014', '\u2014', 'Ready', 'none', 'Install'],
+      ['Hunt: Showdown 1896', '#2A2520', 'Steam', 'DLSS 3.7', '\u2014', '\u2014', 'Anti-cheat', 'ac', 'Play'],
+      ['Hades II', '#3A1420', 'Steam', 'none found', '\u2014', '\u2014', 'No upscaler', 'none', 'Play']
+    ];
+    const games = list.map(([name, bg, store, has, opti, fsr, badge, k, action, sel]) => ({
+      name, bg, store, has, opti, fsr, badge, action,
+      badgeBg: B[k][0], badgeFg: B[k][1],
+      rowBg: sel ? '#16181D' : 'transparent',
+      boxBg: sel ? accent : 'transparent', boxBorder: sel ? accent : '#3A3E48'
+    }));
+    return { accent, games };
+  }
+}
+</script>
+</body>
+</html>
