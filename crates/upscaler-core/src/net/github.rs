@@ -114,7 +114,9 @@ impl GitHubClient {
     }
 
     /// GETs `path` (such as `/repos/o/n/releases?per_page=30`) and returns the body.
-    /// 403 and 429 are rate limits; any other error status is an error.
+    /// 429, or a 403 saying the allowance is spent (`x-ratelimit-remaining: 0` or a
+    /// "rate limit" message), is a rate limit. Any other error status, including a 403
+    /// from a proxy or for a private repository, is a plain status error.
     pub fn get_text(&self, path: &str, cancel: &CancelToken) -> Result<String> {
         let url = format!("{}{path}", self.base);
         let cached = self.cache_files(&url).and_then(|(etag, body)| {
@@ -130,8 +132,19 @@ impl GitHubClient {
         let mut resp = self.http.get_with_retry(&url, &headers, cancel)?;
         let status = resp.status().as_u16();
         log!("[GitHub] {url} -> HTTP {status}");
+        let limited = status == 429
+            || (status == 403
+                && (resp
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .and_then(|v| v.to_str().ok())
+                    == Some("0")
+                    || resp
+                        .body_mut()
+                        .read_to_string()
+                        .is_ok_and(|b| b.to_ascii_lowercase().contains("rate limit"))));
         match status {
-            403 | 429 => {
+            _ if limited => {
                 let reset_at = resp
                     .headers()
                     .get("x-ratelimit-reset")
@@ -370,8 +383,11 @@ mod tests {
 
     #[test]
     fn a_403_is_a_rate_limit_with_its_reset_time() {
-        let server =
-            TestServer::start(|_| Reply::status(403).header("x-ratelimit-reset", "1700000000"));
+        let server = TestServer::start(|_| {
+            Reply::status(403)
+                .header("x-ratelimit-reset", "1700000000")
+                .header("x-ratelimit-remaining", "0")
+        });
         let err = client(&server)
             .get_text("/repos/a/b/releases", &CancelToken::new())
             .unwrap_err();
@@ -391,6 +407,20 @@ mod tests {
             reset_at: None,
         }
         .to_string()
+    }
+
+    #[test]
+    fn a_403_without_rate_limit_signs_is_a_plain_error() {
+        let server = TestServer::start(|_| Reply::status(403));
+        let repo = RepositoryConfig {
+            repo_owner: "o".into(),
+            repo_name: "r".into(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            client(&server).latest_release(&repo, &CancelToken::new()),
+            Err(NetError::Status { status: 403, .. })
+        ));
     }
 
     #[test]
@@ -429,7 +459,7 @@ mod tests {
                 .unwrap(),
             None
         );
-        let limited = TestServer::start(|_| Reply::status(403));
+        let limited = TestServer::start(|_| Reply::status(429));
         assert!(
             client(&limited)
                 .latest_version("Fake", &repo, &CancelToken::new())
