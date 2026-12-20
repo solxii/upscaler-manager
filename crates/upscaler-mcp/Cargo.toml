@@ -1,0 +1,22 @@
+[package]
+name = "upscaler-mcp"
+description = "MCP server (stdio) for Upscaler Manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "upscaler-mcp"
+path = "src/main.rs"
+
+[dependencies]
+upscaler-core = { path = "../upscaler-core" }
+serde.workspace = true
+serde_json.workspace = true
+rmcp = { version = "3.16", default-features = false, features = ["server", "macros", "schemars", "transport-io"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "io-std"] }
+
+[dev-dependencies]
+tempfile.workspace = true
