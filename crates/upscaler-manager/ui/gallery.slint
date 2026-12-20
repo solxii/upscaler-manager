@@ -126,24 +126,7 @@ export component Gallery inherits Rectangle {
                             border-color: Theme.border;
                             background: self.hovered ? Theme.surface-2 : Theme.surface;
                             HorizontalLayout {
-                                padding-left: 14px;
-                                spacing: 12px;
-                                alignment: start;
-                                Rectangle {
-                                    width: Theme.s(30px);
-                                    height: Theme.s(30px);
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: Theme.s(15px);
-                                    border-width: 2px;
-                                    border-color: Theme.pad-x;
-                                    Text {
-                                        text: "X";
-                                        font-family: Theme.sans;
-                                        font-weight: 600;
-                                        font-size: Theme.s(14px);
-                                        color: Theme.pad-x;
-                                    }
-                                }
+                                alignment: center;
                                 Text {
                                     text: "Customise";
                                     font-family: Theme.sans;

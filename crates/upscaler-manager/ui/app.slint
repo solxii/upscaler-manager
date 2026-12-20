@@ -102,6 +102,12 @@ export component AppWindow inherits Window {
             Nav.key(e.text, e.modifiers.shift);
             accept
         }
+        // Under everything: a click that lands on no control closes an open menu.
+        if root.menu-open: TouchArea {
+            clicked => {
+                Nav.dismiss();
+            }
+        }
         VerticalLayout {
             if root.screen == 0: TopBar {
                 avail: root.width;

@@ -236,6 +236,8 @@ pub struct App {
     focus: Id,
     return_focus: Id,
     editing: bool,
+    /// The last input was a key or a controller, so the focus ring is drawn.
+    ring: bool,
     menu: Option<MenuState>,
     cols: usize,
     page: Page,
@@ -287,6 +289,7 @@ impl App {
             focus: ids::HERO_MAIN,
             return_focus: ids::HERO_MAIN,
             editing: false,
+            ring: true,
             menu: None,
             cols: 5,
             page,
@@ -970,6 +973,7 @@ impl App {
     // ----- input ---------------------------------------------------------------------
 
     pub fn key(&mut self, text: &str, shift: bool) {
+        self.ring = true;
         if let Some(c) = command_from_key(text, shift) {
             self.command(c);
         }
@@ -979,6 +983,7 @@ impl App {
         match ev {
             GamepadEvent::Input(i) if i.pressed => {
                 if self.cfg.gamepad_navigation {
+                    self.ring = true;
                     self.command(command_from_pad(i.action));
                 }
             }
@@ -1027,7 +1032,15 @@ impl App {
     }
 
     /// Mouse click on a control: focus it and press it.
+    /// A click on empty space: an open menu closes.
+    pub fn dismiss(&mut self) {
+        if self.menu.take().is_some() {
+            self.sync();
+        }
+    }
+
     pub fn click(&mut self, id: Id) {
+        self.ring = false;
         if self.menu.is_some() && !self.layout().contains(id) {
             self.menu = None;
         }
@@ -2533,6 +2546,8 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         ui.global::<Nav>().set_focus_id(self.focus);
         ui.global::<Nav>().set_editing(self.editing);
+        ui.global::<Nav>().set_pad(self.cfg.gamepad_navigation);
+        ui.global::<Nav>().set_ring(self.ring);
         ui.set_screen(match self.screen {
             Screen::Home => 0,
             Screen::Game => 1,

@@ -7,6 +7,10 @@ import { MenuItem } from "types.slint";
 // Rust owns it so mouse, keyboard and controller all move the same marker.
 export global Nav {
     in-out property <int> focus-id: 0;
+    // Controller navigation is on: button glyphs (A, X, L1...) are shown only then.
+    in-out property <bool> pad: true;
+    // The focus ring shows after keyboard or controller input, not after a mouse click.
+    in-out property <bool> ring: true;
     // True while the search box has the keyboard.
     in-out property <bool> editing: false;
     in-out property <int> reveal-seq: 0;
@@ -16,6 +20,8 @@ export global Nav {
     in-out property <length> reveal-w;
     in-out property <length> reveal-h;
     callback activate(int);
+    // A click on nothing in particular: closes an open menu.
+    callback dismiss();
     callback key(string, bool);
     callback search-edited(string);
     public function reveal(group: int, x: length, y: length, w: length, h: length) {
@@ -81,6 +87,7 @@ export component NavItem inherits Rectangle {
         enabled: root.clickable && !root.disabled;
         mouse-cursor: pointer;
         clicked => {
+            Nav.ring = false;
             root.pressed();
             Nav.activate(root.nav-id);
         }
@@ -93,7 +100,7 @@ export component NavItem inherits Rectangle {
         border-width: root.ring-width;
         border-color: Theme.cobalt;
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
-        visible: root.focused;
+        visible: root.focused && Nav.ring;
     }
     changed focused => {
         if root.focused {
@@ -331,7 +338,7 @@ export component SplitButton inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: 12px;
-            if root.show-pad: Rectangle {
+            if root.show-pad && Nav.pad: Rectangle {
                 width: Theme.s(30px);
                 Pad {
                     y: (parent.height - self.height) / 2;

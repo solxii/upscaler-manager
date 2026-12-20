@@ -95,9 +95,11 @@ export component SettingsPage inherits Rectangle {
 
     RevealFlick {
         group: 5;
-        content-height: col.preferred-height + 48px;
+        // The column starts below the top edge, so its offset counts too.
+        content-height: col.y + col.preferred-height + 28px;
         interactive: false;
         col := VerticalLayout {
+            height: self.preferred-height;
             x: max(28px, (parent.width - 820px) / 2);
             y: 20px;
             width: min(820px, parent.width - 56px);
@@ -467,9 +469,11 @@ export component DoctorPage inherits Rectangle {
     in property <string> summary;
     RevealFlick {
         group: 6;
-        content-height: col.preferred-height + 48px;
+        // The column starts below the top edge, so its offset counts too.
+        content-height: col.y + col.preferred-height + 28px;
         interactive: false;
         col := VerticalLayout {
+            height: self.preferred-height;
             x: max(28px, (parent.width - 820px) / 2);
             y: 24px;
             width: min(820px, parent.width - 56px);

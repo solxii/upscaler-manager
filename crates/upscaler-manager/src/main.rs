@@ -48,15 +48,19 @@ fn main() {
 
     // The picture mode never sees the real home folder: it gets a made-up one.
     #[cfg(feature = "screenshots")]
-    let fake_home = args.iter().any(|a| a == "--screenshots").then(|| {
-        let home = std::env::temp_dir().join(format!("um-screenshots-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        if let Err(e) = fixture::enter_fake_home(&home) {
-            eprintln!("cannot build the fixture: {e}");
-            std::process::exit(1);
-        }
-        home
-    });
+    // `--fixture` runs the ordinary app on the same made-up library, for trying it by hand.
+    let fake_home = args
+        .iter()
+        .any(|a| a == "--screenshots" || a == "--fixture")
+        .then(|| {
+            let home = std::env::temp_dir().join(format!("um-screenshots-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&home);
+            if let Err(e) = fixture::enter_fake_home(&home) {
+                eprintln!("cannot build the fixture: {e}");
+                std::process::exit(1);
+            }
+            home
+        });
 
     // Everything the app logs goes to a file: it is usually started from a launcher or Steam's
     // Gaming Mode, where nobody sees the terminal.
@@ -125,11 +129,17 @@ fn wire(ui: &AppWindow) {
     nav.on_activate(|id| {
         app::with_app(|a| a.click(id));
     });
+    nav.on_dismiss(|| {
+        app::with_app(|a| a.dismiss());
+    });
     nav.on_search_edited(|text| {
         app::with_app(|a| a.set_search(&text));
     });
+    // Reported while the window is being updated, when the app is busy: queued, or it is lost.
     ui.on_grid_columns(|n| {
-        app::with_app(|a| a.set_columns(n.max(1) as usize));
+        let _ = slint::invoke_from_event_loop(move || {
+            app::with_app(|a| a.set_columns(n.max(1) as usize));
+        });
     });
 }
 

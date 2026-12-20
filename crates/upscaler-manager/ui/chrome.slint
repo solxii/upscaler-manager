@@ -73,8 +73,7 @@ export component TopBar inherits Rectangle {
     // The window's width, given by the window so the bar can choose what fits without
     // depending on its own layout.
     in property <length> avail;
-    // What fits is decided by the width, most useful things last to go: the SOLXII mark
-    // first, then the L1/R1 hints, then the device chip, then the app name (the icon stays).
+    // What fits is decided by the width, most useful things last to go: the L1/R1 hints then the device chip, then the app name (the icon stays).
     property <bool> wide: root.avail >= Theme.s(1240px);
     property <bool> medium: root.avail >= Theme.s(1100px);
     property <bool> roomy: root.avail >= Theme.s(960px);
@@ -110,7 +109,8 @@ export component TopBar inherits Rectangle {
                     height: 16px;
                     viewbox-width: 16;
                     viewbox-height: 16;
-                    commands: "M 3 13 L 13 3 M 8 3 L 13 3 L 13 8";
+                    // The app icon's mark: a two-headed diagonal arrow.
+                    commands: "M 3 13 L 13 3 M 8 3 L 13 3 L 13 8 M 3 8 L 3 13 L 8 13";
                     stroke: Theme.on-accent;
                     stroke-width: 2.2px;
                     fill: transparent;
@@ -124,28 +124,13 @@ export component TopBar inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
             }
-            if root.wide: Rectangle {
-                width: sol.preferred-width + 11px;
-                Rectangle {
-                    width: 1px;
-                    x: 0;
-                    y: (parent.height - self.height) / 2;
-                    height: Theme.s(22px);
-                    background: Theme.border;
-                }
-                sol := MonoLabel {
-                    x: 10px;
-                    raw: "SOLXII";
-                    font-size: Theme.s(11px);
-                }
-            }
         }
         // Sections
         HorizontalLayout {
             horizontal-stretch: 0;
             spacing: 4px;
             alignment: start;
-            if root.show-hints && root.medium: KeyHint {
+            if root.show-hints && Nav.pad && root.medium: KeyHint {
                 text: "L1";
                 y: (parent.height - self.height) / 2;
             }
@@ -178,7 +163,7 @@ export component TopBar inherits Rectangle {
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 3;
             }
-            if root.show-hints && root.medium: KeyHint {
+            if root.show-hints && Nav.pad && root.medium: KeyHint {
                 text: "R1";
                 y: (parent.height - self.height) / 2;
             }
@@ -392,7 +377,7 @@ export component Footer inherits Rectangle {
     height: Theme.s(48px);
     background: Theme.panel;
     accessible-role: text;
-    accessible-label: "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings.";
+    accessible-label: Nav.pad ? "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings." : "Status";
     Rectangle {
         y: 0;
         height: 1px;
@@ -406,40 +391,40 @@ export component Footer inherits Rectangle {
         padding-left: root.labelled ? 32px : 16px;
         padding-right: root.labelled ? 32px : 16px;
         spacing: root.labelled ? 26px : 14px;
-        HintItem {
+        if Nav.pad: HintItem {
             letter: "A";
             tint: Theme.pad-a;
             text: root.screen == 1 ? "Choose" : root.screen == 2 ? "Change" : "Open";
         }
-        if root.screen != 2: HintItem {
+        if Nav.pad && root.screen != 2: HintItem {
             letter: "X";
             tint: Theme.pad-x;
             text: root.screen == 1 ? "Reset" : "Install";
         }
-        if root.screen != 2: HintItem {
+        if Nav.pad && root.screen != 2: HintItem {
             letter: "Y";
             tint: Theme.pad-y;
             text: "Play";
         }
-        HintItem {
+        if Nav.pad: HintItem {
             letter: "B";
             tint: Theme.pad-b;
             text: "Back";
         }
-        if root.screen == 0: KeyItem {
+        if Nav.pad && root.screen == 0: KeyItem {
             keys: "L1 R1";
             text: root.labelled ? "Sections" : "";
         }
-        if root.filters: KeyItem {
+        if Nav.pad && root.filters: KeyItem {
             keys: "L2 R2";
             text: root.labelled ? "Filters" : "";
         }
-        if root.screen == 0: GlyphItem {
+        if Nav.pad && root.screen == 0: GlyphItem {
             kind: 0;
             text: "Change view";
             labelled: root.labelled;
         }
-        GlyphItem {
+        if Nav.pad: GlyphItem {
             kind: 1;
             text: "Settings";
             labelled: root.labelled;

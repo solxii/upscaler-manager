@@ -27,6 +27,10 @@ export component Grid inherits Rectangle {
     out property <length> tile-w: (tiles.width - 56px - (cols - 1) * 16px) / cols;
     property <length> row-h: tile-w * 1.5 + Theme.s(52px) + 16px;
     callback cols-changed(int);
+    // Reported on start too: Up and Down move by one row of tiles.
+    init => {
+        root.cols-changed(root.cols);
+    }
     changed cols => {
         root.cols-changed(root.cols);
     }
@@ -203,6 +207,8 @@ export component Grid inherits Rectangle {
                     group: 7;
                     content-height: fcol.preferred-height + 8px;
                     fcol := VerticalLayout {
+                        y: 0px;
+                        height: self.preferred-height;
                         spacing: 14px;
                         alignment: start;
                         width: parent.width - 4px;

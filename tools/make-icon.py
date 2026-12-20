@@ -4,7 +4,7 @@
 No image libraries are assumed to be available, so this rasterises and encodes
 PNG/ICO directly. Run it to regenerate assets/icons/ after changing the design.
 
-The mark: a rounded square in the app's accent purple with a white diagonal
+The mark: a rounded square in the app's accent rust orange with a white diagonal
 double-headed arrow — "scaling" — kept geometric so it still reads at 16px.
 """
 import struct, zlib, os
@@ -13,8 +13,8 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "icons")
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 SS = 4  # supersampling factor, for antialiasing
 
-TOP = (0x9D, 0x88, 0xFF)   # AccentPrimaryHover
-BOT = (0x75, 0x60, 0xE0)   # AccentPrimaryPressed
+TOP = (0xE2, 0x62, 0x2F)   # Theme.rust, dark
+BOT = (0xC1, 0x44, 0x0E)   # Theme.rust, light
 GLYPH = (0xFF, 0xFF, 0xFF)
 
 

@@ -214,11 +214,12 @@ export component GamePage inherits Rectangle {
                 width: parent.width - 96px - parent.side-w - 32px;
                 height: parent.height - 34px;
                 group: 4;
-                content-height: setup.preferred-height + 8px;
+                content-height: setup.y + setup.preferred-height + 8px;
                 interactive: false;
                 accessible-role: list;
                 accessible-label: "Setup";
                 setup := VerticalLayout {
+                    height: self.preferred-height;
                     y: 4px;
                     x: 4px;
                     width: parent.width - 16px;
@@ -658,6 +659,8 @@ export component GamePage inherits Rectangle {
                 Flickable {
                     content-height: sidecards.preferred-height;
                     sidecards := VerticalLayout {
+                        y: 0px;
+                        height: self.preferred-height;
                         width: parent.width;
                         spacing: 14px;
                         alignment: start;
