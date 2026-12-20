@@ -29,7 +29,9 @@ jobs:
       - name: Install MinGW-w64
         timeout-minutes: 10
         run: |
-          sudo apt-get update
+          # A broken third-party mirror on the runner must not stop the build; the install
+          # below still fails if a package is really missing.
+          sudo apt-get update || true
           sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 zip
 
       # The kit is uploaded before Wine is installed, so a slow Wine install or a failing
@@ -90,7 +92,9 @@ jobs:
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          # A broken third-party mirror on the runner must not stop the build; the install
+          # below still fails if a package is really missing.
+          sudo apt-get update || true
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev zip
 
       - uses: dtolnay/rust-toolchain@stable
