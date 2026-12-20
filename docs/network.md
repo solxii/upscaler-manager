@@ -16,6 +16,8 @@ connections below only read lists.
 | api.github.com | List releases of OptiScaler, fakenvapi, OptiPatcher and other components | When the install page opens, at most every 15 minutes | `CheckComponentReleases` |
 | github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | Download a component or an app update you chose to install | Only when you press install or update | Only on request |
 | beeradmoore.github.io, dlss-swapper-downloads.beeradmoore.com | List and download archived DLSS, XeSS and FidelityFX DLLs (DLSS Swapper archive) | The index when the swap picker opens, files when you press download | `SwapRepositoryDownloads` |
+| api.github.com, github.com, release-assets.githubusercontent.com | FSR 4 INT8 builds from OptiScaler Client extras (Agustinm28/OptiScaler-Extras) | The list when the install page opens, the file when you install one | `SourceOptiScalerExtras` |
+| api.github.com, github.com, release-assets.githubusercontent.com | Faster FSR 4.1.1 builds from the FSR 4 shader overrides (zgauthier2000) | The list when the install page opens, the file when you install one | `SourceFsr4ShaderOverrides` |
 | cdn.cloudflare.steamstatic.com | Cover art for Steam games that Steam has not stored on this computer | While the game list loads, once per game, again after 30 days | `DownloadCoverArt` |
 
 ## Notes

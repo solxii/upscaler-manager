@@ -2,7 +2,8 @@
 // Copyright (C) 2026 filobus97
 // Based on OptiScaler Client (Copyright (C) 2026 Agustín Montaña / Agustinm28).
 //
-// Rust port of src/UpscalerManager.Core. Each module names the C# files it replaces.
+// The core of Upscaler Manager: everything except the window. Module docs name the C# files
+// (before v0.37.0) each one replaced.
 
 pub mod analyze;
 pub mod archive;

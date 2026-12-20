@@ -166,6 +166,8 @@ impl Change {
                 "CheckComponentReleases" => c.check_component_releases = *on,
                 "SwapRepositoryDownloads" => c.swap_repository_downloads = *on,
                 "DownloadCoverArt" => c.download_cover_art = *on,
+                "SourceOptiScalerExtras" => c.source_opti_scaler_extras = *on,
+                "SourceFsr4ShaderOverrides" => c.source_fsr4_shader_overrides = *on,
                 _ => {}
             },
             Change::Pad(on) => c.gamepad_navigation = *on,
@@ -188,6 +190,8 @@ fn net_value(c: &AppConfiguration, name: &str) -> bool {
         "CheckComponentReleases" => c.check_component_releases,
         "SwapRepositoryDownloads" => c.swap_repository_downloads,
         "DownloadCoverArt" => c.download_cover_art,
+        "SourceOptiScalerExtras" => c.source_opti_scaler_extras,
+        "SourceFsr4ShaderOverrides" => c.source_fsr4_shader_overrides,
         _ => false,
     }
 }
@@ -942,7 +946,7 @@ impl App {
                         rows.push(vec![ids::STORAGE + i as Id]);
                     }
                 }
-                rows.push(vec![ids::SET_DONATE]);
+                rows.push(vec![ids::SET_LOGS, ids::SET_DONATE]);
                 l.regions = vec![rows];
             }
         }
@@ -1982,9 +1986,19 @@ impl App {
             x if (ids::STORAGE..ids::STORAGE + 90).contains(&x) => {
                 self.remove_storage((x - ids::STORAGE) as usize)
             }
+            ids::SET_LOGS => {
+                let dir = upscaler_core::logfile::log_directory();
+                let _ = std::fs::create_dir_all(&dir);
+                if upscaler_core::desktop::open_with_system(&dir.to_string_lossy()).is_err() {
+                    self.status = format!("The log is in {}", dir.display());
+                }
+            }
             ids::SET_DONATE => {
-                self.status =
-                    "Thank you. Support is optional: github.com/solxii/upscaler-manager".into();
+                const DONATE: &str =
+                    "https://github.com/solxii/upscaler-manager/blob/main/DONATE.md";
+                if upscaler_core::desktop::open_with_system(DONATE).is_err() {
+                    self.status = format!("Thank you. The ways to help are at {DONATE}");
+                }
             }
             _ => {}
         }
@@ -2972,9 +2986,10 @@ mod tests {
         {
             let name = net_setting(i).unwrap();
             assert_eq!(Some(name), conn.setting);
-            assert!(net_value(&c, name), "{name} starts on");
-            Change::Net(name, false).apply(&mut c);
-            assert!(!net_value(&c, name), "{name} turns off");
+            let was = net_value(&c, name);
+            assert_eq!(was, name != "SourceFsr4ShaderOverrides", "{name} default");
+            Change::Net(name, !was).apply(&mut c);
+            assert_eq!(net_value(&c, name), !was, "{name} changes");
         }
     }
 

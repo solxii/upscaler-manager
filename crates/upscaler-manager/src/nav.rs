@@ -57,11 +57,12 @@ pub mod ids {
     pub const SET_THEME: Id = 601;
     /// Text size choices: SET_SIZE + 0..3.
     pub const SET_SIZE: Id = 604;
-    /// Network switches: SET_NET + 0..3.
+    /// Network switches: SET_NET + 0..9.
     pub const SET_NET: Id = 610;
     pub const SET_UPDATE_NOW: Id = 620;
     pub const SET_DONATE: Id = 621;
     pub const SET_UPDATE_APPLY: Id = 622;
+    pub const SET_LOGS: Id = 623;
     pub const SET_PAD: Id = 630;
     /// Overlay key choices: SET_KEY + 0..9.
     pub const SET_KEY: Id = 640;
@@ -388,6 +389,7 @@ mod tests {
             ("SET_UPDATE_NOW", ids::SET_UPDATE_NOW),
             ("SET_DONATE", ids::SET_DONATE),
             ("SET_UPDATE_APPLY", ids::SET_UPDATE_APPLY),
+            ("SET_LOGS", ids::SET_LOGS),
             ("SET_PAD", ids::SET_PAD),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),

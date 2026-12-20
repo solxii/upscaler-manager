@@ -52,6 +52,18 @@ static CONNECTIONS: &[Connection] = &[
         setting: Some("SwapRepositoryDownloads"),
     },
     Connection {
+        hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
+        purpose: "Offer the FSR 4 INT8 builds from OptiScaler Client extras (Agustinm28/OptiScaler-Extras)",
+        when: "When the install page opens (list), and when you install one (file)",
+        setting: Some("SourceOptiScalerExtras"),
+    },
+    Connection {
+        hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
+        purpose: "Offer the faster FSR 4.1.1 builds from the FSR 4 shader overrides (zgauthier2000)",
+        when: "When the install page opens (list), and when you install one (file)",
+        setting: Some("SourceFsr4ShaderOverrides"),
+    },
+    Connection {
         hosts: &[HOST_STEAM_CDN],
         purpose: "Cover art for Steam games that Steam has not already stored on this computer",
         when: "While the game list loads, once per game, then again after 30 days",

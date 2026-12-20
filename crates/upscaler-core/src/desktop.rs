@@ -434,6 +434,25 @@ fn prune_empty(dir: &Path) {
     }
 }
 
+/// Opens a folder or a web page with whatever the system uses for it (`xdg-open`,
+/// `explorer`, `open`). Only ever called from a button the user pressed. Does not wait.
+pub fn open_with_system(target: &str) -> io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(target)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

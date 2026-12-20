@@ -2,7 +2,9 @@
 
 <img src="assets/icons/icon-128.png" width="96" align="right" alt="">
 
-A **simple** desktop frontend for the upscalers in your games, on Linux first.
+A small app for the upscalers in your games. Made for handhelds and TV PCs first, and
+just as usable with a mouse and keyboard. Linux first. Part of
+[SOLXII](https://solxii.github.io/).
 
 Two things a game might need, and this does both. Sometimes it needs
 [**OptiScaler**](https://github.com/optiscaler/OptiScaler), so its existing DLSS option
@@ -13,14 +15,14 @@ anything is written, and everything is reversible.
 > Windows is supported as the secondary target; macOS runs the UI. **This project is
 > heavily AI-assisted** — see [How this project is built](#how-this-project-is-built).
 
-![The game list](docs/screenshots/games.png)
+![The game gallery](docs/screenshots/gallery-dark.png)
 
-<sub>Screenshots are rendered from the running app against a sample library.</sub>
+<sub>Rendered from the running app against a sample library.</sub>
 
 ## Get it
 
 Download the archive for your platform from the
-[latest release](https://github.com/filobus97/upscaler-manager/releases/latest) and
+[latest release](https://github.com/solxii/upscaler-manager/releases/latest) and
 run it. One self-contained binary: no runtime to install, and nothing written outside
 the folder you unpacked and your config directory.
 
@@ -29,28 +31,25 @@ unzip UpscalerManager-<version>-linux-x64.zip -d ~/Apps/UpscalerManager
 cd ~/Apps/UpscalerManager && chmod +x UpscalerManager && ./UpscalerManager
 ```
 
-On Windows run `UpscalerManager.exe`. It updates itself from then on — **Settings →
-Update now** downloads, applies and restarts, with no terminal, so it works in Steam
-Gaming Mode.
+On Windows run `UpscalerManager.exe`. When a new version is out, **Settings → Updates**
+says so, and nothing is installed until you press the button. The update runs without a
+terminal, so it works in Steam Gaming Mode.
 
 ## What it does
 
-**Your games, as cards.** Cover art from Steam, the technologies each game already
-carries, and whether OptiScaler is installed. A game that ships Easy Anti-Cheat,
-BattlEye or Denuvo Anti-Cheat is tagged, and the toolbar can hide those games, or games
-with no upscaler at all. A card has one action: open the game.
+**Your games, from every launcher.** Steam (Flatpak too), Heroic, Lutris, Epic, GOG,
+Xbox, EA, Battle.net and Ubisoft. Each game shows its cover art, the upscalers it already
+ships with, and whether OptiScaler is installed. Games with Easy Anti-Cheat, BattlEye or
+Denuvo Anti-Cheat are tagged, and a filter can hide them. Three views, Gallery, Grid and
+List, all reachable by controller: D-pad to move, A to open, X to install, Y to play,
+bumpers for sections, triggers for filters.
 
-**One page per game**, with one primary action.
-
-- **OptiScaler** — install it, or reinstall and remove it.
-- **Upscaler libraries** — one row per swappable DLL the game has, reading
-  `DLSS 310.1.0.0 → 310.9.1.0` with where the newer build comes from. **Update** opens
-  every build this app can reach, newest first.
-- **FSR 4 without OptiScaler** — for a game that ships AMD's FidelityFX files: pick an
-  FSR 4 build, read the list of files it will write and which of the game's files each
-  replaces, confirm, and **Undo** puts everything back as one unit.
-- **Details**, collapsed: everything found next to the game, and what OptiScaler's ini
-  is set to do.
+**One page per game, with one main button**, at the lower right. It installs OptiScaler
+with the default setup for your device, becomes *Update* once something is installed, and
+its menu holds *Install and play*, *Play*, *Check with Doctor* and *Remove OptiScaler*. Everything else sits in the
+*Advanced* section below, on the same page: the OptiScaler version (stable, beta and
+nightly in one list), the upscaler, the FSR 4 options when FSR 4 is picked, and one row
+per swappable DLL, reading `DLSS 310.1.0.0 → 310.9.1.0`.
 
 **Builds come from four places**, and each row says which: your other games, the
 OptiScaler releases already downloaded, files you import (DLLs or zips), and the
@@ -64,13 +63,11 @@ read out of the binaries, and a swap across that line is refused rather than lef
 break the game silently. FSR 4 lives in a module most games do not ship at all, so a
 swap cannot reach it; that is a separate, set-aware action (below), or OptiScaler's job.
 
-![The generation guard refusing SDK 1 builds](docs/screenshots/swap-guard.png)
-
 **Stable, beta or nightly.** The install screen switches between OptiScaler's releases,
 its pre-releases and its daily builds from
 [`optiscaler/OptiScaler-nightly`](https://github.com/optiscaler/OptiScaler-nightly), each
 with its own version list. Every source's list is refreshed in the background when the
-app starts, and again by *Settings → Check for updates*, so a screen opens on current
+app starts, and again by *Settings → Updates → Check for updates*, so a screen opens on current
 versions.
 
 **FSR 4 without OptiScaler.** A game on the SDK 2 split gets the FSR 4 upscaler under
@@ -99,11 +96,9 @@ rewritten:
 
 The build for your hardware is picked for you: one for RX 7000 and RX 6000 cards, one
 for integrated graphics and the Steam Deck. It is refused on RX 9000, which runs a
-different FSR 4 model. Turn the source on under *Settings → Sources* first; OptiScaler's
+different FSR 4 model. Turn the source on under *Settings → Network* first; OptiScaler's
 overlay then names the upscaler `4.1.1-cyboman` (`4.1.1-igpu-cyboman` on integrated
 graphics, with `lossy` in the name for the lossy build) when it is the one running.
-
-![The faster FSR 4.1.1 option on an RX 7000](docs/screenshots/install-faster-fsr4.png)
 
 **FSR 4 on more GPUs, through AMD's own driver files.** Since driver 26.10.1, AMD's FSR 4
 (4.1.2) carries four models: FP8 for RX 9000, INT8 for RX 7000, an INT8 model for RX 6000,
@@ -130,12 +125,18 @@ ticked is the one the game starts on. AMD driver files can go behind it too, so 
 one session. OptiScaler's FSR 4 model choice and preset fixes do not reach builds behind
 it yet.
 
-![Several FSR builds behind the omniloader](docs/screenshots/install-omniloader.png)
+**Works without its window.** `UpscalerManager --help` lists the command line, and
+`upscaler-mcp` is an [MCP server](docs/mcp.md): an AI assistant can read your library and,
+only if you start it with `--allow-changes`, install or remove things for you.
 
-**Reachable by D-pad throughout**, including the updater. It is meant to be used from a
-Steam Deck in Gaming Mode: add it as a non-Steam game.
+**On a Steam Deck**, add it as a non-Steam game and use it in Gaming Mode.
 
 ## What it will and will not download
+
+The app needs the internet to fetch OptiScaler and upscaler builds, and it never hides
+when it does. Every host it talks to is listed in [docs/network.md](docs/network.md) and
+under **Settings → Network**, where each optional source has its own switch. No
+telemetry, no accounts.
 
 The line is **redistributable or not**. Vendors publish the DLSS, FSR and XeSS SDK
 libraries so they can ship inside games, and OptiScaler's releases bundle AMD's signed
@@ -144,12 +145,12 @@ FidelityFX DLLs on the same basis — those are fetched for you.
 A binary its owner does not distribute separately is **never** downloaded, bundled or
 linked. AMD's FSR 4 driver files are the example: `amdxcffx64.dll` (DirectX 12) and
 `amdvkffx64.dll` (Vulkan) ship only inside the Adrenalin driver package, so they are
-strictly bring-your-own. *Settings → Your own files → AMD driver FSR 4 files* takes them
+strictly bring-your-own. *Settings → Files you import → AMD driver files* takes them
 from AMD's installer, an unpacked driver folder or the files themselves, checks that each
 is AMD's driver file (it hands FSR 4 out through `UpdateFfxApiProvider`), and keeps one
 copy per version.
 
-Three third-party sources are listed by name under **Settings → Sources**, each with
+Three third-party sources are listed by name under **Settings → Network**, each with
 its own switch. None is mirrored here, and each is used only when you pick one of its
 builds:
 
@@ -168,34 +169,36 @@ builds:
 
 ## Build and test
 
+You need Rust 1.90 or newer. On Linux you also need the development packages for
+fontconfig, xkbcommon, Wayland and udev.
+
 ```bash
-dotnet build                                    # 0 warnings expected
-dotnet test tests/UpscalerManager.Core.Tests    # the pure logic
-native/omniloader/build.sh test                 # the omniloader (MinGW-w64), tested under Wine
-tests/UpscalerManager.UiHarness/run.sh          # drives the real window, writes docs/screenshots
-dotnet publish src/UpscalerManager.App -c Release -r linux-x64 --self-contained
+cargo build --release              # target/release/UpscalerManager and upscaler-mcp
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+native/omniloader/build.sh test    # the omniloader (MinGW-w64), tested under Wine
 ```
 
-CI builds and tests `linux-x64` and `win-x64`, and the omniloader, on every push to
-`main`, and leaves both apps as downloads on the run (kept two weeks) for testing.
-Releases carry the omniloader inside the app. A release is cut
-by pushing a `v<version>` tag, or by pushing to `main` with `[release]` in the commit
-message.
+If `native/omniloader/out/omniloader.dll` exists when you build, it goes inside the app.
 
-| Project | What it is |
+| Crate | What it is |
 | --- | --- |
-| `src/UpscalerManager.Core` | UI-agnostic services: scanning, PE inspection, install, backup, swap. No Avalonia dependency. |
-| `src/UpscalerManager.App` | The Avalonia UI. |
-| `tests/UpscalerManager.Core.Tests` | xUnit tests for the logic that must not be wrong. |
-| `tests/UpscalerManager.UiHarness` | Renders the real window headlessly against a sample Steam library in a throwaway HOME, checks what the screens show, and writes the screenshots. |
+| `crates/upscaler-core` | Everything except the window: scanning, PE reading, install, backup, swap, downloads. |
+| `crates/upscaler-manager` | The app (Slint) and its command line. |
+| `crates/upscaler-mcp` | The [MCP server](docs/mcp.md). |
 
-[`DESIGN.md`](DESIGN.md) is the design contract — palette, four type sizes, geometry,
-and the rules for writing both UI text and code comments. If a screen disagrees with
-it, the screen is wrong. Two decisions that need more than a comment are written up in
-[`docs/fidelityfx.md`](docs/fidelityfx.md) (AMD's SDK split, the generation guard, and
-the faster FSR 4.1.1 builds)
-and [`docs/swapping.md`](docs/swapping.md) (what this takes from DLSS Swapper, and
-where it differs).
+CI runs on Linux, Windows and macOS for every push. A push to `main` with `[release]`
+in the commit message publishes a release. A push to a `claude/` or `feature/` branch
+with `[testing]` in the message publishes a pre-release for testers.
+
+[`DESIGN.md`](DESIGN.md) is the design contract: colours, type, spacing, and how UI
+text is written. If a screen disagrees with it, the screen is wrong.
+[`docs/contributing.md`](docs/contributing.md) is for contributors.
+[`docs/fidelityfx.md`](docs/fidelityfx.md) and [`docs/swapping.md`](docs/swapping.md)
+explain two decisions that need more than a code comment.
+
+Up to v0.36.0 the app was written in C# with Avalonia. Version 0.37.0 is a rewrite in
+Rust. It keeps your settings, backups and downloads, and v0.36.0 updates itself to it.
 
 ## How this project is built
 
@@ -203,9 +206,9 @@ This project is **heavily AI-assisted**. Most of the code was written by
 [Claude](https://www.anthropic.com/claude) working from direction, review and hardware
 testing by the maintainer. Stated plainly so you can judge for yourself:
 
-- Every change is covered by a test suite that must pass on Linux and Windows before a
-  release publishes, and the UI is driven end-to-end by a harness that renders the real
-  window rather than mocking it.
+- Every change is covered by a test suite that must pass on Linux, Windows and macOS before a
+  release publishes, and the screenshots are rendered from
+  the real window rather than mocked.
 - Anything touching your game files goes through the backup-and-manifest layer, and the
   app shows the file and `.ini` changes before writing them.
 - Several bugs were found by rendering screenshots and reading them; the commit history

@@ -435,6 +435,12 @@ export component SettingsPage inherits Rectangle {
                 }
                 HorizontalLayout {
                     alignment: start;
+                    spacing: 16px;
+                    Btn {
+                        nav-id: Ids.set-logs;
+                        text: "Open the log folder";
+                        group: 5;
+                    }
                     NavItem {
                         nav-id: Ids.set-donate;
                         group: 5;
