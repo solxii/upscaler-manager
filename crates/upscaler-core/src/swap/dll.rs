@@ -1178,21 +1178,11 @@ fn put_record(manifest: &mut SwapManifest, record: SwappedFile) {
 }
 
 /// What a detected component's file is, when it is there: the path a swap would write.
-/// Stand-in for `DllLibraryService.ResolveComponentPath`.
 pub(crate) fn resolve_component_path(
     game: &Game,
     component: &DetectedComponent,
 ) -> Option<PathBuf> {
-    if component.relative_path.trim().is_empty() {
-        return None;
-    }
-    let relative = Path::new(&component.relative_path);
-    let path = if relative.is_absolute() {
-        relative.to_path_buf()
-    } else {
-        Path::new(&game.install_path).join(relative)
-    };
-    path.is_file().then_some(path)
+    crate::manage::dll_library::resolve_component_path(game, &component.relative_path)
 }
 
 /// Whether a swap of this file can be offered.

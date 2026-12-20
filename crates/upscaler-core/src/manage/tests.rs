@@ -274,8 +274,11 @@ fn with_the_switch_off_nothing_is_listed_until_the_player_asks() {
 
 #[test]
 fn a_rate_limit_is_reported_and_the_cache_is_kept() {
-    let server =
-        TestServer::start(|_| Reply::status(403).header("x-ratelimit-reset", "1900000000"));
+    let server = TestServer::start(|_| {
+        Reply::status(403)
+            .header("x-ratelimit-reset", "1900000000")
+            .header("x-ratelimit-remaining", "0")
+    });
     let mut f = fx(&server, config());
     let e = f
         .mgr
