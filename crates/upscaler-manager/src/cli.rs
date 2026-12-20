@@ -45,7 +45,7 @@ pub fn help() -> String {
     format!(
         "Upscaler Manager {ver}
 
-Usage: upscaler-manager [COMMAND]
+Usage: UpscalerManager [COMMAND]
 Without a command the window opens (--software forces the software renderer).
 
 Commands (<game> is an id such as steam:1245620, or part of its name):
@@ -157,7 +157,7 @@ impl Args {
         if self.positional.len() == n {
             Ok(())
         } else {
-            Err(format!("Usage: upscaler-manager {usage}"))
+            Err(format!("Usage: UpscalerManager {usage}"))
         }
     }
 }
@@ -244,7 +244,7 @@ impl Failure {
             ),
             Failure::Session(SessionError::NoSuchGame(q)) => (
                 NO_GAME,
-                format!("No game matches '{q}'. Run 'upscaler-manager scan' to see the list."),
+                format!("No game matches '{q}'. Run 'UpscalerManager scan' to see the list."),
                 Vec::new(),
             ),
             Failure::Session(e) => (FAILED, e.to_string(), Vec::new()),
@@ -263,7 +263,7 @@ impl Failure {
 }
 
 fn usage(message: &str) -> i32 {
-    eprintln!("{message}\nRun 'upscaler-manager --help' for the list of commands.");
+    eprintln!("{message}\nRun 'UpscalerManager --help' for the list of commands.");
     USAGE
 }
 
