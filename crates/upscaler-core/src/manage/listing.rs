@@ -17,6 +17,7 @@ pub struct RawRelease {
     pub prerelease: bool,
     pub draft: bool,
     pub zipball_url: Option<String>,
+    pub body: Option<String>,
     pub assets: Vec<Asset>,
 }
 
@@ -53,6 +54,23 @@ fn is_archive(name: &str) -> bool {
     l.ends_with(".zip") || l.ends_with(".7z")
 }
 
+/// The first line of a release's description, for a row's subtitle: trimmed, without the
+/// closing full stop, and short enough to fit.
+fn short_note(body: &str) -> Option<String> {
+    let line = body
+        .lines()
+        .map(|l| l.trim().trim_start_matches(['#', '*', '-', ' ']))
+        .find(|l| !l.is_empty())?;
+    let line = line.trim_end_matches('.').trim();
+    if line.is_empty() {
+        return None;
+    }
+    Some(match line.char_indices().nth(48) {
+        Some((i, _)) => format!("{}\u{2026}", line[..i].trim_end()),
+        None => line.to_string(),
+    })
+}
+
 /// The OptiScaler-Extras (FSR 4 INT8) releases: the first package of each (none is
 /// allowed), the newest marked latest, pre-releases flagged.
 pub fn extras_entries(releases: &[RawRelease]) -> Vec<ExtrasReleaseEntry> {
@@ -67,6 +85,7 @@ pub fn extras_entries(releases: &[RawRelease]) -> Vec<ExtrasReleaseEntry> {
             download_url: package_url(&r.assets).map(str::to_string),
             is_latest: out.is_empty(),
             is_pre_release: r.prerelease,
+            note: r.body.as_deref().and_then(short_note),
         });
     }
     out
@@ -124,6 +143,51 @@ mod tests {
         assert!(e[0].is_latest && e[0].is_pre_release);
         assert_eq!(e[1].download_url, None);
         assert!(!e[1].is_latest && !e[1].is_pre_release);
+    }
+
+    #[test]
+    fn all_sixteen_extras_releases_survive_listing_and_offering() {
+        let tags = [
+            (
+                "FSR_4.1.2_RX7000_Exact",
+                "FSR 4.1.2 INT8 by someone (build, dll-2026-11-22)",
+            ),
+            ("FSR_4.1.2_RX6000_Exact", "same"),
+            ("FSR_4.1.2_Lite_RX7000_Lossy", "same"),
+            ("FSR_4.1.2_Lite_RX7000_Exact", "same"),
+            ("FSR_4.1.2_Lite_RX6000_Lossy", "same"),
+            ("FSR_4.1.2_Lite_RX6000_Exact", "same"),
+            ("FSR_4.1.2_Full_RX7000_Lossy", "same"),
+            ("FSR_4.1.2_Full_RX6000_Lossy", "same"),
+            ("FSR_4.1.1b", "DLL modeled by someone."),
+            ("FSR_4.1.1_Lite_Lossy", "DLL modeled by someone."),
+            ("FSR_4.1.1_Lite_Exact", "DLL modeled by someone."),
+            ("FSR_4.1.1", "Official DLL."),
+            ("FSR_4.0.2d", "DLL modeled by someone."),
+            ("FSR_4.0.2c", "x"),
+            ("FSR_4.0.2b", "x"),
+            ("FSR_4.0.0", "Leaked version of the DLL."),
+        ];
+        let json = format!(
+            "[{}]",
+            tags.iter()
+                .map(|(t, b)| format!(
+                    r#"{{"tag_name":"{t}","body":"{b}","assets":[{{"name":"a.7z","browser_download_url":"https://x/{t}.7z"}}]}}"#
+                ))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let entries = extras_entries(&parse_release_list("T", &json));
+        assert_eq!(entries.len(), 16);
+        assert!(entries.iter().all(|e| e.download_url.is_some()));
+        assert_eq!(entries[11].note.as_deref(), Some("Official DLL"));
+        let versions: Vec<String> = entries.iter().map(|e| e.version.clone()).collect();
+        let offered = crate::components::extras_builds::offered(
+            &versions,
+            crate::gpu::RadeonGeneration::Unknown,
+            false,
+        );
+        assert_eq!(offered.len(), 16);
     }
 
     #[test]

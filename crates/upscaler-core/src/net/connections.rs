@@ -59,7 +59,7 @@ static CONNECTIONS: &[Connection] = &[
     },
     Connection {
         hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
-        purpose: "Offer the community FSR 4.1.2 builds, full and Lite, from the FSR 4 shader overrides (zgauthier2000)",
+        purpose: "Offer the community FSR 4 builds, full and Lite, from the FSR 4 shader overrides (zgauthier2000)",
         when: "When the install page opens (list), and when you install one (file)",
         setting: Some("SourceFsr4ShaderOverrides"),
     },

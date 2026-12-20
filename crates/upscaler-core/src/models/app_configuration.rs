@@ -412,6 +412,9 @@ pub struct ExtrasReleaseEntry {
     pub is_latest: bool,
     /// Marked pre-release upstream.
     pub is_pre_release: bool,
+    /// The release's own one-line description, shortened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

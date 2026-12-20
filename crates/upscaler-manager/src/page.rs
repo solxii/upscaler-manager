@@ -146,28 +146,30 @@ impl Options {
                 ),
                 ("faster", "lossy") => (
                     SourceKind::Faster(FasterKind::Lossy),
-                    "Community FSR 4.1.2, lossy".to_string(),
+                    "Community FSR 4, lossy".to_string(),
                     "faster again, a slightly different picture".to_string(),
                 ),
                 ("faster", "lite-exact") => (
                     SourceKind::Faster(FasterKind::LiteExact),
-                    "Community FSR 4.1.2 Lite".to_string(),
+                    "Community FSR 4 Lite".to_string(),
                     "for slower GPUs, AMD\u{2019}s Lite picture".to_string(),
                 ),
                 ("faster", "lite-lossy") => (
                     SourceKind::Faster(FasterKind::LiteLossy),
-                    "Community FSR 4.1.2 Lite, lossy".to_string(),
+                    "Community FSR 4 Lite, lossy".to_string(),
                     "for slower GPUs, the most speed".to_string(),
                 ),
                 ("faster", _) => (
                     SourceKind::Faster(FasterKind::Exact),
-                    "Community FSR 4.1.2".to_string(),
+                    "Community FSR 4".to_string(),
                     "AMD\u{2019}s picture, faster than AMD\u{2019}s file".to_string(),
                 ),
                 ("extras", v) => (
                     SourceKind::Extras(v.to_string()),
-                    "FSR 4 INT8 community build".to_string(),
-                    v.to_string(),
+                    b.label.clone(),
+                    b.note
+                        .clone()
+                        .unwrap_or_else(|| "community build".to_string()),
                 ),
                 ("custom", _) => {
                     if seen_custom {
@@ -195,10 +197,20 @@ impl Options {
                 ),
                 _ => continue,
             };
-            // Only the newest extras build is listed as a row of its own: the rest are
-            // one more press away on the page's source list, capped to keep the list short.
             sources.push(Source { label, sub, kind });
         }
+        // The list has room for nineteen rows, the last for "Several builds"; when there
+        // are more, the oldest extras builds are the ones left off.
+        while sources.len() > 18 {
+            match sources
+                .iter()
+                .rposition(|s| matches!(s.kind, SourceKind::Extras(_)))
+            {
+                Some(i) => sources.remove(i),
+                None => break,
+            };
+        }
+        sources.truncate(18);
         if omni_available && sources.len() > 1 {
             sources.push(Source {
                 label: "Several builds, switchable in-game".into(),
@@ -213,8 +225,6 @@ impl Options {
                 kind: SourceKind::OptiScaler,
             });
         }
-        // The list has room for sixteen rows.
-        sources.truncate(16);
         // Linux has no AMD driver store for OptiScaler to find its files in, so imported
         // driver files are the default there; otherwise OptiScaler's own.
         let default_source = if driver_files_needed {
@@ -633,6 +643,66 @@ mod tests {
         );
         assert_eq!(kinds.last(), Some(&SourceKind::Omni));
         assert_eq!(o.omni_ids.len(), 6);
+    }
+
+    #[test]
+    fn every_extras_release_gets_a_row() {
+        use upscaler_core::components::extras_builds;
+        let tags: Vec<String> = [
+            "FSR_4.1.2_RX7000_Exact",
+            "FSR_4.1.2_RX6000_Exact",
+            "FSR_4.1.2_Lite_RX7000_Lossy",
+            "FSR_4.1.2_Lite_RX7000_Exact",
+            "FSR_4.1.2_Lite_RX6000_Lossy",
+            "FSR_4.1.2_Lite_RX6000_Exact",
+            "FSR_4.1.2_Full_RX7000_Lossy",
+            "FSR_4.1.2_Full_RX6000_Lossy",
+            "FSR_4.1.1b",
+            "FSR_4.1.1_Lite_Lossy",
+            "FSR_4.1.1_Lite_Exact",
+            "FSR_4.1.1",
+            "FSR_4.0.2d",
+            "FSR_4.0.2c",
+            "FSR_4.0.2b",
+            "FSR_4.0.0",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut b = vec![OmniBuildOption {
+            id: "optiscaler".into(),
+            label: "x".into(),
+            note: None,
+        }];
+        for t in extras_builds::offered(&tags, upscaler_core::gpu::RadeonGeneration::Unknown, false)
+        {
+            b.push(OmniBuildOption {
+                id: format!("extras:{t}"),
+                label: extras_builds::describe(&t).label,
+                note: Some("n".into()),
+            });
+        }
+        b.push(OmniBuildOption {
+            id: "driver:25.9.1".into(),
+            label: "d".into(),
+            note: None,
+        });
+        let o = Options::from_session(&b, drivers(), vec![], true, true, None, false);
+        let extras = o
+            .sources
+            .iter()
+            .filter(|s| matches!(s.kind, SourceKind::Extras(_)))
+            .count();
+        assert_eq!(extras, 16);
+        assert!(
+            o.sources
+                .iter()
+                .any(|s| matches!(s.kind, SourceKind::Driver(_)))
+        );
+        assert_eq!(
+            o.sources.last().map(|s| s.kind.clone()),
+            Some(SourceKind::Omni)
+        );
+        assert!(o.sources.len() <= 19);
     }
 
     #[test]

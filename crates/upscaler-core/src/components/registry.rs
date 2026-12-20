@@ -45,8 +45,8 @@ static DEFINITIONS: &[ComponentDefinition] = &[
     },
     ComponentDefinition {
         id: ComponentIds::FSR4_SHADER_OVERRIDES,
-        display_name: "Community FSR 4.1.2 (shader overrides)",
-        description: "AMD's FSR 4.1.1 upscaler with its shaders rewritten into FSR 4.1.2 and FSR 4.1.2 Lite builds, from github.com/zgauthier2000/fsr4-shader-performance-overrides (third-party). Replaces the copy OptiScaler installs; exact keeps AMD's picture, lossy trades some of it for speed, Lite is AMD's smaller network for slower GPUs.",
+        display_name: "Community FSR 4 (shader overrides)",
+        description: "AMD's FSR 4 upscaler with its shaders rewritten into faster full and Lite builds, from github.com/zgauthier2000/fsr4-shader-performance-overrides (third-party). Replaces the copy OptiScaler installs; exact keeps AMD's picture, lossy trades some of it for speed, Lite is AMD's smaller network for slower GPUs.",
         target_files: &[fsr4_shader_overrides::DLL_NAME],
         ini_keys: &[],
         requires: &[ComponentIds::OPTISCALER],

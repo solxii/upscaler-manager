@@ -169,6 +169,8 @@ impl LaunchCommand {
 #[serde(rename_all = "snake_case")]
 pub enum CheckState {
     Ok,
+    /// Worth knowing, nothing to fix.
+    Note,
     Warn,
     Fail,
 }

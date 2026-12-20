@@ -125,6 +125,11 @@ pub fn merge_into_releases_cache(
 pub trait StreamEntry: ReleaseEntry {
     fn set_latest(&mut self, latest: bool);
     fn fill_url(&mut self, url: Option<String>);
+    /// A release's own description; only some streams keep one.
+    fn fill_note(&mut self, _note: Option<String>) {}
+    fn note(&self) -> Option<&str> {
+        None
+    }
 }
 
 macro_rules! stream_entry {
@@ -139,11 +144,26 @@ macro_rules! stream_entry {
         }
     )+};
 }
-stream_entry!(
-    ExtrasReleaseEntry,
-    FakenvapiReleaseEntry,
-    OptiPatcherReleaseEntry
-);
+impl StreamEntry for ExtrasReleaseEntry {
+    fn set_latest(&mut self, latest: bool) {
+        self.is_latest = latest;
+    }
+    fn fill_url(&mut self, url: Option<String>) {
+        if self.download_url.as_deref().is_none_or(str::is_empty) {
+            self.download_url = url;
+        }
+    }
+    fn fill_note(&mut self, note: Option<String>) {
+        if note.is_some() {
+            self.note = note;
+        }
+    }
+    fn note(&self) -> Option<&str> {
+        self.note.as_deref()
+    }
+}
+
+stream_entry!(FakenvapiReleaseEntry, OptiPatcherReleaseEntry);
 
 /// Merge for Extras, fakenvapi and OptiPatcher: add new versions, never remove old ones,
 /// reset the latest flag then take it from the fresh list, fill in a missing URL.
@@ -163,6 +183,7 @@ pub fn merge_stream<T: StreamEntry>(releases: &mut Vec<T>, new_entries: Vec<T>) 
             .find(|r| r.version().eq_ignore_ascii_case(entry.version()))
         {
             existing.fill_url(entry.download_url().map(str::to_string));
+            existing.fill_note(entry.note().map(str::to_string));
             existing.set_latest(entry.is_latest());
         }
     }

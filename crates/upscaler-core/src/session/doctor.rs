@@ -31,6 +31,7 @@ impl Session {
         let game = self.game(query)?;
         let mut checks = Vec::new();
         let ok = |label: &str, detail: String| Check::new(label, CheckState::Ok, detail);
+        let note = |label: &str, detail: String| Check::new(label, CheckState::Note, detail);
         let warn = |label: &str, detail: String| Check::new(label, CheckState::Warn, detail);
         let fail = |label: &str, detail: String| Check::new(label, CheckState::Fail, detail);
 
@@ -48,9 +49,10 @@ impl Session {
             ));
         }
         if game.executable_path.is_empty() {
-            checks.push(warn(
+            // Most launchers do not name one; installs go by the game's folder.
+            checks.push(note(
                 "Game executable",
-                "No executable was found for this game.".into(),
+                "The launcher does not name one, so the game's folder is used.".into(),
             ));
         } else if Path::new(&game.executable_path).is_file() {
             checks.push(ok("Game executable", game.executable_path.clone()));
@@ -191,7 +193,8 @@ impl Session {
                 .map(str::to_string),
         ) && version_order::is_newer(Some(&latest), Some(installed))
         {
-            checks.push(warn(
+            // The Updates section already says so; the install itself is fine.
+            checks.push(note(
                 "OptiScaler version",
                 format!(
                     "{installed} is installed; {latest} is available. Updates are never automatic."

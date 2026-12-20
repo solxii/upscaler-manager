@@ -290,6 +290,33 @@ fn the_faster_build_is_refused_on_gpus_it_cannot_serve() {
 }
 
 #[test]
+fn a_game_with_no_named_executable_is_not_a_warning() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("quake");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut g = game("Quake", "2310", &dir);
+    g.executable_path = String::new();
+    let s = Session::with_options(options(vec![g], None));
+    s.scan_games(&mut |_| {});
+    let doctor = s.doctor("quake").unwrap();
+    assert!(
+        doctor
+            .checks
+            .iter()
+            .all(|c| !matches!(c.state, CheckState::Warn | CheckState::Fail)),
+        "{:?}",
+        doctor.checks
+    );
+    assert!(
+        doctor
+            .checks
+            .iter()
+            .any(|c| c.label == "Game executable" && c.state == CheckState::Note)
+    );
+}
+
+#[test]
 fn install_then_uninstall_round_trip() {
     let _scope = ScopedAppData::new();
     let server = opti_server();

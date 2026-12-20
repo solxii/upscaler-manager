@@ -431,6 +431,7 @@ fn doctor(args: &Args, json: bool) -> Result<i32, Failure> {
         for c in &report.checks {
             let mark = match c.state {
                 CheckState::Ok => "ok  ",
+                CheckState::Note => "note",
                 CheckState::Warn => "warn",
                 CheckState::Fail => "FAIL",
             };
