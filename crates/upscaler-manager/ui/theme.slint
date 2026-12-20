@@ -10,6 +10,8 @@ import "../fonts/IBMPlexMono-SemiBold.ttf";
 //   spatial-fast    cubic-bezier(0.42, 1.67, 0.21, 0.90)  small overshoot, for focus scale and tabs
 //   spatial-default cubic-bezier(0.38, 1.21, 0.22, 1.00)  gentler overshoot, for strips and slides
 //   effect          cubic-bezier(0.34, 0.80, 0.34, 1.00)  no overshoot, for colour and opacity
+//   decelerate      cubic-bezier(0.05, 0.70, 0.10, 1.00)  fast start, long soft landing, no overshoot:
+//                   things that arrive (pages, dialogs, menus) and the gallery strip
 // Set `reduce` to true to turn every animation into an instant change.
 export global Motion {
     in-out property <bool> reduce: false;
@@ -17,6 +19,11 @@ export global Motion {
     out property <duration> spatial-default: reduce ? 0ms : 500ms;
     out property <duration> effect: reduce ? 0ms : 180ms;
     out property <duration> effect-slow: reduce ? 0ms : 280ms;
+    // The gallery strip glides to the chosen cover in this time.
+    out property <duration> glide: reduce ? 0ms : 260ms;
+    // Pages, dialogs and menus arriving.
+    out property <duration> enter: reduce ? 0ms : 220ms;
+    out property <duration> enter-fast: reduce ? 0ms : 160ms;
 }
 
 export global Theme {

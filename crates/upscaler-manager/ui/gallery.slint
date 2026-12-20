@@ -59,8 +59,10 @@ export component Gallery inherits Rectangle {
     property <length> tile-h: Theme.s(176px);
     property <length> tile-w: self.tile-h * 2 / 3;
     property <length> pitch: self.tile-w + 16px;
-    property <length> lead: 16px;
+    property <length> lead: 24px;
     property <length> edge: 16px;
+    // The chosen cover rises this much as it grows.
+    property <length> lift-px: 6px;
     property <length> strip-h: self.lead + self.tile-h + Theme.s(18px) + 22px;
     // Which game the carousel is centred on.
     property <int> cur: 0;
@@ -292,9 +294,11 @@ export component Gallery inherits Rectangle {
                     content-width: root.games.length * root.pitch + 2 * root.edge - 16px;
                     content-height: self.height;
                     interactive: false;
+                    // The one moving thing: the whole strip slides, and a new target starts from
+                    // wherever it is now, so a held key glides on without a jump or a wobble.
                     animate content-x {
-                        duration: Motion.spatial-default;
-                        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+                        duration: Motion.glide;
+                        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
                     }
                     // The mouse wheel moves the strip sideways. The tiles sit above this and
                     // pass the wheel on to it.
@@ -310,14 +314,15 @@ export component Gallery inherits Rectangle {
                         }
                     }
                     for g[i] in root.games: Rectangle {
-                        property <int> d: abs(i - root.cur);
-                        property <float> f: d == 0 ? 1.0 : d == 1 ? 0.92 : d == 2 ? 0.85 : 0.8;
+                        property <bool> chosen: i == root.cur;
                         property <bool> is-hero: g.id == root.hero.id;
                         x: root.edge + i * root.pitch;
                         y: 0;
                         width: root.tile-w;
                         height: root.strip-h;
-                        opacity: d == 0 ? 1.0 : d == 1 ? 0.85 : d == 2 ? 0.7 : 0.55;
+                        // Tiles keep their slot and size. Only the chosen one grows (a transform,
+                        // so nothing is laid out again) and the others are a little dimmer.
+                        opacity: self.chosen ? 1.0 : 0.72;
                         animate opacity {
                             duration: Motion.effect;
                             easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
@@ -332,22 +337,27 @@ export component Gallery inherits Rectangle {
                                 root.cur = i;
                             }
                         }
+                        grow := Rectangle {
+                            property <float> s: parent.chosen ? 1.0 : 0.0;
+                            animate s {
+                                duration: Motion.enter-fast;
+                                easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+                            }
+                            transform-scale: 1 + 0.1 * self.s;
+                            y: -root.lift-px * self.s;
+                            width: parent.width;
+                            height: root.tile-h + 2 * root.lead;
                         ti := NavItem {
                             nav-id: g.id;
-                            focus-scale: 1.06;
                             ring-radius: self.lit ? 8px : 4px;
                             label: g.name + ", " + g.badge;
                             group: 1;
                             ring-width: 3px;
                             ring-gap: 0px;
-                            width: root.tile-w * parent.f;
-                            height: root.tile-h * parent.f;
-                            x: (parent.width - self.width) / 2;
-                            y: root.lead + root.tile-h - self.height;
-                            animate width, height {
-                                duration: Motion.spatial-default;
-                                easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
-                            }
+                            width: root.tile-w;
+                            height: root.tile-h;
+                            x: 0;
+                            y: root.lead;
                             pressed => {
                                 root.cur = i;
                             }
@@ -377,6 +387,7 @@ export component Gallery inherits Rectangle {
                                 }
                             }
                         }
+                        }
                         Text {
                             y: root.lead + root.tile-h + 8px;
                             width: parent.width;
@@ -384,7 +395,7 @@ export component Gallery inherits Rectangle {
                             horizontal-alignment: center;
                             font-family: Theme.sans;
                             font-size: Theme.s(13px);
-                            color: parent.d == 0 ? Theme.text : Theme.text-2;
+                            color: parent.chosen ? Theme.text : Theme.text-2;
                             overflow: elide;
                             animate color {
                                 duration: Motion.effect;

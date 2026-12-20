@@ -457,9 +457,51 @@ export component SplitButton inherits Rectangle {
     }
 }
 
+// A page or panel that arrives: it fades in and slides a few pixels from `dx`, `dy` (and
+// grows from `from-scale`) with a soft landing. `if` elements cannot animate on the way out,
+// so only the arrival is animated. When `key` changes the arrival plays again, for content
+// that stays but is replaced (another section, another view).
+export component Appear inherits Rectangle {
+    in property <length> dx: 0px;
+    in property <length> dy: 0px;
+    in property <float> from-scale: 1.0;
+    in property <int> key: 0;
+    property <float> t: 0;
+    property <bool> snap: false;
+    animate t {
+        duration: root.snap ? 0ms : Motion.enter;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    changed key => {
+        self.snap = true;
+        self.t = 0;
+        self.snap = false;
+        self.t = 1;
+    }
+    opacity: self.t;
+    x: (1 - self.t) * root.dx;
+    y: (1 - self.t) * root.dy;
+    transform-scale: root.from-scale + (1 - root.from-scale) * self.t;
+    @children
+}
+
 // Pop-up menu for the split button.
 export component ActionMenu inherits Rectangle {
     in property <[MenuItem]> items;
+    // Arrives with a fade and a small grow, from its bottom-left corner.
+    property <float> t: 0;
+    animate t {
+        duration: Motion.enter-fast;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    opacity: self.t;
+    transform-scale: 0.96 + 0.04 * self.t;
     width: 320px;
     height: col.preferred-height + 12px;
     background: Theme.surface;

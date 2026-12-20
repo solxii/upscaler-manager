@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Welcome: shown on the first launch, and again from Settings, About.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { Btn, Nav } from "widgets.slint";
 import { Switch } from "settings.slint";
@@ -15,9 +15,20 @@ component Para inherits Text {
 export component Welcome inherits Rectangle {
     in property <bool> pad-on;
     background: #000000a0;
+    // The scrim fades in and the card grows from 0.96 as it fades in. It closes at once.
+    property <float> t: 0;
+    animate t {
+        duration: Motion.enter;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    opacity: self.t;
     // Clicks outside the card do nothing: the card has to be closed with its button.
     TouchArea { }
     card := Rectangle {
+        transform-scale: 0.96 + 0.04 * root.t;
         width: min(600px, root.width - 32px);
         height: col.preferred-height;
         background: Theme.surface;

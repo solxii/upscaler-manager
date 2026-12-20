@@ -3,7 +3,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Nav, ActionMenu } from "widgets.slint";
+import { Nav, ActionMenu, Appear } from "widgets.slint";
 import { TopBar, Footer } from "chrome.slint";
 import { Gallery } from "gallery.slint";
 import { Grid } from "grid.slint";
@@ -99,6 +99,23 @@ export component AppWindow inherits Window {
     in property <[DoctorRow]> device-checks;
     callback grid-columns(int);
 
+    // Which way the last change of section or screen went, so a page arrives from that side:
+    // dir-x is 1 for a section to the right, dir-y is 1 for going into a page and -1 for back.
+    property <int> last-section: 0;
+    property <int> last-screen: 0;
+    property <float> dir-x: 0;
+    property <float> dir-y: 0;
+    changed section => {
+        self.dir-x = self.section > self.last-section ? 1 : -1;
+        self.dir-y = 0;
+        self.last-section = self.section;
+    }
+    changed screen => {
+        self.dir-y = self.screen > self.last-screen ? 1 : -1;
+        self.dir-x = 0;
+        self.last-screen = self.screen;
+    }
+
     // Follows the system colour scheme; "unknown" counts as dark.
     property <bool> sys-dark: Palette.color-scheme != ColorScheme.light;
     changed sys-dark => {
@@ -132,111 +149,122 @@ export component AppWindow inherits Window {
                 show-hints: true;
             }
             Rectangle {
-                if root.screen == 0 && root.section == 4: RecipesPage {
-                    data: root.recipes;
-                    name <=> root.recipe-name;
-                }
-                if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
-                    games: root.games;
-                    hero: root.hero;
-                    tags: root.hero-tags;
-                    recipe: root.recipe;
-                    primary: root.primary;
-                    found: root.found;
-                    menu: root.menu;
-                    menu-open: root.menu-open;
-                    update-ready: root.update-ready;
-                    empty: root.games.length == 0;
-                    empty-text: root.empty-text;
-                    search-placeholder: root.search-placeholder;
-                    search <=> root.search;
-                    store-label: root.store-label;
-                    hide-anticheat: root.hide-anticheat;
-                    hide-noup: root.hide-noup;
-                    installed-only: root.installed-only;
-                }
-                if root.screen == 0 && root.section < 3 && root.view == 1: Grid {
-                    games: root.games;
-                    sel: root.hero;
-                    tags: root.hero-tags;
-                    recipe-line: root.recipe-line;
-                    rows: root.side-rows;
-                    doctor-line: root.doctor-line;
-                    driver-line: root.driver-line;
-                    primary: root.primary;
-                    menu: root.menu;
-                    menu-open: root.menu-open;
-                    search-placeholder: root.search-placeholder;
-                    search <=> root.search;
-                    store-label: root.store-label;
-                    hide-anticheat: root.hide-anticheat;
-                    hide-noup: root.hide-noup;
-                    installed-only: root.installed-only;
-                    update-all-label: root.update-all-label;
-                    update-all-enabled: root.update-all-enabled;
-                    cols-changed(n) => {
-                        root.grid-columns(n);
+                if root.screen == 0: Appear {
+                    key: root.section * 4 + root.view;
+                    dx: root.dir-x * 14px;
+                    dy: root.dir-y * 14px;
+                    if root.screen == 0 && root.section == 4: RecipesPage {
+                        data: root.recipes;
+                        name <=> root.recipe-name;
+                    }
+                    if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
+                        games: root.games;
+                        hero: root.hero;
+                        tags: root.hero-tags;
+                        recipe: root.recipe;
+                        primary: root.primary;
+                        found: root.found;
+                        menu: root.menu;
+                        menu-open: root.menu-open;
+                        update-ready: root.update-ready;
+                        empty: root.games.length == 0;
+                        empty-text: root.empty-text;
+                        search-placeholder: root.search-placeholder;
+                        search <=> root.search;
+                        store-label: root.store-label;
+                        hide-anticheat: root.hide-anticheat;
+                        hide-noup: root.hide-noup;
+                        installed-only: root.installed-only;
+                    }
+                    if root.screen == 0 && root.section < 3 && root.view == 1: Grid {
+                        games: root.games;
+                        sel: root.hero;
+                        tags: root.hero-tags;
+                        recipe-line: root.recipe-line;
+                        rows: root.side-rows;
+                        doctor-line: root.doctor-line;
+                        driver-line: root.driver-line;
+                        primary: root.primary;
+                        menu: root.menu;
+                        menu-open: root.menu-open;
+                        search-placeholder: root.search-placeholder;
+                        search <=> root.search;
+                        store-label: root.store-label;
+                        hide-anticheat: root.hide-anticheat;
+                        hide-noup: root.hide-noup;
+                        installed-only: root.installed-only;
+                        update-all-label: root.update-all-label;
+                        update-all-enabled: root.update-all-enabled;
+                        cols-changed(n) => {
+                            root.grid-columns(n);
+                        }
+                    }
+                    if root.screen == 0 && root.section < 3 && root.view == 2: ListView {
+                        games: root.games;
+                        search-placeholder: root.search-placeholder;
+                        search <=> root.search;
+                        sort-label: root.sort-label;
+                        selected-label: root.selected-label;
+                        update-label: root.update-label;
+                        update-enabled: root.update-enabled;
+                        menu: root.menu;
+                        menu-open: root.menu-open;
+                        menu-row: root.menu-row;
+                        store-label: root.store-label;
+                        hide-anticheat: root.hide-anticheat;
+                        hide-noup: root.hide-noup;
+                        installed-only: root.installed-only;
                     }
                 }
-                if root.screen == 0 && root.section < 3 && root.view == 2: ListView {
-                    games: root.games;
-                    search-placeholder: root.search-placeholder;
-                    search <=> root.search;
-                    sort-label: root.sort-label;
-                    selected-label: root.selected-label;
-                    update-label: root.update-label;
-                    update-enabled: root.update-enabled;
-                    menu: root.menu;
-                    menu-open: root.menu-open;
-                    menu-row: root.menu-row;
-                    store-label: root.store-label;
-                    hide-anticheat: root.hide-anticheat;
-                    hide-noup: root.hide-noup;
-                    installed-only: root.installed-only;
+                if root.screen == 1: Appear {
+                    dy: root.dir-y * 14px;
+                    if root.screen == 1: GamePage {
+                        game: root.page.game;
+                        tags: root.page.tags;
+                        subtitle: root.page.subtitle;
+                        installed-label: root.page.installed-label;
+                        origin: root.page.origin;
+                        can-reset: root.page.can-reset;
+                        choices: root.page.choices;
+                        primary: root.page.primary;
+                        menu: root.menu;
+                        menu-open: root.menu-open;
+                        checks: root.page.checks;
+                        files: root.page.files;
+                        files-note: root.page.files-note;
+                        notice: root.page.notice;
+                        notice-kind: root.page.notice-kind;
+                        swaps: root.page.swaps;
+                        swaps-note: root.page.swaps-note;
+                    }
                 }
-                if root.screen == 1: GamePage {
-                    game: root.page.game;
-                    tags: root.page.tags;
-                    subtitle: root.page.subtitle;
-                    installed-label: root.page.installed-label;
-                    origin: root.page.origin;
-                    can-reset: root.page.can-reset;
-                    choices: root.page.choices;
-                    primary: root.page.primary;
-                    menu: root.menu;
-                    menu-open: root.menu-open;
-                    checks: root.page.checks;
-                    files: root.page.files;
-                    files-note: root.page.files-note;
-                    notice: root.page.notice;
-                    notice-kind: root.page.notice-kind;
-                    swaps: root.page.swaps;
-                    swaps-note: root.page.swaps-note;
-                }
-                if root.screen == 2: SettingsPage {
-                    device-checks: root.device-checks;
-                    themes: root.themes;
-                    text-sizes: root.text-sizes;
-                    net: root.net;
-                    update-text: root.update-text;
-                    controllers: root.controllers;
-                    version: root.version;
-                    update-available: root.update-available;
-                    update-testing: root.update-testing;
-                    update-channels: root.update-channels;
-                    update-channel-note: root.update-channel-note;
-                    update-apply-label: root.update-apply-label;
-                    pad-on: root.pad-on;
-                    overlay-keys: root.overlay-keys;
-                    unused-label: root.unused-label;
-                    unused-enabled: root.unused-enabled;
-                    unused-armed: root.unused-armed;
-                    storage: root.storage;
-                    storage-note: root.storage-note;
-                    import-note: root.import-note;
-                    import-result: root.import-result;
-                    can-browse: root.can-browse;
-                    import-path <=> root.import-path;
+                if root.screen == 2: Appear {
+                    dy: root.dir-y * 14px;
+                    if root.screen == 2: SettingsPage {
+                        device-checks: root.device-checks;
+                        themes: root.themes;
+                        text-sizes: root.text-sizes;
+                        net: root.net;
+                        update-text: root.update-text;
+                        controllers: root.controllers;
+                        version: root.version;
+                        update-available: root.update-available;
+                        update-testing: root.update-testing;
+                        update-channels: root.update-channels;
+                        update-channel-note: root.update-channel-note;
+                        update-apply-label: root.update-apply-label;
+                        pad-on: root.pad-on;
+                        overlay-keys: root.overlay-keys;
+                        unused-label: root.unused-label;
+                        unused-enabled: root.unused-enabled;
+                        unused-armed: root.unused-armed;
+                        storage: root.storage;
+                        storage-note: root.storage-note;
+                        import-note: root.import-note;
+                        import-result: root.import-result;
+                        can-browse: root.can-browse;
+                        import-path <=> root.import-path;
+                    }
                 }
             }
             Footer {

@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // The install confirmation for the games ticked in the list view.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { BulkData } from "types.slint";
 import { Btn, NavItem, Tag, CheckMark, RevealFlick } from "widgets.slint";
@@ -9,9 +9,20 @@ import { Choices, SetupRow } from "choices.slint";
 export component BulkDialog inherits Rectangle {
     in property <BulkData> data;
     background: #000000a0;
+    // The scrim fades in and the card grows from 0.96 as it fades in. It closes at once.
+    property <float> t: 0;
+    animate t {
+        duration: Motion.enter;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    opacity: self.t;
     // Clicks outside the card do nothing: it closes with its buttons or Escape.
     TouchArea { }
     card := Rectangle {
+        transform-scale: 0.96 + 0.04 * root.t;
         width: min(660px, root.width - 32px);
         height: col.preferred-height;
         background: Theme.surface;

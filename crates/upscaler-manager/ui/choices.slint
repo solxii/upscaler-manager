@@ -1,7 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // The install choices: OptiScaler version, upscaler, FSR 4 files and the advanced switches.
 // Shared by the game page and the recipe editor.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { ChoiceData } from "types.slint";
 import { NavItem, Tag, Btn, Chevron, CheckMark } from "widgets.slint";
@@ -84,6 +84,16 @@ export component Choices inherits VerticalLayout {
         open: root.c.ver-open;
     }
     if root.c.ver-open: Rectangle {
+        // Opens with a short fade; the rows below move at once.
+        property <float> t: 0;
+        animate t {
+            duration: Motion.enter-fast;
+            easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+        }
+        init => {
+            self.t = 1;
+        }
+        opacity: self.t;
         background: Theme.inset;
         border-radius: 4px;
         height: vcol.preferred-height + 20px;
@@ -277,6 +287,16 @@ export component Choices inherits VerticalLayout {
         open: root.c.src-open;
     }
     if root.c.show-fsr && root.c.src-open: Rectangle {
+        // Opens with a short fade; the rows below move at once.
+        property <float> t: 0;
+        animate t {
+            duration: Motion.enter-fast;
+            easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+        }
+        init => {
+            self.t = 1;
+        }
+        opacity: self.t;
         background: Theme.inset;
         border-radius: 4px;
         height: scol.preferred-height + 12px;
