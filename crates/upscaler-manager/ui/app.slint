@@ -1,7 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Window shell. All state lives in Rust; this file only draws it.
 import { Palette } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { Nav, ActionMenu } from "widgets.slint";
 import { TopBar, Footer } from "chrome.slint";
@@ -15,7 +15,7 @@ import { RecipesPage } from "recipes.slint";
 import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow } from "types.slint";
 
 export * from "types.slint";
-export { Theme, Nav }
+export { Theme, Motion, Nav }
 
 export component AppWindow inherits Window {
     title: "Upscaler Manager";

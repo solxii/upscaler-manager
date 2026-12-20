@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Top bar and controller hint footer, shared by every screen.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { DeviceInfo } from "types.slint";
 import { NavItem, MonoLabel, Pad, KeyHint, Badge, MenuIcon, Nav } from "widgets.slint";
@@ -13,7 +13,11 @@ component SectionTab inherits NavItem {
     height: Theme.s(38px);
     width: row.preferred-width + 2 * side;
     border-radius: 4px;
-    background: active ? Theme.surface-2 : self.hovered ? Theme.surface : transparent;
+    background: self.hovered && !active ? Theme.surface : transparent;
+    animate background {
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
     label: count != "" ? text + ", " + count + " waiting" : text;
     checkable: true;
     checked: active;
@@ -51,7 +55,11 @@ component ViewTab inherits NavItem {
     height: Theme.s(32px);
     width: t.preferred-width + 24px;
     border-radius: 4px;
-    background: active ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
+    background: self.hovered && !active ? Theme.surface-2 : transparent;
+    animate background {
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
     label: text + " view";
     checkable: true;
     checked: active;
@@ -126,22 +134,47 @@ export component TopBar inherits Rectangle {
             }
         }
         // Sections
-        HorizontalLayout {
+        // The section tabs share one sliding pill behind them.
+        Rectangle {
             horizontal-stretch: 0;
+            width: secrow.preferred-width;
+            property <bool> any: root.section == 0 || root.section == 2 || root.section == 4;
+            property <length> px: root.section == 2 ? sec-upd.x : root.section == 4 ? sec-rec.x : sec-lib.x;
+            property <length> pw: root.section == 2 ? sec-upd.width : root.section == 4 ? sec-rec.width : sec-lib.width;
+            Rectangle {
+                x: parent.px;
+                width: parent.pw;
+                height: Theme.s(38px);
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Theme.surface-2;
+                opacity: parent.any ? 1 : 0;
+                animate x, width {
+                    duration: Motion.spatial-fast;
+                    easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+                }
+                animate opacity {
+                    duration: Motion.effect;
+                    easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                }
+            }
+        secrow := HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
             spacing: 4px;
             alignment: start;
             if root.show-hints && Nav.pad && root.medium: KeyHint {
                 text: "L1";
                 y: (parent.height - self.height) / 2;
             }
-            SectionTab {
+            sec-lib := SectionTab {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-library;
                 text: "Library";
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 0;
             }
-            SectionTab {
+            sec-upd := SectionTab {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-updates;
                 text: "Updates";
@@ -149,7 +182,7 @@ export component TopBar inherits Rectangle {
                 active: root.section == 2;
                 count: root.update-count > 0 ? root.update-count : "";
             }
-            SectionTab {
+            sec-rec := SectionTab {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-recipes;
                 text: "Recipes";
@@ -160,6 +193,7 @@ export component TopBar inherits Rectangle {
                 text: "R1";
                 y: (parent.height - self.height) / 2;
             }
+        }
         }
         Rectangle {
             horizontal-stretch: 1;
@@ -175,20 +209,32 @@ export component TopBar inherits Rectangle {
             border-radius: 4px;
             accessible-role: tab-list;
             accessible-label: "View";
+            Rectangle {
+                x: root.view == 1 ? vt-grid.x : root.view == 2 ? vt-list.x : vt-gallery.x;
+                y: 3px;
+                width: root.view == 1 ? vt-grid.width : root.view == 2 ? vt-list.width : vt-gallery.width;
+                height: Theme.s(32px);
+                border-radius: 4px;
+                background: Theme.selected;
+                animate x, width {
+                    duration: Motion.spatial-fast;
+                    easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+                }
+            }
             vrow := HorizontalLayout {
                 padding: 3px;
                 spacing: 2px;
-                ViewTab {
+                vt-gallery := ViewTab {
                     nav-id: Ids.view-gallery;
                     text: "Gallery";
                     active: root.view == 0;
                 }
-                ViewTab {
+                vt-grid := ViewTab {
                     nav-id: Ids.view-grid;
                     text: "Grid";
                     active: root.view == 1;
                 }
-                ViewTab {
+                vt-list := ViewTab {
                     nav-id: Ids.view-list;
                     text: "List";
                     active: root.view == 2;

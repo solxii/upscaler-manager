@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Gallery view: one big game with the device recipe, and a strip of the others.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem } from "types.slint";
@@ -25,6 +25,35 @@ export component Gallery inherits Rectangle {
     in property <bool> hide-noup;
     in property <bool> installed-only;
     // Cover height: what the window leaves after the strip and the paddings.
+    // Hero change: `arrive` runs 0 to 1 each time a different game is shown. `prev` is the
+    // game that was shown before, kept so its cover can fade out under the new one.
+    property <float> arrive: 1;
+    property <float> settle: 1;
+    animate arrive {
+        duration: root.jump ? 0ms : Motion.effect-slow;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
+    animate settle {
+        duration: root.jump ? 0ms : Motion.spatial-default;
+        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+    }
+    property <bool> jump: false;
+    property <GameItem> prev: root.hero;
+    property <GameItem> shown: root.hero;
+    changed hero => {
+        if root.hero.id != root.shown.id {
+            root.prev = root.shown;
+            root.shown = root.hero;
+            root.jump = true;
+            root.arrive = 0;
+            root.settle = 0;
+            root.jump = false;
+            root.arrive = 1;
+            root.settle = 1;
+        } else {
+            root.shown = root.hero;
+        }
+    }
     property <length> cover-h: clamp(root.height - Theme.s(206px) - 150px, Theme.s(300px), Theme.s(620px));
 
     VerticalLayout {
@@ -43,10 +72,15 @@ export component Gallery inherits Rectangle {
             padding-right: 48px;
             padding-bottom: 12px;
             spacing: 40px;
-            VerticalLayout {
-                horizontal-stretch: 1;
+            Rectangle {
+              horizontal-stretch: 1;
+              VerticalLayout {
+                width: parent.width;
+                height: parent.height;
                 alignment: center;
                 spacing: Theme.s(16px);
+                x: (1 - root.settle) * -28px;
+                opacity: root.arrive;
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: start;
@@ -131,6 +165,7 @@ export component Gallery inherits Rectangle {
                             label: "Customise " + root.hero.name;
                             width: Theme.s(170px);
                             height: Theme.s(56px);
+                            focus-scale: 1.03;
                             border-radius: 4px;
                             border-width: 1px;
                             border-color: Theme.border;
@@ -154,10 +189,13 @@ export component Gallery inherits Rectangle {
                         items: root.menu;
                     }
                 }
+              }
             }
             // The cover grows with the window, up to about twice its smallest size.
             Rectangle {
                 width: root.cover-h * 0.727;
+                // The old cover fades out over the new one, which settles in with a small
+                // scale spring. Two images and an opacity: cheap on the software renderer.
                 cover := Cover {
                     height: root.cover-h;
                     width: parent.width;
@@ -169,8 +207,23 @@ export component Gallery inherits Rectangle {
                     source: root.hero.cover;
                     has-source: root.hero.has-cover;
                     pad: 22px;
+                    transform-scale: 0.96 + 0.04 * root.settle;
                     accessible-role: image;
                     accessible-label: "Cover for " + root.hero.name;
+                }
+                if root.arrive < 1: Cover {
+                    height: root.cover-h;
+                    width: parent.width;
+                    y: (parent.height - self.height) / 2;
+                    title: root.prev.short;
+                    tint: root.prev.bg;
+                    ink: root.prev.fg;
+                    font: Theme.s(30px);
+                    source: root.prev.cover;
+                    has-source: root.prev.has-cover;
+                    pad: 22px;
+                    opacity: 1 - root.arrive;
+                    transform-scale: 0.96 + 0.04 * root.settle;
                 }
             }
         }
@@ -235,8 +288,10 @@ export component Gallery inherits Rectangle {
                     y: 6px;
                     width: 128px;
                     height: root.height;
-                    NavItem {
+                    ti := NavItem {
                         nav-id: g.id;
+                        focus-scale: 1.06;
+                        ring-radius: self.lit ? 8px : 4px;
                         label: g.name + ", " + g.badge;
                         group: 1;
                         y: 0;
@@ -245,6 +300,7 @@ export component Gallery inherits Rectangle {
                         ring-width: 3px;
                         ring-gap: 0px;
                         Cover {
+                            lift: ti.lit;
                             title: g.short;
                             tint: g.bg;
                             ink: g.fg;

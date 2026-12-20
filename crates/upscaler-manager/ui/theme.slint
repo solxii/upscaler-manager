@@ -5,6 +5,20 @@ import "../fonts/Inter-SemiBold.ttf";
 import "../fonts/IBMPlexMono-Regular.ttf";
 import "../fonts/IBMPlexMono-SemiBold.ttf";
 
+// Motion tokens, the one place durations live. Easings must be literals in `animate`
+// blocks, so the curves are written out where they are used; these are the three in use:
+//   spatial-fast    cubic-bezier(0.42, 1.67, 0.21, 0.90)  small overshoot, for focus scale and tabs
+//   spatial-default cubic-bezier(0.38, 1.21, 0.22, 1.00)  gentler overshoot, for strips and slides
+//   effect          cubic-bezier(0.34, 0.80, 0.34, 1.00)  no overshoot, for colour and opacity
+// Set `reduce` to true to turn every animation into an instant change.
+export global Motion {
+    in-out property <bool> reduce: false;
+    out property <duration> spatial-fast: reduce ? 0ms : 350ms;
+    out property <duration> spatial-default: reduce ? 0ms : 500ms;
+    out property <duration> effect: reduce ? 0ms : 180ms;
+    out property <duration> effect-slow: reduce ? 0ms : 280ms;
+}
+
 export global Theme {
     // Set from Rust (system, light or dark already resolved).
     // 0 follow the system, 1 light, 2 dark.

@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Settings: look, network list with switches for everything automatic, updates, about.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { ChoiceItem, NetItem, StorageItem, DoctorRow } from "types.slint";
 import { NavItem, MonoLabel, Btn, RevealFlick, SearchField, Nav } from "widgets.slint";
@@ -37,7 +37,16 @@ export component Switch inherits NavItem {
     accessible-role: switch;
     checkable: true;
     checked: on;
+    focus-scale: 1.04;
+    animate background {
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
     Rectangle {
+        animate x {
+            duration: Motion.spatial-fast;
+            easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        }
         width: Theme.s(22px);
         height: Theme.s(22px);
         border-radius: Theme.s(11px);
