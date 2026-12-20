@@ -243,7 +243,8 @@ fn cover_png(rgb: (u8, u8, u8)) -> Vec<u8> {
 }
 
 /// Builds the fake home under `home` and points the process at it.
-pub fn enter_fake_home(home: &Path) -> std::io::Result<()> {
+/// `welcome`: leave the welcome screen to show, as on a first launch.
+pub fn enter_fake_home(home: &Path, welcome: bool) -> std::io::Result<()> {
     // SAFETY: called first thing in main, before any thread exists.
     unsafe {
         std::env::set_var("HOME", home);
@@ -303,7 +304,10 @@ pub fn enter_fake_home(home: &Path) -> std::io::Result<()> {
     // Nothing in the pictures may depend on, or wait for, the network.
     fs::write(
         upscaler_core::paths::config_file(),
-        r#"{"CheckAppUpdates":false,"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false}"#,
+        format!(
+            r#"{{"CheckAppUpdates":false,"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
+            !welcome
+        ),
     )
 }
 

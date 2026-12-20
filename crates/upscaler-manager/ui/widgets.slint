@@ -11,6 +11,8 @@ export global Nav {
     in-out property <bool> pad: true;
     // The focus ring shows after keyboard or controller input, not after a mouse click.
     in-out property <bool> ring: true;
+    // Bumped after each refresh: the focused control takes keyboard focus again.
+    in-out property <int> refocus;
     // True while the search box has the keyboard.
     in-out property <bool> editing: false;
     in-out property <int> reveal-seq: 0;
@@ -101,6 +103,14 @@ export component NavItem inherits Rectangle {
         border-color: Theme.cobalt;
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
         visible: root.focused && Nav.ring;
+    }
+    // Lists are rebuilt when the app refreshes them: a rebuilt control that holds the
+    // marker takes keyboard focus again, or keys would go nowhere.
+    in property <int> refocus: Nav.refocus;
+    changed refocus => {
+        if root.focused && !fs.has-focus {
+            fs.focus();
+        }
     }
     changed focused => {
         if root.focused {
@@ -285,9 +295,15 @@ export component MenuIcon inherits Rectangle {
     }
 }
 
-// Rounded button used for toolbar items. kind: 0 normal, 1 primary (rust), 2 ghost.
+// The one button component. Tiers are described on `kind` below.
 export component Btn inherits NavItem {
     in property <string> text;
+    // The button tiers, the same everywhere:
+    // 1 primary: the one main action of an area (filled accent).
+    // 0 secondary: other actions (bordered).
+    // 2 tertiary: small links and "clear"-style actions (text only).
+    // 3 danger: removes something (red outline).
+    // `on` marks the chosen option of a group of toggles.
     in property <int> kind: 0;
     in property <length> font: Theme.s(13px);
     in property <length> pad: 12px;
@@ -295,16 +311,24 @@ export component Btn inherits NavItem {
     height: Theme.s(34px);
     width: t.preferred-width + 2 * pad;
     border-radius: 4px;
-    border-width: kind == 1 ? 0px : 1px;
-    border-color: Theme.border;
-    background: kind == 1 ? Theme.rust : on ? Theme.surface-2 : self.hovered ? Theme.surface-2 : kind == 2 ? transparent : Theme.surface;
+    border-width: root.disabled || kind == 1 || kind == 2 ? 0px : 1px;
+    border-color: kind == 3 ? Theme.bad : on ? Theme.cobalt : Theme.border-2;
+    background: root.disabled ? (kind == 2 ? transparent : Theme.surface-2)
+        : kind == 1 ? (self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : on ? Theme.selected
+        : self.hovered ? Theme.surface-2
+        : kind == 2 ? transparent : Theme.surface;
     label: text;
     t := Text {
         text: root.text;
         font-family: Theme.sans;
-        font-weight: root.kind == 1 || root.on ? 600 : 400;
+        font-weight: !root.disabled && (root.kind == 1 || root.on) ? 600 : 400;
         font-size: root.font;
-        color: root.kind == 1 ? Theme.on-accent : root.on ? Theme.text : Theme.text-2;
+        color: root.disabled ? Theme.faint
+            : root.kind == 1 ? Theme.on-accent
+            : root.kind == 2 ? Theme.cobalt
+            : root.kind == 3 ? Theme.bad
+            : Theme.text;
     }
 }
 
@@ -485,6 +509,8 @@ export component SearchField inherits NavItem {
     ti := TextInput {
         x: 12px;
         width: parent.width - 24px;
+        height: parent.height;
+        vertical-alignment: center;
         text <=> root.text;
         font-family: Theme.sans;
         font-size: Theme.s(14px);

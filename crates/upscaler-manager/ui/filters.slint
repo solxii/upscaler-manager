@@ -1,0 +1,47 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// The library's search and filters, the same in Gallery, Grid and List. A view adds its own
+// actions after them (they go to the right).
+import { Ids } from "ids.slint";
+import { Btn, SearchField } from "widgets.slint";
+
+export component FilterBar inherits HorizontalLayout {
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
+    spacing: 10px;
+    SearchField {
+        nav-id: Ids.search;
+        label: "Search games";
+        placeholder: root.search-placeholder;
+        text <=> root.search;
+        max-width: 340px;
+        min-width: 160px;
+        horizontal-stretch: 1;
+        y: (parent.height - self.height) / 2;
+    }
+    Btn {
+        nav-id: Ids.filter-store;
+        text: root.store-label;
+        description: "Choose which stores to show";
+        y: (parent.height - self.height) / 2;
+    }
+    Btn {
+        nav-id: Ids.filter-anticheat;
+        text: "Hide anti-cheat";
+        on: root.hide-anticheat;
+        checkable: true;
+        checked: root.hide-anticheat;
+        y: (parent.height - self.height) / 2;
+    }
+    Btn {
+        nav-id: Ids.filter-noup;
+        text: "Hide no upscaler";
+        on: root.hide-noup;
+        checkable: true;
+        checked: root.hide-noup;
+        y: (parent.height - self.height) / 2;
+    }
+    @children
+}

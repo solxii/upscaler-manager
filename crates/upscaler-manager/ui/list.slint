@@ -2,8 +2,9 @@
 // List view: a table with one row per game and a split action button.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
+import { FilterBar } from "filters.slint";
 import { GameItem, MenuItem } from "types.slint";
-import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
+import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover } from "widgets.slint";
 
 component Cell inherits Rectangle {
     in property <string> text;
@@ -32,6 +33,9 @@ export component ListView inherits Rectangle {
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
     property <length> row-h: Theme.s(56px);
     property <length> w-check: 44px;
     property <length> w-store: Theme.s(130px);
@@ -46,28 +50,22 @@ export component ListView inherits Rectangle {
         padding-left: 28px;
         padding-right: 28px;
         spacing: 16px;
-        HorizontalLayout {
-            spacing: 10px;
-            SearchField {
-                nav-id: Ids.search;
-                label: "Search games";
-                placeholder: root.search-placeholder;
-                text <=> root.search;
-                max-width: 340px;
-                min-width: 180px;
-                horizontal-stretch: 1;
-                y: (parent.height - self.height) / 2;
-            }
+        FilterBar {
+            search-placeholder: root.search-placeholder;
+            search <=> root.search;
+            store-label: root.store-label;
+            hide-anticheat: root.hide-anticheat;
+            hide-noup: root.hide-noup;
             Btn {
                 nav-id: Ids.list-sort;
                 text: root.sort-label;
-                on: true;
                 y: (parent.height - self.height) / 2;
             }
             Btn {
                 nav-id: Ids.list-selected;
                 text: root.selected-label;
                 kind: 2;
+                disabled: root.selected-label == "None selected";
                 description: "Clear the selection";
                 y: (parent.height - self.height) / 2;
             }
@@ -179,12 +177,14 @@ export component ListView inherits Rectangle {
                                 HorizontalLayout {
                                     padding-left: 14px;
                                     spacing: 12px;
-                                    Rectangle {
-                                        width: 28px;
+                                    Cover {
+                                        width: Theme.s(28px);
                                         height: Theme.s(40px);
                                         y: (parent.height - self.height) / 2;
-                                        border-radius: 4px;
-                                        background: g.bg;
+                                        tint: g.bg;
+                                        source: g.cover;
+                                        has-source: g.has-cover;
+                                        title: "";
                                     }
                                     Text {
                                         text: g.name;

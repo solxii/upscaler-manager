@@ -32,6 +32,21 @@ pub enum SourceKind {
     Omni,
 }
 
+impl SourceKind {
+    /// The name kept in config.json for the default install.
+    pub fn key(&self) -> String {
+        match self {
+            SourceKind::OptiScaler => "optiscaler".into(),
+            SourceKind::Faster(FasterKind::Exact) => "faster:exact".into(),
+            SourceKind::Faster(FasterKind::Lossy) => "faster:lossy".into(),
+            SourceKind::Extras(v) => format!("extras:{v}"),
+            SourceKind::Custom => "custom".into(),
+            SourceKind::Driver(v) => format!("driver:{v}"),
+            SourceKind::Omni => "omni".into(),
+        }
+    }
+}
+
 /// The Advanced rows, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdvKind {
@@ -58,7 +73,16 @@ pub struct AdvDef {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub sources: Vec<Source>,
+    /// What a quick install uses: the person's choice from Settings, else `auto_source`.
     pub default_source: usize,
+    /// What the app would pick for this machine.
+    pub auto_source: usize,
+    /// The OptiScaler version a quick install writes; `None` is the newest stable.
+    pub default_version: Option<String>,
+    /// The ini profile a quick install writes: 0 is OptiScaler's own, n is `profiles[n - 1]`.
+    pub default_profile: usize,
+    /// The upscaler a quick install picks, by position in `upscalers`.
+    pub default_upscaler: usize,
     pub drivers: Vec<AmdDriverInfo>,
     /// Every build the omniloader could load, by id.
     pub omni_ids: Vec<String>,
@@ -83,6 +107,10 @@ impl Options {
                 kind: SourceKind::OptiScaler,
             }],
             default_source: 0,
+            auto_source: 0,
+            default_version: None,
+            default_profile: 0,
+            default_upscaler: 0,
             drivers: Vec::new(),
             omni_ids: Vec::new(),
             adv: Vec::new(),
@@ -194,6 +222,10 @@ impl Options {
         Options {
             sources,
             default_source,
+            auto_source: default_source,
+            default_version: None,
+            default_profile: 0,
+            default_upscaler: 0,
             drivers,
             omni_ids: builds.iter().map(|b| b.id.clone()).collect(),
             adv,
@@ -312,11 +344,21 @@ impl Page {
             ver_open: false,
             chan: None,
             picked: None,
-            up: 0,
+            up: opts.default_upscaler,
             src_open: false,
             src: opts.default_source,
             adv_open: false,
-            adv: vec![0; opts.adv.len()],
+            adv: opts
+                .adv
+                .iter()
+                .map(|a| {
+                    if a.kind == AdvKind::Profile {
+                        opts.default_profile
+                    } else {
+                        0
+                    }
+                })
+                .collect(),
             dirty: false,
             info: None,
             doctor: None,
@@ -377,7 +419,8 @@ impl Page {
             version: self
                 .picked
                 .clone()
-                .or_else(|| installed.map(str::to_string)),
+                .or_else(|| installed.map(str::to_string))
+                .or_else(|| opts.default_version.clone()),
             upscaler: self.choice(opts).id.to_string(),
             ..Default::default()
         };
@@ -523,11 +566,24 @@ pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>) -> Vec<SwapRow> {
     rows
 }
 
-/// What a quick install does: the newest stable, the default source for this machine, every
-/// switch at its default. There is no per-game automation beyond this.
+/// What a quick install does: the default version, FSR 4 files and profile from Settings,
+/// every other switch at its default. There is no per-game automation beyond this.
 pub fn default_request(game_id: &str, opts: &Options) -> InstallRequest {
     let mut r = InstallRequest {
         game: game_id.to_string(),
+        version: opts.default_version.clone(),
+        upscaler: opts
+            .upscalers
+            .get(opts.default_upscaler)
+            .copied()
+            .unwrap_or_else(upscaler_choice::auto)
+            .id
+            .to_string(),
+        profile: opts
+            .default_profile
+            .checked_sub(1)
+            .and_then(|i| opts.profiles.get(i))
+            .cloned(),
         ..Default::default()
     };
     apply_source(&mut r, opts.sources.get(opts.default_source), opts);

@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 use upscaler_core::input::{GamepadAction, GamepadEvent, GamepadSource};
-use upscaler_core::models::AppConfiguration;
 use upscaler_core::models::UpscalerFilterMode;
+use upscaler_core::models::{AppConfiguration, InstallRecipe};
 use upscaler_core::net::connections;
 use upscaler_core::session::{
     AppUpdateInfo, CancelToken, ComponentUpdates, DoctorReport, GameInfo, InstallPreviewReport,
@@ -127,6 +127,62 @@ const OVERLAY_KEYS: [(&str, Option<&str>); 5] = [
     ("Delete", Some("0x2E")),
     ("F9", Some("0x78")),
 ];
+/// The choice after `OVERLAY_KEYS`: press any key to use it.
+const OTHER_KEY: usize = OVERLAY_KEYS.len();
+
+/// Default install version choices: (label, what config.json keeps).
+/// At most this many recipes: they fit as tabs on one row.
+const MAX_RECIPES: usize = 7;
+
+const DEFAULT_CHANNELS: [(&str, Option<&str>); 3] = [
+    ("Newest stable", None),
+    ("Newest beta", Some("beta")),
+    ("Newest nightly", Some("nightly")),
+];
+
+/// The Windows virtual-key code (as OptiScaler's ini takes it) for a key Slint reports.
+fn vk_from_key(text: &str) -> Option<String> {
+    let mut chars = text.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    let code = match c {
+        'a'..='z' => c as u32 - 'a' as u32 + 0x41,
+        'A'..='Z' | '0'..='9' => c as u32,
+        '\u{F704}'..='\u{F70F}' => 0x70 + (c as u32 - 0xF704),
+        '\u{F727}' => 0x2D,
+        '\u{F729}' => 0x24,
+        '\u{F72B}' => 0x23,
+        '\u{F72C}' => 0x21,
+        '\u{F72D}' => 0x22,
+        '\u{7F}' => 0x2E,
+        '\u{F72F}' => 0x91,
+        '\u{F730}' => 0x13,
+        _ => return None,
+    };
+    Some(format!("0x{code:02X}"))
+}
+
+/// A key's name from its virtual-key code.
+fn vk_name(vk: &str) -> String {
+    let hex = vk.trim_start_matches("0x").trim_start_matches("0X");
+    match u32::from_str_radix(hex, 16) {
+        Ok(c @ (0x30..=0x39 | 0x41..=0x5A)) => {
+            char::from_u32(c).map_or_else(String::new, String::from)
+        }
+        Ok(c @ 0x70..=0x7B) => format!("F{}", c - 0x6F),
+        Ok(0x2D) => "Insert".into(),
+        Ok(0x24) => "Home".into(),
+        Ok(0x23) => "End".into(),
+        Ok(0x21) => "Page Up".into(),
+        Ok(0x22) => "Page Down".into(),
+        Ok(0x2E) => "Delete".into(),
+        Ok(0x91) => "Scroll Lock".into(),
+        Ok(0x13) => "Pause".into(),
+        _ => vk.to_string(),
+    }
+}
 
 const IMPORT_NOTE: &str = "Files the app cannot download: AMD driver files (AMD does not allow sharing them), Nukem's DLL, your own FSR 4 DLLs, DLLs to swap into games, and OptiScaler.ini profiles. Type or paste a path, then say what it is.";
 
@@ -139,7 +195,10 @@ enum Change {
     /// A network switch, by the config field's JSON name.
     Net(&'static str, bool),
     Pad(bool),
-    OverlayKey(Option<&'static str>),
+    OverlayKey(Option<String>),
+    /// The whole recipe list and which one is the default.
+    Recipes(Vec<InstallRecipe>, usize),
+    WelcomeShown,
     HideAntiCheat(bool),
     HideNoUpscaler(bool),
 }
@@ -171,7 +230,12 @@ impl Change {
                 _ => {}
             },
             Change::Pad(on) => c.gamepad_navigation = *on,
-            Change::OverlayKey(k) => c.menu_shortcut_key = k.map(str::to_string),
+            Change::OverlayKey(k) => c.menu_shortcut_key = k.clone(),
+            Change::Recipes(list, d) => {
+                c.recipes = list.clone();
+                c.default_recipe = *d;
+            }
+            Change::WelcomeShown => c.welcome_shown = true,
             Change::HideAntiCheat(on) => c.scan_sources.hide_anti_cheat_games = *on,
             Change::HideNoUpscaler(on) => {
                 c.scan_sources.upscaler_filter = if *on {
@@ -252,6 +316,16 @@ pub struct App {
     import_path: String,
     import_result: String,
     can_browse: bool,
+    latest_beta: Option<String>,
+    latest_nightly: Option<String>,
+    /// The next key pressed becomes the overlay key.
+    key_capture: bool,
+    /// The welcome screen is open.
+    welcome: bool,
+    /// The recipe open in Settings.
+    recipe_sel: usize,
+    /// Where focus goes back to when the welcome screen closes.
+    welcome_return: Id,
 }
 
 impl App {
@@ -304,8 +378,20 @@ impl App {
             import_path: String::new(),
             import_result: String::new(),
             can_browse: crate::pick::available(),
+            latest_beta: None,
+            latest_nightly: None,
+            key_capture: false,
+            welcome: false,
+            recipe_sel: 0,
+            welcome_return: ids::HERO_MAIN,
             cfg,
         };
+        app.recipe_sel = app.default_recipe();
+        if !app.cfg.welcome_shown {
+            // Controllers are on unless the person turns them off on the welcome screen.
+            app.change(Change::Pad(true));
+            app.open_welcome();
+        }
         app.rebuild_visible();
         app.apply_look();
         app.sync();
@@ -462,6 +548,7 @@ impl App {
     fn device_ready(&mut self, device: Device, opts: Options, faster: Option<String>) {
         self.device = device;
         self.opts = opts;
+        self.apply_defaults();
         let faster_line = match faster {
             Some(why) => format!("The faster FSR 4.1.1 builds: {why}"),
             None => "The faster FSR 4.1.1 builds can be used on this GPU (switch them on in the FSR 4 source list).".to_string(),
@@ -491,7 +578,10 @@ impl App {
 
     fn releases_ready(&mut self, updates: ComponentUpdates, versions: Vec<VersionEntry>) {
         self.target = updates.latest_stable;
+        self.latest_beta = updates.latest_beta;
+        self.latest_nightly = updates.latest_nightly;
         self.versions = versions;
+        self.apply_defaults();
         self.rebuild_visible();
         self.sync();
     }
@@ -563,6 +653,76 @@ fn fetch_covers(s: &Session, wanted: Vec<String>) {
 
 impl App {
     // ----- state helpers -------------------------------------------------------------
+
+    fn recipes(&self) -> Vec<InstallRecipe> {
+        self.cfg.recipes_or_standard()
+    }
+
+    fn default_recipe(&self) -> usize {
+        self.cfg
+            .default_recipe
+            .min(self.recipes().len().saturating_sub(1))
+    }
+
+    /// `opts` with a recipe's choices as its defaults.
+    fn resolve(&self, r: &InstallRecipe, mut o: Options) -> Options {
+        o.default_source = r
+            .fsr4_source
+            .as_deref()
+            .and_then(|k| o.sources.iter().position(|s| s.kind.key() == k))
+            .unwrap_or(o.auto_source);
+        o.default_version = match r.opti_scaler_version.as_deref() {
+            None | Some("" | "auto" | "stable") => None,
+            Some("beta") => self.latest_beta.clone(),
+            Some("nightly") => self.latest_nightly.clone(),
+            Some(v) => Some(v.to_string()),
+        };
+        o.default_profile = r
+            .profile
+            .as_deref()
+            .and_then(|name| o.profiles.iter().position(|p| p == name))
+            .map_or(0, |i| i + 1);
+        o.default_upscaler = r
+            .upscaler
+            .as_deref()
+            .and_then(|id| o.upscalers.iter().position(|c| c.id == id))
+            .unwrap_or(0);
+        o
+    }
+
+    /// Position in `DEFAULT_CHANNELS` of the open recipe's version; `None` when it keeps to
+    /// one version.
+    fn recipe_channel(&self) -> Option<usize> {
+        let list = self.recipes();
+        let now = list
+            .get(self.recipe_sel)
+            .and_then(|r| r.opti_scaler_version.clone());
+        DEFAULT_CHANNELS
+            .iter()
+            .position(|c| match (c.1, now.as_deref()) {
+                (None, None | Some("" | "auto" | "stable")) => true,
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            })
+    }
+
+    /// Puts the default recipe into the options quick installs read.
+    fn apply_defaults(&mut self) {
+        let list = self.recipes();
+        let r = &list[self.default_recipe()];
+        self.opts = self.resolve(r, self.opts.clone());
+    }
+
+    /// Changes the recipe open in Settings.
+    fn edit_recipe(&mut self, f: impl FnOnce(&mut InstallRecipe, &Options)) {
+        let mut list = self.recipes();
+        let sel = self.recipe_sel.min(list.len() - 1);
+        let o = self.resolve(&list[sel], self.opts.clone());
+        f(&mut list[sel], &o);
+        let d = self.default_recipe();
+        self.change(Change::Recipes(list, d));
+        self.apply_defaults();
+    }
 
     fn target(&self) -> Option<&str> {
         self.target.as_deref()
@@ -768,19 +928,37 @@ impl App {
             ));
         }
         m.push(item(
-            2,
-            "Play".into(),
-            "Start the game as it is now",
-            false,
-            false,
-            false,
-        ));
-        m.push(item(
             3,
             "Check with Doctor".into(),
             "Look for missing or changed files",
             false,
             can_install,
+            false,
+        ));
+        if can_install {
+            let d = self.default_recipe();
+            let mut first = true;
+            for (i, r) in self.recipes().iter().enumerate() {
+                if i == d && !on_page {
+                    continue;
+                }
+                let o = self.resolve(r, self.opts.clone());
+                let line = recipe_line(&o, self.target.as_deref());
+                let label = if on_page {
+                    format!("Use the {} recipe here", r.name)
+                } else {
+                    format!("Install with {}", r.name)
+                };
+                m.push(item(10 + i as Id, label, &line, false, first, false));
+                first = false;
+            }
+        }
+        m.push(item(
+            2,
+            "Play".into(),
+            "Start the game as it is now",
+            false,
+            false,
             false,
         ));
         if g.installed.is_some() {
@@ -800,6 +978,10 @@ impl App {
 
     pub fn layout(&self) -> Layout {
         let mut l = Layout::default();
+        if self.welcome {
+            l.modal = Some(vec![vec![ids::WELCOME_PAD], vec![ids::WELCOME_GO]]);
+            return l;
+        }
         if let Some(m) = &self.menu {
             let page = self.screen == Screen::Game;
             l.modal = Some(
@@ -833,12 +1015,21 @@ impl App {
                 match self.view {
                     View::Gallery => {
                         l.top_hint = ids::VIEW_GALLERY;
-                        let mut rows = Vec::new();
-                        if n > 0 {
-                            rows.push(vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE]);
-                            rows.push(tiles);
-                        }
-                        l.regions = vec![rows];
+                        let filters = vec![
+                            ids::SEARCH,
+                            ids::FILTER_STORE,
+                            ids::FILTER_ANTICHEAT,
+                            ids::FILTER_NOUP,
+                        ];
+                        l.regions = vec![if n > 0 {
+                            vec![
+                                vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE],
+                                filters,
+                                tiles,
+                            ]
+                        } else {
+                            vec![filters]
+                        }];
                     }
                     View::Grid => {
                         l.top_hint = ids::VIEW_GRID;
@@ -863,6 +1054,9 @@ impl App {
                         l.top_hint = ids::VIEW_LIST;
                         let mut rows = vec![vec![
                             ids::SEARCH,
+                            ids::FILTER_STORE,
+                            ids::FILTER_ANTICHEAT,
+                            ids::FILTER_NOUP,
                             ids::LIST_SORT,
                             ids::LIST_SELECTED,
                             ids::LIST_UPDATE,
@@ -921,6 +1115,32 @@ impl App {
                     (0..3).map(|i| ids::SET_THEME + i).collect(),
                     (0..3).map(|i| ids::SET_SIZE + i).collect(),
                 ];
+                let list = self.recipes();
+                let mut tabs: Vec<Id> = (0..list.len()).map(|i| ids::SET_RCP + i as Id).collect();
+                if list.len() < MAX_RECIPES {
+                    tabs.push(ids::SET_RCP_NEW);
+                }
+                rows.push(tabs);
+                rows.push(vec![ids::SET_RCP_NAME]);
+                let pinned = self.recipe_channel().is_none();
+                rows.push(
+                    (0..DEFAULT_CHANNELS.len() + usize::from(pinned))
+                        .map(|i| ids::SET_DEF_VER + i as Id)
+                        .collect(),
+                );
+                rows.push(vec![ids::SET_DEF_SRC]);
+                rows.push(vec![ids::SET_RCP_UP]);
+                rows.push(vec![ids::SET_DEF_PROFILE]);
+                let mut acts = Vec::new();
+                if self.recipe_sel != self.default_recipe() {
+                    acts.push(ids::SET_RCP_DEFAULT);
+                }
+                if list.len() > 1 {
+                    acts.push(ids::SET_RCP_DELETE);
+                }
+                if !acts.is_empty() {
+                    rows.push(acts);
+                }
                 for (i, c) in connections().iter().enumerate() {
                     if c.setting.is_some() {
                         rows.push(vec![self.net_id(i)]);
@@ -932,11 +1152,7 @@ impl App {
                 }
                 rows.push(update);
                 rows.push(vec![ids::SET_PAD]);
-                rows.push(
-                    (0..OVERLAY_KEYS.len())
-                        .map(|i| ids::SET_KEY + i as Id)
-                        .collect(),
-                );
+                rows.push((0..=OTHER_KEY).map(|i| ids::SET_KEY + i as Id).collect());
                 let mut path = vec![ids::SET_PATH];
                 if self.can_browse {
                     path.push(ids::SET_BROWSE);
@@ -944,12 +1160,15 @@ impl App {
                 rows.push(path);
                 rows.push((0..3).map(|i| ids::SET_IMPORT + i).collect());
                 rows.push((3..5).map(|i| ids::SET_IMPORT + i).collect());
+                if !self.unused_storage().is_empty() {
+                    rows.push(vec![ids::SET_UNUSED]);
+                }
                 for (i, e) in self.storage.iter().take(STORAGE_ROWS).enumerate() {
                     if e.can_delete {
                         rows.push(vec![ids::STORAGE + i as Id]);
                     }
                 }
-                rows.push(vec![ids::SET_LOGS, ids::SET_DONATE]);
+                rows.push(vec![ids::SET_LOGS, ids::SET_WELCOME, ids::SET_DONATE]);
                 l.regions = vec![rows];
             }
         }
@@ -974,6 +1193,20 @@ impl App {
 
     pub fn key(&mut self, text: &str, shift: bool) {
         self.ring = true;
+        if self.key_capture {
+            self.key_capture = false;
+            self.status = match (text, vk_from_key(text)) {
+                ("\u{1b}", _) => "Overlay key unchanged.".into(),
+                (_, Some(vk)) => {
+                    let name = vk_name(&vk);
+                    self.change(Change::OverlayKey(Some(vk)));
+                    format!("The OptiScaler overlay opens with {name} in games set up from now on.")
+                }
+                _ => "That key cannot open the overlay. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete.".into(),
+            };
+            self.sync();
+            return;
+        }
         if let Some(c) = command_from_key(text, shift) {
             self.command(c);
         }
@@ -982,7 +1215,11 @@ impl App {
     pub fn gamepad(&mut self, ev: GamepadEvent) {
         match ev {
             GamepadEvent::Input(i) if i.pressed => {
-                if self.cfg.gamepad_navigation {
+                if self.key_capture {
+                    self.key_capture = false;
+                    self.status = "Overlay key unchanged.".into();
+                    self.sync();
+                } else if self.cfg.gamepad_navigation {
                     self.ring = true;
                     self.command(command_from_pad(i.action));
                 }
@@ -1058,7 +1295,7 @@ impl App {
 
     fn set_focus(&mut self, id: Id) {
         if id != self.focus {
-            if self.editing && id != ids::SEARCH && id != ids::SET_PATH {
+            if self.editing && id != ids::SEARCH && id != ids::SET_PATH && id != ids::SET_RCP_NAME {
                 self.editing = false;
             }
             self.focus = id;
@@ -1085,6 +1322,9 @@ impl App {
     }
 
     fn back(&mut self) {
+        if self.welcome {
+            return self.close_welcome();
+        }
         if self.menu.is_some() {
             self.menu = None;
             self.restore_after_menu();
@@ -1203,6 +1443,9 @@ impl App {
     fn storage_ready(&mut self, list: Vec<StorageEntry>) {
         self.storage = list;
         self.armed = None;
+        if self.screen == Screen::Settings && !self.layout().contains(self.focus) {
+            self.focus = ids::SET_LOGS;
+        }
         self.sync();
     }
 
@@ -1375,6 +1618,38 @@ impl App {
         let Some(g) = self.games.get(gi) else { return };
         let req = default_request(&g.id, &self.opts);
         self.start_install(gi, req, play, "Installing");
+    }
+
+    /// A quick install with one of the recipes.
+    fn install_recipe(&mut self, gi: usize, i: usize) {
+        let Some(r) = self.recipes().get(i).cloned() else {
+            return;
+        };
+        let Some(g) = self.games.get(gi) else { return };
+        let o = self.resolve(&r, self.opts.clone());
+        let req = default_request(&g.id, &o);
+        self.start_install(gi, req, false, "Installing");
+    }
+
+    /// Sets the open page's choices to a recipe's.
+    fn page_from_recipe(&mut self, i: usize) {
+        let Some(r) = self.recipes().get(i).cloned() else {
+            return;
+        };
+        let o = self.resolve(&r, self.opts.clone());
+        let game = self.page.game;
+        let mut page = Page::new(game, &o);
+        page.picked = o.default_version.clone();
+        page.info = self.page.info.take();
+        page.doctor = self.page.doctor.take();
+        page.dirty = true;
+        page.seq = self.page.seq;
+        self.page = page;
+        self.reload_preview();
+        self.status = format!(
+            "Choices set from the {} recipe. Press the main button to write them.",
+            r.name
+        );
     }
 
     /// The install the open page describes.
@@ -1582,14 +1857,14 @@ impl App {
             .map(|g| (g.id.clone(), g.name.clone()))
             .collect();
         if list.is_empty() {
-            return self.say("Nothing to update.".into());
+            return self.say("Nothing to install or update.".into());
         }
         for (id, _) in &list {
             self.busy.insert(id.clone(), "updating".into());
         }
         let total = list.len();
         self.status = format!(
-            "Updating {total} game{}...",
+            "Setting up {total} game{}...",
             if total == 1 { "" } else { "s" }
         );
         self.sync();
@@ -1598,7 +1873,7 @@ impl App {
             let mut done = 0;
             let mut failed: Vec<String> = Vec::new();
             for (n, (id, name)) in list.iter().enumerate() {
-                let label = format!("Updating {} of {total}: {name}", n + 1);
+                let label = format!("{} of {total}: {name}", n + 1);
                 post({
                     let label = label.clone();
                     move |a| a.say(label)
@@ -1626,7 +1901,7 @@ impl App {
                 post(move |a| a.batch_step(&id, game));
             }
             let mut text = format!(
-                "Updated {done} of {total} game{}.",
+                "Done: {done} of {total} game{}.",
                 if total == 1 { "" } else { "s" }
             );
             if !failed.is_empty() {
@@ -1684,6 +1959,8 @@ impl App {
                 (1, false) => self.install_default(g, true),
                 (2, _) => self.play(g),
                 (3, _) => self.doctor(g),
+                (k @ 10..=19, false) => self.install_recipe(g, (k - 10) as usize),
+                (k @ 10..=19, true) => self.page_from_recipe((k - 10) as usize),
                 _ => self.remove(g),
             }
         }
@@ -1699,9 +1976,35 @@ impl App {
 
     // ----- activation ------------------------------------------------------------------
 
+    fn open_welcome(&mut self) {
+        self.welcome = true;
+        self.welcome_return = self.focus;
+        self.focus = ids::WELCOME_GO;
+    }
+
+    fn close_welcome(&mut self) {
+        self.welcome = false;
+        self.focus = self.welcome_return;
+        if !self.cfg.welcome_shown {
+            self.change(Change::WelcomeShown);
+        }
+        self.sync();
+    }
+
     fn activate(&mut self, id: Id) {
+        if self.welcome {
+            match id {
+                ids::WELCOME_PAD => {
+                    self.change(Change::Pad(!self.cfg.gamepad_navigation));
+                    self.sync();
+                }
+                ids::WELCOME_GO => self.close_welcome(),
+                _ => {}
+            }
+            return;
+        }
         // Pop-up menu items.
-        if (ids::MENU..ids::MENU + 8).contains(&id) {
+        if (ids::MENU..ids::MENU + 20).contains(&id) {
             return self.run_menu(id - ids::MENU);
         }
         if self.menu.is_some() {
@@ -1767,7 +2070,10 @@ impl App {
                     .visible
                     .iter()
                     .copied()
-                    .filter(|g| self.checked.contains(g) && self.status_of(*g) == Status::Update)
+                    .filter(|g| {
+                        self.checked.contains(g)
+                            && matches!(self.status_of(*g), Status::Update | Status::Ready)
+                    })
                     .collect();
                 self.update_games(list);
             }
@@ -1972,11 +2278,86 @@ impl App {
                 }
             }
             ids::SET_PAD => self.change(Change::Pad(!self.cfg.gamepad_navigation)),
+            x if x == ids::SET_KEY + OTHER_KEY as Id => {
+                self.key_capture = true;
+                self.status =
+                    "Press the key to open the OptiScaler overlay with. Esc cancels.".into();
+            }
             x if (ids::SET_KEY..ids::SET_KEY + OVERLAY_KEYS.len() as Id).contains(&x) => {
                 self.change(Change::OverlayKey(
-                    OVERLAY_KEYS[(x - ids::SET_KEY) as usize].1,
+                    OVERLAY_KEYS[(x - ids::SET_KEY) as usize]
+                        .1
+                        .map(str::to_string),
                 ));
             }
+            x if (ids::SET_DEF_VER..ids::SET_DEF_VER + DEFAULT_CHANNELS.len() as Id)
+                .contains(&x) =>
+            {
+                let v = DEFAULT_CHANNELS[(x - ids::SET_DEF_VER) as usize].1;
+                self.edit_recipe(|r, _| r.opti_scaler_version = v.map(str::to_string));
+            }
+            ids::SET_DEF_SRC => self.edit_recipe(|r, o| {
+                if o.sources.is_empty() {
+                    return;
+                }
+                let next = (o.default_source + 1) % o.sources.len();
+                r.fsr4_source = (next != o.auto_source).then(|| o.sources[next].kind.key());
+            }),
+            ids::SET_DEF_PROFILE => self.edit_recipe(|r, o| {
+                let next = (o.default_profile + 1) % (o.profiles.len() + 1);
+                r.profile = next.checked_sub(1).map(|n| o.profiles[n].clone());
+            }),
+            ids::SET_RCP_UP => self.edit_recipe(|r, o| {
+                if o.upscalers.is_empty() {
+                    return;
+                }
+                let next = (o.default_upscaler + 1) % o.upscalers.len();
+                r.upscaler = (next != 0).then(|| o.upscalers[next].id.to_string());
+            }),
+            x if (ids::SET_RCP..ids::SET_RCP + MAX_RECIPES as Id).contains(&x) => {
+                self.recipe_sel = (x - ids::SET_RCP) as usize;
+            }
+            ids::SET_RCP_NEW => {
+                let mut list = self.recipes();
+                if list.len() < MAX_RECIPES {
+                    let mut r = list[self.recipe_sel.min(list.len() - 1)].clone();
+                    let mut n = list.len() + 1;
+                    while list.iter().any(|x| x.name == format!("Recipe {n}")) {
+                        n += 1;
+                    }
+                    r.name = format!("Recipe {n}");
+                    list.push(r);
+                    self.recipe_sel = list.len() - 1;
+                    let d = self.default_recipe();
+                    self.change(Change::Recipes(list, d));
+                    self.focus = ids::SET_RCP_NAME;
+                    self.status = "New recipe added: rename it, then change what it writes.".into();
+                }
+            }
+            ids::SET_RCP_NAME => self.editing = !self.editing,
+            ids::SET_RCP_DEFAULT => {
+                let list = self.recipes();
+                let sel = self.recipe_sel;
+                self.change(Change::Recipes(list, sel));
+                self.apply_defaults();
+            }
+            ids::SET_RCP_DELETE => {
+                let mut list = self.recipes();
+                if list.len() > 1 {
+                    let sel = self.recipe_sel.min(list.len() - 1);
+                    let gone = list.remove(sel);
+                    let mut d = self.default_recipe();
+                    if d > sel || d == list.len() {
+                        d = d.saturating_sub(1);
+                    }
+                    self.recipe_sel = sel.min(list.len() - 1);
+                    self.change(Change::Recipes(list, d));
+                    self.apply_defaults();
+                    self.focus = ids::SET_RCP + self.recipe_sel as Id;
+                    self.status = format!("Removed the recipe {}.", gone.name);
+                }
+            }
+            ids::SET_WELCOME => self.open_welcome(),
             ids::SET_UPDATE_NOW => {
                 self.update_line = "Checking...".into();
                 spawn(&self.session, |s| {
@@ -1996,6 +2377,7 @@ impl App {
             x if (ids::SET_IMPORT..ids::SET_IMPORT + 5).contains(&x) => {
                 self.import((x - ids::SET_IMPORT) as usize)
             }
+            ids::SET_UNUSED => self.remove_unused(),
             x if (ids::STORAGE..ids::STORAGE + 90).contains(&x) => {
                 self.remove_storage((x - ids::STORAGE) as usize)
             }
@@ -2014,6 +2396,10 @@ impl App {
                 }
             }
             _ => {}
+        }
+        // A button that went away with the press (a recipe made the default, say).
+        if !self.layout().contains(self.focus) {
+            self.focus = ids::SET_RCP + self.recipe_sel as Id;
         }
         self.sync();
     }
@@ -2041,6 +2427,65 @@ impl App {
             let text = match s.storage_remove(&entry.path) {
                 Ok(()) => format!("Removed {}.", entry.label),
                 Err(e) => plain_error(&e),
+            };
+            let list = s.storage_list();
+            post(move |a| {
+                a.storage_ready(list);
+                a.say(text);
+            });
+        });
+    }
+
+    /// What "Remove unused" takes: backups no game relies on any more, and downloaded
+    /// OptiScaler versions that no game has and a quick install would not use.
+    fn unused_storage(&self) -> Vec<StorageEntry> {
+        use upscaler_core::storage::StorageTier;
+        let keep: HashSet<&str> = self
+            .games
+            .iter()
+            .filter_map(|g| g.installed.as_deref())
+            .chain(self.target.as_deref())
+            .chain(self.opts.default_version.as_deref())
+            .collect();
+        self.storage
+            .iter()
+            .filter(|e| match e.tier {
+                StorageTier::SpentBackup => true,
+                StorageTier::Downloaded if e.group == "OptiScaler" => e
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|v| !keep.contains(v)),
+                _ => false,
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn remove_unused(&mut self) {
+        let list = self.unused_storage();
+        if list.is_empty() {
+            return;
+        }
+        if self.armed != Some(usize::MAX) {
+            self.armed = Some(usize::MAX);
+            return;
+        }
+        self.armed = None;
+        self.status = format!("Removing {} unused item(s)...", list.len());
+        spawn(&self.session, move |s| {
+            let mut failed = 0;
+            for e in &list {
+                if s.storage_remove(&e.path).is_err() {
+                    failed += 1;
+                }
+            }
+            let text = match failed {
+                0 => format!("Removed {} unused item(s).", list.len()),
+                n => format!(
+                    "Removed {} unused item(s); {n} could not be removed (see the log).",
+                    list.len() - n
+                ),
             };
             let list = s.storage_list();
             post(move |a| {
@@ -2153,6 +2598,18 @@ impl App {
     }
 
     pub fn set_search(&mut self, text: &str) {
+        if self.screen == Screen::Settings && self.focus == ids::SET_RCP_NAME {
+            let name = text.trim().to_string();
+            if !name.is_empty()
+                && self
+                    .recipes()
+                    .get(self.recipe_sel)
+                    .is_some_and(|r| r.name != name)
+            {
+                self.edit_recipe(|r, _| r.name = name);
+            }
+            return;
+        }
         if self.screen == Screen::Settings {
             if self.import_path != text {
                 self.import_path = text.to_string();
@@ -2267,32 +2724,8 @@ impl App {
     /// The text of the default-install card: what a quick install writes on this device,
     /// since the core has no per-device recipe logic (see `Page`/`default_request`).
     fn recipe_texts(&self) -> (String, String) {
-        let version = self.target.as_deref().unwrap_or("the newest stable");
-        let source = self
-            .opts
-            .sources
-            .get(self.opts.default_source)
-            .map(|s| {
-                if matches!(s.kind, SourceKind::OptiScaler) {
-                    "OptiScaler\u{2019}s own FSR".to_string()
-                } else {
-                    format!("{} ({})", s.label, s.sub)
-                }
-            })
-            .unwrap_or_default();
-        let line =
-            format!("OptiScaler {version} \u{B7} FSR 4 from {source} \u{B7} Default profile");
-        let detail = match self.device.generation {
-            Some(g) => format!(
-                "What a quick install writes on {} ({}). Nothing is picked per game: change any of it on the game\u{2019}s page.",
-                self.device.gpu,
-                upscaler_core::gpu::describe(g)
-            ),
-            None => format!(
-                "What a quick install writes on {}. Nothing is picked per game: change any of it on the game\u{2019}s page.",
-                self.device.gpu
-            ),
-        };
+        let line = recipe_line(&self.opts, self.target.as_deref());
+        let detail = "What Install writes when nothing is changed for the game. Recipes are in Settings; Customise changes this game only.".to_string();
         (line, detail)
     }
 
@@ -2548,6 +2981,16 @@ impl App {
         ui.global::<Nav>().set_editing(self.editing);
         ui.global::<Nav>().set_pad(self.cfg.gamepad_navigation);
         ui.global::<Nav>().set_ring(self.ring);
+        // After the models above are rebuilt, so the new controls exist.
+        let weak = self.ui.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                let nav = ui.global::<Nav>();
+                if !nav.get_editing() {
+                    nav.set_refocus(nav.get_refocus().wrapping_add(1));
+                }
+            }
+        });
         ui.set_screen(match self.screen {
             Screen::Home => 0,
             Screen::Game => 1,
@@ -2616,7 +3059,11 @@ impl App {
         );
         let (recipe_line, recipe_detail) = self.recipe_texts();
         ui.set_recipe(Recipe {
-            title: "Default install for this device".into(),
+            title: format!(
+                "Default recipe: {}",
+                self.recipes()[self.default_recipe()].name
+            )
+            .into(),
             line: recipe_line.as_str().into(),
             detail: recipe_detail.as_str().into(),
         });
@@ -2724,13 +3171,26 @@ impl App {
             .copied()
             .filter(|g| self.checked.contains(g))
             .collect();
-        let upd_sel = picked
+        let updates = picked
             .iter()
             .filter(|&&g| self.status_of(g) == Status::Update)
             .count();
-        ui.set_selected_label(format!("{} selected", picked.len()).into());
-        ui.set_update_label(format!("Update selected ({upd_sel})").into());
-        ui.set_update_enabled(upd_sel > 0);
+        let installs = picked
+            .iter()
+            .filter(|&&g| self.status_of(g) == Status::Ready)
+            .count();
+        let verb = match (installs, updates) {
+            (0, _) => "Update",
+            (_, 0) => "Install",
+            _ => "Install or update",
+        };
+        ui.set_selected_label(if picked.is_empty() {
+            "None selected".into()
+        } else {
+            format!("Clear selection ({})", picked.len()).into()
+        });
+        ui.set_update_label(format!("{verb} selected ({})", installs + updates).into());
+        ui.set_update_enabled(installs + updates > 0);
 
         if self.screen == Screen::Game && self.page.game < self.games.len() {
             ui.set_page(self.page_data());
@@ -2770,16 +3230,88 @@ impl App {
             .into(),
         );
         ui.set_pad_on(self.cfg.gamepad_navigation);
+        ui.set_welcome(self.welcome);
         let key_now = self.cfg.menu_shortcut_key.as_deref();
-        let key_on = OVERLAY_KEYS
+        let key_on = OVERLAY_KEYS.iter().position(|k| match (k.1, key_now) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        });
+        let other = match (self.key_capture, key_on, key_now) {
+            (true, _, _) => "Press a key...".to_string(),
+            (false, None, Some(k)) => format!("Other: {}", vk_name(k)),
+            _ => "Other key...".to_string(),
+        };
+        let mut key_labels: Vec<&str> = OVERLAY_KEYS.iter().map(|k| k.0).collect();
+        key_labels.push(&other);
+        ui.set_overlay_keys(choices(
+            ids::SET_KEY,
+            &key_labels,
+            key_on.unwrap_or(OTHER_KEY),
+        ));
+        // Recipes.
+        let list = self.recipes();
+        let d = self.default_recipe();
+        let sel = self.recipe_sel.min(list.len() - 1);
+        let tabs: Vec<String> = list
             .iter()
-            .position(|k| match (k.1, key_now) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-                _ => false,
+            .enumerate()
+            .map(|(i, r)| {
+                if i == d {
+                    format!("{} \u{2605}", r.name)
+                } else {
+                    r.name.clone()
+                }
             })
-            .unwrap_or(0);
-        ui.set_overlay_keys(choices(ids::SET_KEY, &OVERLAY_KEYS.map(|k| k.0), key_on));
+            .collect();
+        let tab_refs: Vec<&str> = tabs.iter().map(String::as_str).collect();
+        ui.set_recipe_tabs(choices(ids::SET_RCP, &tab_refs, sel));
+        ui.set_recipe_can_add(list.len() < MAX_RECIPES);
+        ui.set_recipe_is_default(sel == d);
+        ui.set_recipe_can_delete(list.len() > 1);
+        if !(self.editing && self.focus == ids::SET_RCP_NAME) {
+            ui.set_recipe_name(list[sel].name.as_str().into());
+        }
+        let o = self.resolve(&list[sel], self.opts.clone());
+        let ver_on = self.recipe_channel();
+        let pinned = format!(
+            "Kept at {}",
+            list[sel].opti_scaler_version.as_deref().unwrap_or_default()
+        );
+        let mut ver_labels: Vec<&str> = DEFAULT_CHANNELS.iter().map(|c| c.0).collect();
+        if ver_on.is_none() {
+            ver_labels.push(&pinned);
+        }
+        ui.set_def_versions(choices(
+            ids::SET_DEF_VER,
+            &ver_labels,
+            ver_on.unwrap_or(DEFAULT_CHANNELS.len()),
+        ));
+        ui.set_def_source(source_label(&o, o.default_source).into());
+        ui.set_def_profile(profile_label(&o, o.default_profile).into());
+        ui.set_def_upscaler(
+            o.upscalers
+                .get(o.default_upscaler)
+                .map_or("Whatever OptiScaler picks", |c| c.label)
+                .into(),
+        );
+        let unused = self.unused_storage();
+        let bytes: u64 = unused.iter().map(|e| e.bytes).sum();
+        ui.set_unused_label(
+            if unused.is_empty() {
+                "Nothing unused".to_string()
+            } else if self.armed == Some(usize::MAX) {
+                format!("Press again to remove {} item(s)", unused.len())
+            } else {
+                format!(
+                    "Remove unused ({})",
+                    upscaler_core::storage::format_size(bytes)
+                )
+            }
+            .into(),
+        );
+        ui.set_unused_enabled(!unused.is_empty());
+        ui.set_unused_armed(self.armed == Some(usize::MAX));
         ui.set_controllers(self.controllers_text().into());
         ui.set_version(version.into());
         ui.set_storage(ModelRc::new(VecModel::from(self.storage_items())));
@@ -2935,6 +3467,45 @@ fn rgb(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
+/// "OptiScaler's own FSR" or "AMD driver 25.9.1 (imported)": one FSR 4 source.
+fn source_label(o: &Options, i: usize) -> String {
+    o.sources
+        .get(i)
+        .map(|s| {
+            if matches!(s.kind, SourceKind::OptiScaler) {
+                "OptiScaler\u{2019}s own FSR".to_string()
+            } else {
+                format!("{} ({})", s.label, s.sub)
+            }
+        })
+        .unwrap_or_default()
+}
+
+/// The name of ini profile `i` as `Options::default_profile` counts them.
+fn profile_label(o: &Options, i: usize) -> String {
+    match i.checked_sub(1).and_then(|n| o.profiles.get(n)) {
+        Some(p) => format!("{p} profile"),
+        None => "Default profile".into(),
+    }
+}
+
+/// One line saying what a recipe writes.
+fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
+    let version = match (o.default_version.as_deref(), newest_stable) {
+        (Some(v), _) | (None, Some(v)) => format!("OptiScaler {v}"),
+        (None, None) => "The newest OptiScaler".to_string(),
+    };
+    let mut parts = vec![version];
+    if o.default_upscaler != 0
+        && let Some(c) = o.upscalers.get(o.default_upscaler)
+    {
+        parts.push(c.label.to_string());
+    }
+    parts.push(format!("FSR 4 from {}", source_label(o, o.default_source)));
+    parts.push(profile_label(o, o.default_profile));
+    parts.join(" \u{B7} ")
+}
+
 fn choices(base: Id, labels: &[&str], on: usize) -> ModelRc<ChoiceItem> {
     ModelRc::new(VecModel::from(
         labels
@@ -3014,7 +3585,7 @@ mod tests {
         Change::Theme("dark").apply(&mut c);
         Change::TextSize("large").apply(&mut c);
         Change::Pad(false).apply(&mut c);
-        Change::OverlayKey(Some("0x24")).apply(&mut c);
+        Change::OverlayKey(Some("0x24".into())).apply(&mut c);
         assert_eq!(c.theme, "dark");
         assert_eq!(c.text_size, "large");
         assert!(!c.gamepad_navigation);
@@ -3023,6 +3594,37 @@ mod tests {
         Change::OverlayKey(None).apply(&mut c);
         assert_eq!(c.theme, "");
         assert_eq!(c.menu_shortcut_key, None);
+    }
+
+    #[test]
+    fn overlay_keys_read_back_by_name() {
+        assert_eq!(vk_from_key("k").as_deref(), Some("0x4B"));
+        assert_eq!(vk_from_key("7").as_deref(), Some("0x37"));
+        assert_eq!(vk_from_key("\u{F70A}").as_deref(), Some("0x76"));
+        assert_eq!(vk_from_key("\u{1b}"), None);
+        assert_eq!(vk_name("0x76"), "F7");
+        assert_eq!(vk_name("0x4B"), "K");
+        assert_eq!(vk_name("0x2D"), "Insert");
+    }
+
+    #[test]
+    fn recipes_start_from_the_older_defaults_and_round_trip() {
+        let mut c = AppConfiguration {
+            default_opti_scaler_version: Some("nightly".into()),
+            ..Default::default()
+        };
+        let list = c.recipes_or_standard();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].opti_scaler_version.as_deref(), Some("nightly"));
+        assert_eq!(list[0].profile, None);
+        let mut two = list.clone();
+        two.push(InstallRecipe {
+            name: "Handheld".into(),
+            ..Default::default()
+        });
+        Change::Recipes(two.clone(), 1).apply(&mut c);
+        assert_eq!(c.recipes_or_standard(), two);
+        assert_eq!(c.default_recipe, 1);
     }
 
     #[test]

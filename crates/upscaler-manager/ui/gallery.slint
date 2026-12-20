@@ -2,6 +2,7 @@
 // Gallery view: one big game with the device recipe, and a strip of the others.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
+import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem } from "types.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, RevealFlick, Chevron } from "widgets.slint";
 
@@ -17,6 +18,13 @@ export component Gallery inherits Rectangle {
     in property <bool> update-ready;
     in property <bool> empty;
     in property <string> empty-text;
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
+    // Cover height: what the window leaves after the strip and the paddings.
+    property <length> cover-h: clamp(root.height - Theme.s(206px) - 150px, Theme.s(300px), Theme.s(620px));
 
     VerticalLayout {
         if root.empty: Rectangle {
@@ -27,7 +35,8 @@ export component Gallery inherits Rectangle {
                 color: Theme.muted;
             }
         }
-        if !root.empty: HorizontalLayout {
+        if !root.empty: hero := HorizontalLayout {
+            vertical-stretch: 1;
             padding-top: 24px;
             padding-left: 48px;
             padding-right: 48px;
@@ -145,11 +154,12 @@ export component Gallery inherits Rectangle {
                     }
                 }
             }
+            // The cover grows with the window, up to about twice its smallest size.
             Rectangle {
-                width: Theme.s(256px);
-                Cover {
-                    width: Theme.s(256px);
-                    height: Theme.s(352px);
+                width: root.cover-h * 0.727;
+                cover := Cover {
+                    height: root.cover-h;
+                    width: parent.width;
                     y: (parent.height - self.height) / 2;
                     title: root.hero.short;
                     tint: root.hero.bg;
@@ -163,21 +173,22 @@ export component Gallery inherits Rectangle {
                 }
             }
         }
-        // Strip
+        // Strip: its own height, never stretched; the hero above takes what is left.
         VerticalLayout {
+            vertical-stretch: 0;
             padding-left: 48px;
             padding-right: 48px;
             padding-bottom: 16px;
             spacing: 12px;
             HorizontalLayout {
                 spacing: 12px;
-                alignment: start;
                 Text {
                     text: "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
                     font-size: Theme.s(18px);
                     color: Theme.text;
+                    vertical-alignment: center;
                 }
                 Text {
                     text: root.found;
@@ -185,6 +196,17 @@ export component Gallery inherits Rectangle {
                     font-size: Theme.s(14px);
                     color: Theme.muted;
                     vertical-alignment: center;
+                }
+                Rectangle {
+                    min-width: 16px;
+                }
+                FilterBar {
+                    horizontal-stretch: 1;
+                    search-placeholder: root.search-placeholder;
+                    search <=> root.search;
+                    store-label: root.store-label;
+                    hide-anticheat: root.hide-anticheat;
+                    hide-noup: root.hide-noup;
                 }
             }
             strip := RevealFlick {

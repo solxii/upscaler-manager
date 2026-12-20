@@ -2,6 +2,7 @@
 // Grid view: cover tiles with a side panel for the selected game.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
+import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, Recipe } from "types.slint";
 import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
 
@@ -41,43 +42,12 @@ export component Grid inherits Rectangle {
             padding-left: 28px;
             padding-right: 28px;
             spacing: 16px;
-            HorizontalLayout {
-                spacing: 10px;
-                SearchField {
-                    nav-id: Ids.search;
-                    label: "Search games";
-                    placeholder: root.search-placeholder;
-                    text <=> root.search;
-                    max-width: 340px;
-                    min-width: 180px;
-                    horizontal-stretch: 1;
-                    y: (parent.height - self.height) / 2;
-                }
-                Btn {
-                    nav-id: Ids.filter-store;
-                    text: root.store-label;
-                    description: "Choose which stores to show";
-                    y: (parent.height - self.height) / 2;
-                    on: true;
-                }
-                Btn {
-                    nav-id: Ids.filter-anticheat;
-                    text: "Hide anti-cheat";
-                    kind: 2;
-                    on: root.hide-anticheat;
-                    checkable: true;
-                    checked: root.hide-anticheat;
-                    y: (parent.height - self.height) / 2;
-                }
-                Btn {
-                    nav-id: Ids.filter-noup;
-                    text: "Hide no upscaler";
-                    kind: 2;
-                    on: root.hide-noup;
-                    checkable: true;
-                    checked: root.hide-noup;
-                    y: (parent.height - self.height) / 2;
-                }
+            FilterBar {
+                search-placeholder: root.search-placeholder;
+                search <=> root.search;
+                store-label: root.store-label;
+                hide-anticheat: root.hide-anticheat;
+                hide-noup: root.hide-noup;
                 Rectangle { }
                 Btn {
                     nav-id: Ids.update-all;

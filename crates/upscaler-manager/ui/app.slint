@@ -10,6 +10,7 @@ import { Grid } from "grid.slint";
 import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
 import { SettingsPage, DoctorPage } from "settings.slint";
+import { Welcome } from "welcome.slint";
 import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem } from "types.slint";
 
 export * from "types.slint";
@@ -73,6 +74,19 @@ export component AppWindow inherits Window {
     in property <string> update-apply-label;
     in property <bool> pad-on;
     in property <[ChoiceItem]> overlay-keys;
+    in property <[ChoiceItem]> def-versions;
+    in property <string> def-source;
+    in property <string> def-profile;
+    in property <string> def-upscaler;
+    in property <[ChoiceItem]> recipe-tabs;
+    in property <bool> recipe-can-add;
+    in property <bool> recipe-is-default;
+    in property <bool> recipe-can-delete;
+    in-out property <string> recipe-name;
+    in property <string> unused-label;
+    in property <bool> unused-enabled;
+    in property <bool> unused-armed;
+    in property <bool> welcome;
     in property <[StorageItem]> storage;
     in property <string> storage-note;
     in property <string> import-note;
@@ -134,6 +148,11 @@ export component AppWindow inherits Window {
                     update-ready: root.update-ready;
                     empty: root.games.length == 0;
                     empty-text: root.empty-text;
+                    search-placeholder: root.search-placeholder;
+                    search <=> root.search;
+                    store-label: root.store-label;
+                    hide-anticheat: root.hide-anticheat;
+                    hide-noup: root.hide-noup;
                 }
                 if root.screen == 0 && root.section != 3 && root.view == 1: Grid {
                     games: root.games;
@@ -168,6 +187,9 @@ export component AppWindow inherits Window {
                     menu: root.menu;
                     menu-open: root.menu-open;
                     menu-row: root.menu-row;
+                    store-label: root.store-label;
+                    hide-anticheat: root.hide-anticheat;
+                    hide-noup: root.hide-noup;
                 }
                 if root.screen == 1: GamePage {
                     game: root.page.game;
@@ -211,6 +233,18 @@ export component AppWindow inherits Window {
                     update-apply-label: root.update-apply-label;
                     pad-on: root.pad-on;
                     overlay-keys: root.overlay-keys;
+                    def-versions: root.def-versions;
+                    def-source: root.def-source;
+                    def-profile: root.def-profile;
+                    def-upscaler: root.def-upscaler;
+                    recipe-tabs: root.recipe-tabs;
+                    recipe-can-add: root.recipe-can-add;
+                    recipe-is-default: root.recipe-is-default;
+                    recipe-can-delete: root.recipe-can-delete;
+                    recipe-name <=> root.recipe-name;
+                    unused-label: root.unused-label;
+                    unused-enabled: root.unused-enabled;
+                    unused-armed: root.unused-armed;
                     storage: root.storage;
                     storage-note: root.storage-note;
                     import-note: root.import-note;
@@ -225,6 +259,9 @@ export component AppWindow inherits Window {
                 filters: root.screen == 1 || (root.screen == 0 && root.view != 0);
                 status: root.status;
             }
+        }
+        if root.welcome: Welcome {
+            pad-on: root.pad-on;
         }
     }
 }

@@ -223,6 +223,16 @@ pub struct AppConfiguration {
     pub last_migrated_app_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_seen_app_version: Option<String>,
+    /// Named install recipes; `default_recipe` is the one Install and quick install use.
+    /// Empty until the app first writes one from the older default fields.
+    // Left out until set, so a config the C# app wrote reads back unchanged.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recipes: Vec<InstallRecipe>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub default_recipe: usize,
+    /// The welcome screen has been closed once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub welcome_shown: bool,
     /// UTC time of the last successful GitHub API check (survives restarts).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_api_check_time: Option<IsoDateTime>,
@@ -283,8 +293,56 @@ impl Default for AppConfiguration {
             text_size: String::new(),
             last_migrated_app_version: None,
             last_seen_app_version: None,
+            recipes: Vec::new(),
+            default_recipe: 0,
+            welcome_shown: false,
             last_api_check_time: None,
         }
+    }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// What an install writes when nothing is changed for the game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct InstallRecipe {
+    pub name: String,
+    /// "beta" or "nightly" for the newest of that channel, a version to keep to, or null
+    /// for the newest stable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opti_scaler_version: Option<String>,
+    /// The FSR 4 files, as the app names them ("optiscaler", "driver:25.9.1"...). Null
+    /// lets the app choose for the machine.
+    #[serde(rename = "FSR4Source", skip_serializing_if = "Option::is_none")]
+    pub fsr4_source: Option<String>,
+    /// An OptiScaler.ini profile by name; null keeps OptiScaler's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// An upscaler choice id; null lets OptiScaler pick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscaler: Option<String>,
+}
+
+impl AppConfiguration {
+    /// The recipes, or the one the older default fields describe when none were saved.
+    pub fn recipes_or_standard(&self) -> Vec<InstallRecipe> {
+        if !self.recipes.is_empty() {
+            return self.recipes.clone();
+        }
+        vec![InstallRecipe {
+            name: "Standard".into(),
+            opti_scaler_version: self
+                .default_opti_scaler_version
+                .clone()
+                .filter(|v| !v.is_empty() && v != "auto"),
+            fsr4_source: None,
+            profile: Some(self.default_profile_name.clone())
+                .filter(|p| p != Self::DEFAULT_PROFILE_NAME),
+            upscaler: None,
+        }]
     }
 }
 

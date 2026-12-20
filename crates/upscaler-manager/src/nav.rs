@@ -63,7 +63,22 @@ pub mod ids {
     pub const SET_DONATE: Id = 621;
     pub const SET_UPDATE_APPLY: Id = 622;
     pub const SET_LOGS: Id = 623;
+    pub const SET_WELCOME: Id = 624;
+    pub const SET_UNUSED: Id = 625;
     pub const SET_PAD: Id = 630;
+    /// Default install version choices: SET_DEF_VER + 0..4.
+    pub const SET_DEF_VER: Id = 660;
+    pub const SET_DEF_SRC: Id = 665;
+    pub const SET_DEF_PROFILE: Id = 666;
+    pub const SET_RCP_UP: Id = 667;
+    /// Recipe tabs: SET_RCP + 0..7.
+    pub const SET_RCP: Id = 670;
+    pub const SET_RCP_NEW: Id = 677;
+    pub const SET_RCP_NAME: Id = 680;
+    pub const SET_RCP_DEFAULT: Id = 681;
+    pub const SET_RCP_DELETE: Id = 682;
+    pub const WELCOME_PAD: Id = 710;
+    pub const WELCOME_GO: Id = 711;
     /// Overlay key choices: SET_KEY + 0..9.
     pub const SET_KEY: Id = 640;
     /// Import buttons: SET_IMPORT + 0..5 (AMD driver files, Nukem, custom DLLs, swap DLLs, ini).
@@ -391,6 +406,17 @@ mod tests {
             ("SET_UPDATE_APPLY", ids::SET_UPDATE_APPLY),
             ("SET_LOGS", ids::SET_LOGS),
             ("SET_PAD", ids::SET_PAD),
+            ("SET_WELCOME", ids::SET_WELCOME),
+            ("SET_UNUSED", ids::SET_UNUSED),
+            ("SET_DEF_SRC", ids::SET_DEF_SRC),
+            ("SET_DEF_PROFILE", ids::SET_DEF_PROFILE),
+            ("SET_RCP_UP", ids::SET_RCP_UP),
+            ("SET_RCP_NEW", ids::SET_RCP_NEW),
+            ("SET_RCP_NAME", ids::SET_RCP_NAME),
+            ("SET_RCP_DEFAULT", ids::SET_RCP_DEFAULT),
+            ("SET_RCP_DELETE", ids::SET_RCP_DELETE),
+            ("WELCOME_PAD", ids::WELCOME_PAD),
+            ("WELCOME_GO", ids::WELCOME_GO),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
             ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),

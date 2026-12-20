@@ -55,7 +55,7 @@ fn main() {
         .then(|| {
             let home = std::env::temp_dir().join(format!("um-screenshots-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&home);
-            if let Err(e) = fixture::enter_fake_home(&home) {
+            if let Err(e) = fixture::enter_fake_home(&home, args.iter().any(|a| a == "--fixture")) {
                 eprintln!("cannot build the fixture: {e}");
                 std::process::exit(1);
             }
