@@ -9,10 +9,10 @@ import { Gallery } from "gallery.slint";
 import { Grid } from "grid.slint";
 import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
-import { SettingsPage, DoctorPage } from "settings.slint";
+import { SettingsPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorData } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Nav }
@@ -90,7 +90,7 @@ export component AppWindow inherits Window {
     in-out property <string> import-path;
     in property <string> controllers;
     in property <string> version;
-    in property <DoctorData> doctor;
+    in property <[DoctorRow]> device-checks;
     callback grid-columns(int);
 
     // Follows the system colour scheme; "unknown" counts as dark.
@@ -129,9 +129,6 @@ export component AppWindow inherits Window {
                 if root.screen == 0 && root.section == 4: RecipesPage {
                     data: root.recipes;
                     name <=> root.recipe-name;
-                }
-                if root.screen == 0 && root.section == 3: DoctorPage {
-                    d: root.doctor;
                 }
                 if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
                     games: root.games;
@@ -211,6 +208,7 @@ export component AppWindow inherits Window {
                     swaps-note: root.page.swaps-note;
                 }
                 if root.screen == 2: SettingsPage {
+                    device-checks: root.device-checks;
                     themes: root.themes;
                     text-sizes: root.text-sizes;
                     net: root.net;

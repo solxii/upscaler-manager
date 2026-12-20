@@ -48,7 +48,6 @@ export struct SwapItem { title: string, detail: string, a-id: int, a-label: stri
 // state: 0 fine, 1 worth knowing, 2 worth a look, 3 broken.
 export struct DoctorRow { id: int, state: int, title: string, detail: string, action: string, action-id: int }
 
-export struct DoctorData { verdict: string, tone: int, device: [DoctorRow], games: [DoctorRow], games-note: string, log: string }
 
 export struct StorageItem { id: int, label: string, size: string, note: string, can-delete: bool, armed: bool }
 

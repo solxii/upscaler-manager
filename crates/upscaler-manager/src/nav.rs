@@ -13,7 +13,7 @@ pub mod ids {
     pub const SEC_LIBRARY: Id = 1;
     // 2 was the Installed tab, now the filter bar's "Installed only".
     pub const SEC_UPDATES: Id = 3;
-    pub const SEC_DOCTOR: Id = 4;
+    // 4 was the Doctor tab; device checks are in Settings, game checks on each game.
     pub const VIEW_GALLERY: Id = 5;
     pub const VIEW_GRID: Id = 6;
     pub const VIEW_LIST: Id = 7;
@@ -88,11 +88,6 @@ pub mod ids {
     pub const STORAGE: Id = 800;
     /// Upscaler files buttons on the game page: SWAP + 2 * row (+ 1 for the second button).
     pub const SWAP: Id = 900;
-    pub const DOCTOR_RUN: Id = 700;
-    pub const DOCTOR_IMPORT: Id = 701;
-    pub const DOCTOR_LOGS: Id = 702;
-    /// Installed games on the Doctor page: DOCTOR_GAME + 0..60.
-    pub const DOCTOR_GAME: Id = 720;
     /// Gallery and grid tiles: TILE + position in the shown list.
     pub const TILE: Id = 1000;
     /// List rows: LIST_ROW + 4 * position + column (0 tick, 1 open, 2 action, 3 more).
@@ -375,7 +370,6 @@ mod tests {
         let expect: &[(&str, Id)] = &[
             ("SEC_LIBRARY", ids::SEC_LIBRARY),
             ("SEC_UPDATES", ids::SEC_UPDATES),
-            ("SEC_DOCTOR", ids::SEC_DOCTOR),
             ("SEC_RECIPES", ids::SEC_RECIPES),
             ("VIEW_GALLERY", ids::VIEW_GALLERY),
             ("VIEW_GRID", ids::VIEW_GRID),
@@ -427,10 +421,6 @@ mod tests {
             ("SET_IMPORT_INI", ids::SET_IMPORT + 4),
             ("SET_PATH", ids::SET_PATH),
             ("SET_BROWSE", ids::SET_BROWSE),
-            ("DOCTOR_RUN", ids::DOCTOR_RUN),
-            ("DOCTOR_IMPORT", ids::DOCTOR_IMPORT),
-            ("DOCTOR_LOGS", ids::DOCTOR_LOGS),
-            ("DOCTOR_GAME", ids::DOCTOR_GAME),
         ];
         for (name, val) in expect {
             assert_eq!(found.get(*name), Some(val), "{name}");

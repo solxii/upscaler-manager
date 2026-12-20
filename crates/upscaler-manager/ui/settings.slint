@@ -2,7 +2,7 @@
 // Settings: look, network list with switches for everything automatic, updates, about.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { ChoiceItem, NetItem, StorageItem, DoctorRow, DoctorData } from "types.slint";
+import { ChoiceItem, NetItem, StorageItem, DoctorRow } from "types.slint";
 import { NavItem, MonoLabel, Btn, RevealFlick, SearchField, Nav } from "widgets.slint";
 
 component Section inherits VerticalLayout {
@@ -75,7 +75,63 @@ component Choice inherits HorizontalLayout {
     }
 }
 
+// One Doctor line: a state pill, what it is about, what was found, and a fix when there is one.
+component DoctorLine inherits HorizontalLayout {
+    in property <DoctorRow> r;
+    in property <int> group;
+    padding: 14px;
+    padding-left: 18px;
+    spacing: 14px;
+    VerticalLayout {
+        alignment: start;
+        padding-top: 1px;
+        Rectangle {
+        width: Theme.s(78px);
+        height: Theme.s(22px);
+        border-radius: 3px;
+        background: Theme.tag-bg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
+        Text {
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            text: r.state == 0 ? "Fine" : r.state == 1 ? "Note" : r.state == 2 ? "Look" : "Problem";
+            font-family: Theme.mono;
+            font-size: Theme.s(12px);
+            color: Theme.tag-fg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
+        }
+    }
+    }
+    VerticalLayout {
+        spacing: 3px;
+        horizontal-stretch: 1;
+        Text {
+            text: r.title;
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: Theme.s(15px);
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: r.detail;
+            wrap: word-wrap;
+            font-family: Theme.sans;
+            font-size: Theme.s(13px);
+            color: Theme.muted;
+        }
+    }
+    if r.action != "": VerticalLayout {
+        alignment: center;
+        Btn {
+            nav-id: r.action-id;
+            text: r.action;
+            group: root.group;
+            kind: 0;
+        }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
+    in property <[DoctorRow]> device-checks;
     in property <[ChoiceItem]> themes;
     in property <[ChoiceItem]> text-sizes;
     in property <[NetItem]> net;
@@ -293,6 +349,21 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             Section {
+                title: "This device";
+                Panel {
+                    for r[i] in root.device-checks: VerticalLayout {
+                        if i > 0: Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        DoctorLine {
+                            r: r;
+                            group: 5;
+                        }
+                    }
+                }
+            }
+            Section {
                 title: "Files you import";
                 Text {
                     text: root.import-note;
@@ -489,212 +560,3 @@ export component SettingsPage inherits Rectangle {
 }
 
 // Doctor section: what the app found about this device.
-// One Doctor line: a state pill, what it is about, what was found, and a fix when there is one.
-component DoctorLine inherits HorizontalLayout {
-    in property <DoctorRow> r;
-    in property <int> group;
-    padding: 14px;
-    padding-left: 18px;
-    spacing: 14px;
-    VerticalLayout {
-        alignment: start;
-        padding-top: 1px;
-        Rectangle {
-        width: Theme.s(78px);
-        height: Theme.s(22px);
-        border-radius: 3px;
-        background: Theme.tag-bg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
-        Text {
-            vertical-alignment: center;
-            horizontal-alignment: center;
-            text: r.state == 0 ? "Fine" : r.state == 1 ? "Note" : r.state == 2 ? "Look" : "Problem";
-            font-family: Theme.mono;
-            font-size: Theme.s(12px);
-            color: Theme.tag-fg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
-        }
-    }
-    }
-    VerticalLayout {
-        spacing: 3px;
-        horizontal-stretch: 1;
-        Text {
-            text: r.title;
-            font-family: Theme.sans;
-            font-weight: 600;
-            font-size: Theme.s(15px);
-            color: Theme.text;
-            overflow: elide;
-        }
-        Text {
-            text: r.detail;
-            wrap: word-wrap;
-            font-family: Theme.sans;
-            font-size: Theme.s(13px);
-            color: Theme.muted;
-        }
-    }
-    if r.action != "": VerticalLayout {
-        alignment: center;
-        Btn {
-            nav-id: r.action-id;
-            text: r.action;
-            group: root.group;
-            kind: 0;
-        }
-    }
-}
-
-component SectionHead inherits VerticalLayout {
-    in property <string> title;
-    in property <string> note;
-    spacing: 4px;
-    padding-top: 10px;
-    Text {
-        text: root.title;
-        font-family: Theme.sans;
-        font-weight: 600;
-        font-size: Theme.s(18px);
-        color: Theme.text;
-    }
-    if root.note != "": Text {
-        text: root.note;
-        wrap: word-wrap;
-        font-family: Theme.sans;
-        font-size: Theme.s(13px);
-        color: Theme.muted;
-    }
-}
-
-export component DoctorPage inherits Rectangle {
-    in property <DoctorData> d;
-    RevealFlick {
-        group: 6;
-        // The column starts below the top edge, so its offset counts too.
-        content-height: col.y + col.preferred-height + 28px;
-        interactive: false;
-        col := VerticalLayout {
-            height: self.preferred-height;
-            x: max(28px, (parent.width - 860px) / 2);
-            y: 24px;
-            width: min(860px, parent.width - 56px);
-            spacing: 12px;
-            HorizontalLayout {
-                spacing: 16px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 6px;
-                    Text {
-                        text: "Doctor";
-                        font-family: Theme.sans;
-                        font-weight: 600;
-                        font-size: Theme.s(28px);
-                        color: Theme.text;
-                        accessible-role: text;
-                    }
-                    Text {
-                        text: "Checks this device and the games you installed upscalers into. It only reads; nothing changes until you choose a fix.";
-                        wrap: word-wrap;
-                        font-family: Theme.sans;
-                        font-size: Theme.s(14px);
-                        color: Theme.muted;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Btn {
-                        nav-id: Ids.doctor-run;
-                        text: "Check again";
-                        group: 6;
-                        kind: 0;
-                    }
-                }
-            }
-            // The verdict, so the page answers "is anything wrong?" before the details.
-            Rectangle {
-                height: Theme.s(52px);
-                border-radius: 4px;
-                background: Theme.tag-bg(root.d.tone == 0 ? 1 : root.d.tone == 1 ? 0 : 2);
-                Text {
-                    x: 18px;
-                    text: root.d.verdict;
-                    font-family: Theme.sans;
-                    font-weight: 600;
-                    font-size: Theme.s(16px);
-                    color: Theme.tag-fg(root.d.tone == 0 ? 1 : root.d.tone == 1 ? 0 : 2);
-                    accessible-role: text;
-                }
-            }
-            SectionHead {
-                title: "This device";
-            }
-            Panel {
-                for r[i] in root.d.device: VerticalLayout {
-                    if i > 0: Rectangle {
-                        height: 1px;
-                        background: Theme.border;
-                    }
-                    DoctorLine {
-                        r: r;
-                        group: 6;
-                    }
-                }
-            }
-            SectionHead {
-                title: "Installed games";
-                note: root.d.games-note;
-            }
-            if root.d.games.length > 0: Panel {
-                for r[i] in root.d.games: VerticalLayout {
-                    if i > 0: Rectangle {
-                        height: 1px;
-                        background: Theme.border;
-                    }
-                    NavItem {
-                        nav-id: r.id;
-                        group: 6;
-                        label: r.title;
-                        description: r.detail;
-                        ring-gap: -2px;
-                        height: line.preferred-height;
-                        background: self.hovered || self.focused ? Theme.selected : transparent;
-                        line := HorizontalLayout {
-                            DoctorLine {
-                                r: r;
-                                group: 6;
-                            }
-                            Text {
-                                text: "Open \u{203A}";
-                                vertical-alignment: center;
-                                font-family: Theme.sans;
-                                font-size: Theme.s(13px);
-                                color: Theme.faint;
-                            }
-                            Rectangle {
-                                width: 18px;
-                            }
-                        }
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                padding-top: 6px;
-                Text {
-                    text: "Log file: " + root.d.log;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    font-family: Theme.sans;
-                    font-size: Theme.s(12px);
-                    color: Theme.faint;
-                }
-                Btn {
-                    nav-id: Ids.doctor-logs;
-                    text: "Open log folder";
-                    group: 6;
-                    kind: 0;
-                }
-            }
-        }
-    }
-}

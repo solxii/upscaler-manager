@@ -156,13 +156,6 @@ export component TopBar inherits Rectangle {
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 4;
             }
-            SectionTab {
-                y: (parent.height - self.height) / 2;
-                nav-id: Ids.sec-doctor;
-                text: "Doctor";
-                side: root.medium ? Theme.s(12px) : Theme.s(8px);
-                active: root.section == 3;
-            }
             if root.show-hints && Nav.pad && root.medium: KeyHint {
                 text: "R1";
                 y: (parent.height - self.height) / 2;

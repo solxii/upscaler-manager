@@ -28,9 +28,9 @@ use crate::nav::{Dir, Id, Layout, ids};
 use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap_rows};
 use crate::worker::{post, spawn};
 use crate::{
-    AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, DoctorData,
-    DoctorRow, GameItem, LabelValue, MenuItem, Nav, NetItem, PageData, Recipe, RecipeCard,
-    RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
+    AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, DoctorRow,
+    GameItem, LabelValue, MenuItem, Nav, NetItem, PageData, Recipe, RecipeCard, RecipesData,
+    SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -553,9 +553,7 @@ impl App {
         } else if !self.visible.contains(&self.selected) {
             self.selected = self.visible[0];
         }
-        if self.screen == Screen::Home && self.section == 3 {
-            self.check_games();
-        }
+        self.check_games();
         let n = self.games.len();
         self.status = match n {
             0 => "No games found. Check Settings if a launcher is missing.".into(),
@@ -1039,31 +1037,12 @@ impl App {
                     ids::SEC_LIBRARY,
                     ids::SEC_UPDATES,
                     ids::SEC_RECIPES,
-                    ids::SEC_DOCTOR,
                     ids::VIEW_GALLERY,
                     ids::VIEW_GRID,
                     ids::VIEW_LIST,
                     ids::SETTINGS,
                 ];
                 l.top_hint = ids::SEC_LIBRARY + self.section as Id;
-                if self.section == 3 {
-                    l.top_hint = ids::SEC_DOCTOR;
-                    let mut rows = vec![vec![ids::DOCTOR_RUN]];
-                    let acts: Vec<Id> = self
-                        .doctor_device_rows()
-                        .iter()
-                        .filter(|r| r.action_id != 0)
-                        .map(|r| r.action_id as Id)
-                        .collect();
-                    rows.extend(acts.into_iter().map(|a| vec![a]));
-                    rows.extend(
-                        (0..self.health.len().min(DOCTOR_GAMES))
-                            .map(|i| vec![ids::DOCTOR_GAME + i as Id]),
-                    );
-                    rows.push(vec![ids::DOCTOR_LOGS]);
-                    l.regions = vec![rows];
-                    return l;
-                }
                 if self.section == 4 {
                     l.top_hint = ids::SEC_RECIPES;
                     let n = self.recipes().len();
@@ -1435,10 +1414,10 @@ impl App {
 
     fn step_section(&mut self, d: i32) {
         if self.screen == Screen::Home && self.menu.is_none() {
-            // Tab order: Library, Updates, Recipes, Doctor.
-            const ORDER: [usize; 4] = [0, 2, 4, 3];
+            // Tab order: Library, Updates, Recipes.
+            const ORDER: [usize; 3] = [0, 2, 4];
             let at = ORDER.iter().position(|&x| x == self.section).unwrap_or(0) as i32;
-            let n = ORDER[((at + d).rem_euclid(4)) as usize];
+            let n = ORDER[((at + d).rem_euclid(3)) as usize];
             self.set_section(n);
         }
     }
@@ -1451,9 +1430,6 @@ impl App {
         self.section = n;
         if n == 4 {
             self.load_recipe_page(false);
-        }
-        if n == 3 && changed {
-            self.check_games();
         }
         self.rebuild_visible();
         self.editing = false;
@@ -1590,8 +1566,6 @@ impl App {
 
 /// Storage rows the Settings page draws; the focus ids have room for 90.
 const STORAGE_ROWS: usize = 40;
-/// Installed games the Doctor lists.
-const DOCTOR_GAMES: usize = 60;
 /// A Doctor row's state: fine, worth knowing, worth a look, broken.
 const DR_OK: u8 = 0;
 const DR_NOTE: u8 = 1;
@@ -1855,51 +1829,31 @@ impl App {
             .collect();
         self.health_busy = true;
         spawn(&self.session, move |s| {
-            use upscaler_core::session::CheckState;
-            let mut out: Vec<(String, u8, String)> = ids
+            let out: Vec<(String, u8, String)> = ids
                 .into_iter()
                 .filter_map(|id| {
                     let r = s.doctor(&id).ok()?;
-                    let worst = r
-                        .checks
-                        .iter()
-                        .find(|c| c.state == CheckState::Fail)
-                        .or_else(|| r.checks.iter().find(|c| c.state == CheckState::Warn));
-                    let issues = r
-                        .checks
-                        .iter()
-                        .filter(|c| c.state != CheckState::Ok)
-                        .count();
-                    Some(match worst {
-                        None => (id, DR_OK, "Looks fine".to_string()),
-                        Some(c) => {
-                            let more = if issues > 1 {
-                                format!(" (+{} more)", issues - 1)
-                            } else {
-                                String::new()
-                            };
-                            let st = if c.state == CheckState::Fail {
-                                DR_FAIL
-                            } else {
-                                DR_WARN
-                            };
-                            (id, st, format!("{}: {}{more}", c.label, c.detail))
-                        }
-                    })
+                    let (st, text) = health_line(&r);
+                    Some((id, st, text))
                 })
                 .collect();
-            // Problems first, then by name order the scan gave.
-            out.sort_by_key(|(_, st, _)| std::cmp::Reverse(*st));
             post(move |a| a.games_checked(out));
         });
+    }
+
+    /// One game's check came back: its badge follows it.
+    fn note_health(&mut self, id: &str, r: &DoctorReport) {
+        let (st, text) = health_line(r);
+        match self.health.iter_mut().find(|(g, _, _)| g == id) {
+            Some(h) => *h = (id.to_string(), st, text),
+            None => self.health.push((id.to_string(), st, text)),
+        }
     }
 
     fn games_checked(&mut self, health: Vec<(String, u8, String)>) {
         self.health = health;
         self.health_busy = false;
-        if self.screen == Screen::Home && self.section == 3 {
-            self.sync_focus_after_change();
-        }
+        self.sync();
     }
 
     /// What the Doctor says about this device, one row per thing that matters.
@@ -1972,70 +1926,12 @@ impl App {
                     "None imported. Only needed to use FSR 4 from AMD\u{2019}s own driver; OptiScaler\u{2019}s own FSR works without them.".into(),
                 ),
             };
-            r.action = if self.opts.drivers.is_empty() {
-                "Import"
-            } else {
-                "Manage"
+            if self.opts.drivers.is_empty() {
+                r.detail = format!("{} Import them under Files you import.", r.detail).into();
             }
-            .into();
-            r.action_id = ids::DOCTOR_IMPORT;
             rows.push(r);
         }
         rows
-    }
-
-    fn doctor_data(&self) -> DoctorData {
-        let device = self.doctor_device_rows();
-        let games: Vec<DoctorRow> = self
-            .health
-            .iter()
-            .take(DOCTOR_GAMES)
-            .enumerate()
-            .filter_map(|(i, (id, st, text))| {
-                let g = self.games.iter().find(|g| &g.id == id)?;
-                Some(DoctorRow {
-                    id: ids::DOCTOR_GAME + i as Id,
-                    state: *st as i32,
-                    title: g.name.as_str().into(),
-                    detail: text.as_str().into(),
-                    action: SharedString::new(),
-                    action_id: 0,
-                })
-            })
-            .collect();
-        let bad = |rows: &[DoctorRow]| rows.iter().filter(|r| r.state >= DR_WARN as i32).count();
-        let (dev_bad, game_bad) = (bad(&device), bad(&games));
-        let installed = self.games.iter().filter(|g| g.installed.is_some()).count();
-        let (verdict, tone) = if self.health_busy && self.health.is_empty() && installed > 0 {
-            ("Checking your games...".to_string(), DR_NOTE)
-        } else {
-            match dev_bad + game_bad {
-                0 if installed == 0 => (
-                    "Nothing to check yet: no game has upscalers installed by this app."
-                        .to_string(),
-                    DR_OK,
-                ),
-                0 => ("Everything looks fine.".to_string(), DR_OK),
-                1 => ("One thing needs a look.".to_string(), DR_WARN),
-                n => (format!("{n} things need a look."), DR_WARN),
-            }
-        };
-        let games_note = match installed {
-            0 => "Games you install upscalers into are checked here.".to_string(),
-            1 => "1 installed game. Open it to see every check and what to do.".to_string(),
-            n => format!("{n} installed games. Open one to see every check and what to do."),
-        };
-        DoctorData {
-            verdict: verdict.into(),
-            tone: tone as i32,
-            device: ModelRc::new(VecModel::from(device)),
-            games: ModelRc::new(VecModel::from(games)),
-            games_note: games_note.into(),
-            log: upscaler_core::logfile::log_file()
-                .display()
-                .to_string()
-                .into(),
-        }
     }
 
     fn doctor(&mut self, gi: usize) {
@@ -2064,6 +1960,7 @@ impl App {
                 Some(c) => format!("Doctor: {}: {}", c.label, c.detail),
             };
         }
+        self.note_health(id, &report);
         if self.screen == Screen::Game && self.games.get(self.page.game).is_some_and(|g| g.id == id)
         {
             self.page.doctor = Some(report);
@@ -2311,7 +2208,7 @@ impl App {
         let sel = self.selected;
         match id {
             ids::SEC_RECIPES => self.set_section(4),
-            ids::SEC_LIBRARY..=ids::SEC_DOCTOR => {
+            ids::SEC_LIBRARY | ids::SEC_UPDATES => {
                 self.set_section((id - ids::SEC_LIBRARY) as usize)
             }
             ids::VIEW_GALLERY => self.set_view(View::Gallery),
@@ -2373,28 +2270,6 @@ impl App {
                     })
                     .collect();
                 self.update_games(list);
-            }
-            ids::DOCTOR_RUN => {
-                self.status = "Checking this device and your games again...".into();
-                self.load_device_and_options();
-                self.start_scan();
-            }
-            ids::DOCTOR_IMPORT => {
-                self.open_settings();
-                self.focus = ids::SET_IMPORT;
-                self.note_focus();
-                self.sync();
-            }
-            ids::DOCTOR_LOGS => self.activate_settings(ids::SET_LOGS),
-            x if (ids::DOCTOR_GAME..ids::DOCTOR_GAME + DOCTOR_GAMES as Id).contains(&x) => {
-                let pos = (x - ids::DOCTOR_GAME) as usize;
-                if let Some(gi) = self
-                    .health
-                    .get(pos)
-                    .and_then(|(id, _, _)| self.games.iter().position(|g| &g.id == id))
-                {
-                    self.open_game(gi);
-                }
             }
             x if (ids::SIDE_FIELD..ids::SIDE_FIELD + 5).contains(&x) => self.open_game(sel),
             x if (ids::TILE..ids::TILE + 1000).contains(&x) => {
@@ -3074,6 +2949,15 @@ impl App {
         }
     }
 
+    /// The badge kind for an installed game the Doctor found a problem in (2 worth a look,
+    /// 3 broken), or None when it looks fine or was not checked.
+    fn health_of(&self, id: &str) -> Option<i32> {
+        self.health
+            .iter()
+            .find(|(g, _, _)| g == id)
+            .and_then(|(_, st, _)| (*st >= DR_WARN).then_some(if *st == DR_FAIL { 3 } else { 2 }))
+    }
+
     fn game_item(&self, gi: usize, pos: usize) -> GameItem {
         let g = &self.games[gi];
         let st = self.status_of(gi);
@@ -3084,8 +2968,11 @@ impl App {
             short: g.short.as_str().into(),
             bg: rgb(g.bg),
             fg: rgb(g.fg),
-            badge: st.label().into(),
-            badge_kind: st.kind(),
+            badge: match self.health_of(&g.id) {
+                Some(_) => "Needs a look".into(),
+                None => st.label().into(),
+            },
+            badge_kind: self.health_of(&g.id).unwrap_or_else(|| st.kind()),
             store: g.store.as_str().into(),
             runtime: g.runtime.as_str().into(),
             has: g.has_list.as_str().into(),
@@ -3832,8 +3719,8 @@ impl App {
                 }
             }
         }
-        if self.screen == Screen::Home && self.section == 3 {
-            ui.set_doctor(self.doctor_data());
+        if self.screen == Screen::Settings {
+            ui.set_device_checks(ModelRc::new(VecModel::from(self.doctor_device_rows())));
         }
     }
 
@@ -3950,6 +3837,27 @@ impl App {
     #[cfg(feature = "screenshots")]
     pub fn debug_ready(&self) -> bool {
         !self.scanning && !self.games.is_empty() && self.target.is_some() && self.device_known
+    }
+}
+
+/// A game's Doctor report in one line: its worst state and what to say about it.
+fn health_line(r: &DoctorReport) -> (u8, String) {
+    use upscaler_core::session::CheckState;
+    let worst = r
+        .checks
+        .iter()
+        .find(|c| c.state == CheckState::Fail)
+        .or_else(|| r.checks.iter().find(|c| c.state == CheckState::Warn));
+    match worst {
+        None => (DR_OK, "Looks fine".to_string()),
+        Some(c) => (
+            if c.state == CheckState::Fail {
+                DR_FAIL
+            } else {
+                DR_WARN
+            },
+            format!("{}: {}", c.label, c.detail),
+        ),
     }
 }
 
