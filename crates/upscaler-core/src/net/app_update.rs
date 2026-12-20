@@ -15,10 +15,10 @@
 
 use super::client::CancelToken;
 use super::download::{DownloadOptions, download_to_file};
-use super::github::{Asset, GitHubClient};
+use super::github::{Asset, GitHubClient, Release};
 use super::{NetError, Result};
 use crate::log;
-use crate::models::{AppConfiguration, RepositoryConfig, version_order};
+use crate::models::{AppConfiguration, RepositoryConfig, UpdateChannel, version_order};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,6 +28,8 @@ pub struct AppUpdateCheck {
     pub current_version: String,
     pub latest_version: Option<String>,
     pub update_available: bool,
+    /// The release on offer is a testing build ("0.37.0-test.212"), not a release.
+    pub latest_is_testing: bool,
 }
 
 /// The argv marker the relaunched (updated) process is started with.
@@ -84,6 +86,80 @@ pub fn is_newer(current: Option<&str>, latest: Option<&str>) -> bool {
         return version_order::is_newer(Some(&latest), Some(&current));
     }
     !current.eq_ignore_ascii_case(&latest)
+}
+
+/// A version as the update check orders it: the number first, then a release above any
+/// testing build of the same number, then testing builds by their run number.
+/// "0.37.0-test.212" < "0.37.0-test.213" < "0.37.0".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct BuildVersion {
+    base: [i64; 4],
+    is_release: bool,
+    test_run: u64,
+}
+
+impl BuildVersion {
+    /// "0.37.0" or "0.37.0-test.212" (a leading "v" is fine). Anything else is `None`:
+    /// the testing channel never offers a tag it cannot place.
+    fn parse(raw: &str) -> Option<Self> {
+        let v = normalize_version(Some(raw))?;
+        match v.split_once('-') {
+            None => Some(Self {
+                base: parse_version(&v)?,
+                is_release: true,
+                test_run: 0,
+            }),
+            Some((base, pre)) => {
+                let run = pre.strip_prefix("test.")?;
+                if run.is_empty() || !run.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                Some(Self {
+                    base: parse_version(base)?,
+                    is_release: false,
+                    test_run: run.parse().ok()?,
+                })
+            }
+        }
+    }
+}
+
+/// The newest published release or testing build in `releases` (drafts and tags that are
+/// not a version are skipped), with its version. Used on the Testing channel.
+fn newest_with_testing(releases: &[Release]) -> Option<(&Release, String)> {
+    releases
+        .iter()
+        .filter(|r| !r.draft)
+        .filter_map(|r| {
+            let tag = normalize_version(r.tag_name.as_deref())?;
+            Some((BuildVersion::parse(&tag)?, r, tag))
+        })
+        .max_by_key(|(key, _, _)| *key)
+        .map(|(_, r, tag)| (r, tag))
+}
+
+/// True when `latest` is a testing build.
+pub fn is_testing_version(version: &str) -> bool {
+    BuildVersion::parse(version).is_some_and(|v| !v.is_release)
+}
+
+/// True when `latest` is newer than `current`, placing testing builds between releases
+/// ("0.37.0-test.212" -> "0.37.0-test.213" -> "0.37.0"); other versions as [`is_newer`].
+pub fn is_newer_build(current: Option<&str>, latest: Option<&str>) -> bool {
+    if let (Some(c), Some(l)) = (
+        current.and_then(BuildVersion::parse),
+        latest.and_then(BuildVersion::parse),
+    ) {
+        return l > c;
+    }
+    is_newer(current, latest)
+}
+
+/// The release the Testing channel offers over `current`: the newest of the releases and
+/// testing builds, when it is newer.
+pub fn pick_testing_update<'a>(current: &str, releases: &'a [Release]) -> Option<&'a Release> {
+    let (release, tag) = newest_with_testing(releases)?;
+    is_newer_build(Some(current), Some(&tag)).then_some(release)
 }
 
 /// The runtime identifier used to match a release asset ("linux-x64").
@@ -339,11 +415,35 @@ pub fn start_self_update(install_dir: &Path) -> Option<String> {
 pub struct AppUpdateService {
     repo: RepositoryConfig,
     github: GitHubClient,
+    channel: UpdateChannel,
 }
 
 impl AppUpdateService {
     pub fn new(repo: RepositoryConfig, github: GitHubClient) -> Self {
-        Self { repo, github }
+        Self {
+            repo,
+            github,
+            channel: UpdateChannel::Stable,
+        }
+    }
+
+    /// Which releases to consider. Stable (the default) is the latest release only.
+    pub fn with_channel(mut self, channel: UpdateChannel) -> Self {
+        self.channel = channel;
+        self
+    }
+
+    /// The release this channel offers, newest first by the channel's rules; `None` when
+    /// there is none. Stable asks for the latest release, as always.
+    fn offered_release(&self) -> Result<Option<Release>> {
+        let cancel = CancelToken::new();
+        match self.channel {
+            UpdateChannel::Stable => Ok(Some(self.github.latest_release(&self.repo, &cancel)?)),
+            UpdateChannel::Testing => {
+                let releases = self.github.releases(&self.repo, &cancel)?;
+                Ok(newest_with_testing(&releases).map(|(r, _)| r.clone()))
+            }
+        }
     }
 
     /// URL of the releases page, for the "open releases" action.
@@ -370,24 +470,34 @@ impl AppUpdateService {
                 current_version: current,
                 latest_version: None,
                 update_available: false,
+                latest_is_testing: false,
             };
         }
-        match self.github.latest_release(&self.repo, &CancelToken::new()) {
-            Ok(release) => {
+        match self.offered_release() {
+            Ok(Some(release)) => {
                 let latest = normalize_version(release.tag_name.as_deref());
-                let update_available = is_newer(Some(&current), latest.as_deref());
+                let update_available = is_newer_build(Some(&current), latest.as_deref());
                 AppUpdateCheck {
+                    latest_is_testing: update_available
+                        && latest.as_deref().is_some_and(is_testing_version),
                     current_version: current,
                     latest_version: latest,
                     update_available,
                 }
             }
+            Ok(None) => AppUpdateCheck {
+                current_version: current,
+                latest_version: None,
+                update_available: false,
+                latest_is_testing: false,
+            },
             Err(e) => {
                 log!("[AppUpdate] Check failed: {e}");
                 AppUpdateCheck {
                     current_version: current,
                     latest_version: None,
                     update_available: false,
+                    latest_is_testing: false,
                 }
             }
         }
@@ -408,9 +518,9 @@ impl AppUpdateService {
                 size: None,
             }));
         }
-        let release = self
-            .github
-            .latest_release(&self.repo, &CancelToken::new())?;
+        let Some(release) = self.offered_release()? else {
+            return Ok(None);
+        };
         let found: Option<&Asset> = release.assets.iter().find(|a| {
             a.name
                 .to_ascii_lowercase()

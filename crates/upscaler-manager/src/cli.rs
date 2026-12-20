@@ -680,8 +680,13 @@ fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
         print_json(&info);
     } else if info.update_available {
         println!(
-            "Version {} is available (you have {}). {}",
+            "Version {} is available{} (you have {}). {}",
             info.latest_version.as_deref().unwrap_or("?"),
+            if info.latest_is_testing {
+                " (testing build, not recommended)"
+            } else {
+                ""
+            },
             info.current_version,
             info.releases_url
         );

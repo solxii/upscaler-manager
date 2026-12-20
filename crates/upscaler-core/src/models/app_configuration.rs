@@ -125,6 +125,48 @@ impl Default for ScanSourcesConfig {
     }
 }
 
+/// Which app releases the update check offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum UpdateChannel {
+    /// Releases only.
+    #[default]
+    Stable,
+    /// Releases and testing builds (pre-releases), whichever is newest. Not recommended.
+    Testing,
+}
+
+impl UpdateChannel {
+    pub fn is_stable(&self) -> bool {
+        *self == Self::Stable
+    }
+
+    /// The config text, which the UI also uses.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Stable => "Stable",
+            Self::Testing => "Testing",
+        }
+    }
+
+    /// Anything that is not "Testing" (case aside) is Stable, so a value written by a
+    /// later version never makes the config unreadable.
+    pub fn parse(text: &str) -> Self {
+        if text.trim().eq_ignore_ascii_case("testing") {
+            Self::Testing
+        } else {
+            Self::Stable
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for UpdateChannel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        // Any JSON value, so a wrong type reads as Stable too.
+        let v = serde_json::Value::deserialize(d)?;
+        Ok(v.as_str().map(Self::parse).unwrap_or_default())
+    }
+}
+
 /// Root configuration (config.json in the app-data folder).
 ///
 /// Unknown properties are ignored on load; null properties are omitted on save, as
@@ -165,6 +207,10 @@ pub struct AppConfiguration {
     /// when off.
     #[serde(skip_serializing_if = "is_true")]
     pub check_app_updates: bool,
+    /// Which app releases the update check offers. Stable unless the user chose Testing.
+    /// New in the Rust app; only written when it is not Stable.
+    #[serde(skip_serializing_if = "UpdateChannel::is_stable")]
+    pub update_channel: UpdateChannel,
     /// List component releases (OptiScaler, fakenvapi, ...) from GitHub on its own.
     /// When off, the lists come from the local caches until the user asks. New in the
     /// Rust app, on by default.
@@ -268,6 +314,7 @@ impl Default for AppConfiguration {
             gamepad_navigation: true,
             swap_repository_downloads: true,
             check_app_updates: true,
+            update_channel: UpdateChannel::Stable,
             check_component_releases: true,
             download_cover_art: true,
             source_opti_scaler_extras: true,

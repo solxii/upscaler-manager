@@ -47,6 +47,8 @@ impl Asset {
 pub struct Release {
     pub tag_name: Option<String>,
     pub prerelease: bool,
+    /// Unpublished; GitHub only shows these to people who can push.
+    pub draft: bool,
     pub assets: Vec<Asset>,
 }
 
