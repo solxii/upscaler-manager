@@ -75,33 +75,6 @@ component Choice inherits HorizontalLayout {
     }
 }
 
-// A setting with more options than fit as buttons: pressing it moves to the next one.
-component Cycle inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> value;
-    in property <int> nav-id;
-    padding: 14px;
-    padding-left: 18px;
-    spacing: 8px;
-    Text {
-        text: root.title;
-        font-family: Theme.sans;
-        font-size: Theme.s(15px);
-        color: Theme.text;
-        vertical-alignment: center;
-    }
-    Rectangle { }
-    Btn {
-        nav-id: root.nav-id;
-        text: root.value + "   \u{203A}";
-        group: 5;
-        label: root.title + ": " + root.value + ". Press for the next choice.";
-        description: "Press for the next choice";
-        font: Theme.s(14px);
-        pad: 14px;
-    }
-}
-
 export component SettingsPage inherits Rectangle {
     in property <[ChoiceItem]> themes;
     in property <[ChoiceItem]> text-sizes;
@@ -111,15 +84,6 @@ export component SettingsPage inherits Rectangle {
     in property <string> version;
     in property <bool> pad-on;
     in property <[ChoiceItem]> overlay-keys;
-    in property <[ChoiceItem]> def-versions;
-    in property <string> def-source;
-    in property <string> def-profile;
-    in property <string> def-upscaler;
-    in property <[ChoiceItem]> recipe-tabs;
-    in property <bool> recipe-can-add;
-    in property <bool> recipe-is-default;
-    in property <bool> recipe-can-delete;
-    in-out property <string> recipe-name;
     in property <string> unused-label;
     in property <bool> unused-enabled;
     in property <bool> unused-armed;
@@ -177,123 +141,6 @@ export component SettingsPage inherits Rectangle {
                         Choice {
                             title: "Text size";
                             choices: root.text-sizes;
-                        }
-                    }
-                }
-            }
-            Section {
-                title: "Recipes";
-                Text {
-                    text: "A recipe is what Install writes into a game when nothing is changed on its page. The one marked \u{2605} is the default; the others are in the arrow menu next to Install. Customise on a game changes it for that game only.";
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.s(14px);
-                    color: Theme.muted;
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 8px;
-                    for c in root.recipe-tabs: Btn {
-                        nav-id: c.id;
-                        text: c.label;
-                        group: 5;
-                        on: c.on;
-                        checkable: true;
-                        checked: c.on;
-                        label: "Recipe " + c.label;
-                        font: Theme.s(14px);
-                        pad: 14px;
-                    }
-                    if root.recipe-can-add: Btn {
-                        nav-id: Ids.set-rcp-new;
-                        text: "+ New recipe";
-                        group: 5;
-                        kind: 2;
-                        font: Theme.s(14px);
-                        description: "A copy of the recipe shown below, under a new name";
-                    }
-                }
-                Panel {
-                    VerticalLayout {
-                        HorizontalLayout {
-                            padding: 14px;
-                            padding-left: 18px;
-                            spacing: 16px;
-                            Text {
-                                text: "Name";
-                                font-family: Theme.sans;
-                                font-size: Theme.s(15px);
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                min-width: Theme.s(120px);
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                SearchField {
-                                    nav-id: Ids.set-rcp-name;
-                                    label: "Recipe name";
-                                    placeholder: "Recipe name";
-                                    text <=> root.recipe-name;
-                                }
-                            }
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Choice {
-                            title: "OptiScaler";
-                            choices: root.def-versions;
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Cycle {
-                            title: "FSR 4 files";
-                            value: root.def-source;
-                            nav-id: Ids.set-def-src;
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Cycle {
-                            title: "Upscaler";
-                            value: root.def-upscaler;
-                            nav-id: Ids.set-rcp-up;
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Cycle {
-                            title: "OptiScaler.ini";
-                            value: root.def-profile;
-                            nav-id: Ids.set-def-profile;
-                        }
-                        if !root.recipe-is-default || root.recipe-can-delete: Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        if !root.recipe-is-default || root.recipe-can-delete: HorizontalLayout {
-                            padding: 14px;
-                            padding-left: 18px;
-                            spacing: 12px;
-                            alignment: end;
-                            if root.recipe-can-delete: Btn {
-                                nav-id: Ids.set-rcp-delete;
-                                text: "Delete recipe";
-                                group: 5;
-                                kind: 3;
-                            }
-                            if !root.recipe-is-default: Btn {
-                                nav-id: Ids.set-rcp-default;
-                                text: "Make it the default";
-                                group: 5;
-                                kind: 1;
-                            }
                         }
                     }
                 }

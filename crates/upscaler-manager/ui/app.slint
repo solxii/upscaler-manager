@@ -11,7 +11,8 @@ import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
 import { SettingsPage, DoctorPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem } from "types.slint";
+import { RecipesPage } from "recipes.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Nav }
@@ -74,15 +75,8 @@ export component AppWindow inherits Window {
     in property <string> update-apply-label;
     in property <bool> pad-on;
     in property <[ChoiceItem]> overlay-keys;
-    in property <[ChoiceItem]> def-versions;
-    in property <string> def-source;
-    in property <string> def-profile;
-    in property <string> def-upscaler;
-    in property <[ChoiceItem]> recipe-tabs;
-    in property <bool> recipe-can-add;
-    in property <bool> recipe-is-default;
-    in property <bool> recipe-can-delete;
     in-out property <string> recipe-name;
+    in property <RecipesData> recipes;
     in property <string> unused-label;
     in property <bool> unused-enabled;
     in property <bool> unused-armed;
@@ -132,11 +126,15 @@ export component AppWindow inherits Window {
                 show-hints: true;
             }
             Rectangle {
+                if root.screen == 0 && root.section == 4: RecipesPage {
+                    data: root.recipes;
+                    name <=> root.recipe-name;
+                }
                 if root.screen == 0 && root.section == 3: DoctorPage {
                     lines: root.doctor-lines;
                     summary: root.doctor-summary;
                 }
-                if root.screen == 0 && root.section != 3 && root.view == 0: Gallery {
+                if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
                     games: root.games;
                     hero: root.hero;
                     tags: root.hero-tags;
@@ -154,7 +152,7 @@ export component AppWindow inherits Window {
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
                 }
-                if root.screen == 0 && root.section != 3 && root.view == 1: Grid {
+                if root.screen == 0 && root.section < 3 && root.view == 1: Grid {
                     games: root.games;
                     sel: root.hero;
                     tags: root.hero-tags;
@@ -176,7 +174,7 @@ export component AppWindow inherits Window {
                         root.grid-columns(n);
                     }
                 }
-                if root.screen == 0 && root.section != 3 && root.view == 2: ListView {
+                if root.screen == 0 && root.section < 3 && root.view == 2: ListView {
                     games: root.games;
                     search-placeholder: root.search-placeholder;
                     search <=> root.search;
@@ -196,20 +194,7 @@ export component AppWindow inherits Window {
                     tags: root.page.tags;
                     subtitle: root.page.subtitle;
                     installed-label: root.page.installed-label;
-                    ver-chan: root.page.ver-chan;
-                    ver-kind: root.page.ver-kind;
-                    ver-name: root.page.ver-name;
-                    ver-open: root.page.ver-open;
-                    chips: root.page.chips;
-                    versions: root.page.versions;
-                    upscaler: root.page.upscaler;
-                    show-fsr: root.page.show-fsr;
-                    src-name: root.page.src-name;
-                    src-open: root.page.src-open;
-                    sources: root.page.sources;
-                    adv-open: root.page.adv-open;
-                    adv-summary: root.page.adv-summary;
-                    adv: root.page.adv;
+                    choices: root.page.choices;
                     primary: root.page.primary;
                     menu: root.menu;
                     menu-open: root.menu-open;
@@ -218,7 +203,6 @@ export component AppWindow inherits Window {
                     files-note: root.page.files-note;
                     notice: root.page.notice;
                     notice-kind: root.page.notice-kind;
-                    upscaler-note: root.page.upscaler-note;
                     swaps: root.page.swaps;
                     swaps-note: root.page.swaps-note;
                 }
@@ -233,15 +217,6 @@ export component AppWindow inherits Window {
                     update-apply-label: root.update-apply-label;
                     pad-on: root.pad-on;
                     overlay-keys: root.overlay-keys;
-                    def-versions: root.def-versions;
-                    def-source: root.def-source;
-                    def-profile: root.def-profile;
-                    def-upscaler: root.def-upscaler;
-                    recipe-tabs: root.recipe-tabs;
-                    recipe-can-add: root.recipe-can-add;
-                    recipe-is-default: root.recipe-is-default;
-                    recipe-can-delete: root.recipe-can-delete;
-                    recipe-name <=> root.recipe-name;
                     unused-label: root.unused-label;
                     unused-enabled: root.unused-enabled;
                     unused-armed: root.unused-armed;
@@ -256,7 +231,8 @@ export component AppWindow inherits Window {
             Footer {
                 avail: root.width;
                 screen: root.screen;
-                filters: root.screen == 1 || (root.screen == 0 && root.view != 0);
+                games: root.screen != 0 || root.section < 3;
+                filters: root.screen == 1 || (root.screen == 0 && root.section < 3 && root.view != 0);
                 status: root.status;
             }
         }

@@ -307,8 +307,8 @@ fn advanced_rows(profiles: &[String]) -> Vec<AdvDef> {
     ]
 }
 
-/// State of the game page.
-#[derive(Debug)]
+/// State of the game page (and of the recipe editor).
+#[derive(Debug, Clone)]
 pub struct Page {
     pub game: usize,
     pub ver_open: bool,
@@ -566,30 +566,6 @@ pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>) -> Vec<SwapRow> {
     rows
 }
 
-/// What a quick install does: the default version, FSR 4 files and profile from Settings,
-/// every other switch at its default. There is no per-game automation beyond this.
-pub fn default_request(game_id: &str, opts: &Options) -> InstallRequest {
-    let mut r = InstallRequest {
-        game: game_id.to_string(),
-        version: opts.default_version.clone(),
-        upscaler: opts
-            .upscalers
-            .get(opts.default_upscaler)
-            .copied()
-            .unwrap_or_else(upscaler_choice::auto)
-            .id
-            .to_string(),
-        profile: opts
-            .default_profile
-            .checked_sub(1)
-            .and_then(|i| opts.profiles.get(i))
-            .cloned(),
-        ..Default::default()
-    };
-    apply_source(&mut r, opts.sources.get(opts.default_source), opts);
-    r
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,13 +630,18 @@ mod tests {
             o.sources[o.default_source].kind,
             SourceKind::Driver(_)
         ));
-        let r = default_request("steam:1", &o);
+        let r = Page::new(0, &o).request("steam:1", None, &o);
         assert_eq!(r.backend, BackendKind::Default);
         assert_eq!(r.driver_files.len(), 2);
         assert_eq!(r.version, None);
         let o = opts(false);
         assert_eq!(o.sources[o.default_source].kind, SourceKind::OptiScaler);
-        assert!(default_request("steam:1", &o).driver_files.is_empty());
+        assert!(
+            Page::new(0, &o)
+                .request("steam:1", None, &o)
+                .driver_files
+                .is_empty()
+        );
     }
 
     #[test]

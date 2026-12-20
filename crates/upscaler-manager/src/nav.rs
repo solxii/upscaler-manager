@@ -18,6 +18,7 @@ pub mod ids {
     pub const VIEW_GRID: Id = 6;
     pub const VIEW_LIST: Id = 7;
     pub const SETTINGS: Id = 8;
+    pub const SEC_RECIPES: Id = 9;
     pub const HERO_MAIN: Id = 100;
     pub const HERO_DROP: Id = 101;
     pub const HERO_CUSTOMISE: Id = 102;
@@ -66,17 +67,13 @@ pub mod ids {
     pub const SET_WELCOME: Id = 624;
     pub const SET_UNUSED: Id = 625;
     pub const SET_PAD: Id = 630;
-    /// Default install version choices: SET_DEF_VER + 0..4.
-    pub const SET_DEF_VER: Id = 660;
-    pub const SET_DEF_SRC: Id = 665;
-    pub const SET_DEF_PROFILE: Id = 666;
-    pub const SET_RCP_UP: Id = 667;
-    /// Recipe tabs: SET_RCP + 0..7.
-    pub const SET_RCP: Id = 670;
-    pub const SET_RCP_NEW: Id = 677;
-    pub const SET_RCP_NAME: Id = 680;
-    pub const SET_RCP_DEFAULT: Id = 681;
-    pub const SET_RCP_DELETE: Id = 682;
+    /// Recipe cards in the Recipes section: RCP + 0..7.
+    pub const RCP: Id = 670;
+    pub const RCP_NEW: Id = 677;
+    pub const RCP_NAME: Id = 680;
+    pub const RCP_DEFAULT: Id = 681;
+    pub const RCP_DELETE: Id = 682;
+    pub const RCP_DUP: Id = 683;
     pub const WELCOME_PAD: Id = 710;
     pub const WELCOME_GO: Id = 711;
     /// Overlay key choices: SET_KEY + 0..9.
@@ -374,6 +371,7 @@ mod tests {
             ("SEC_INSTALLED", ids::SEC_INSTALLED),
             ("SEC_UPDATES", ids::SEC_UPDATES),
             ("SEC_DOCTOR", ids::SEC_DOCTOR),
+            ("SEC_RECIPES", ids::SEC_RECIPES),
             ("VIEW_GALLERY", ids::VIEW_GALLERY),
             ("VIEW_GRID", ids::VIEW_GRID),
             ("VIEW_LIST", ids::VIEW_LIST),
@@ -408,13 +406,11 @@ mod tests {
             ("SET_PAD", ids::SET_PAD),
             ("SET_WELCOME", ids::SET_WELCOME),
             ("SET_UNUSED", ids::SET_UNUSED),
-            ("SET_DEF_SRC", ids::SET_DEF_SRC),
-            ("SET_DEF_PROFILE", ids::SET_DEF_PROFILE),
-            ("SET_RCP_UP", ids::SET_RCP_UP),
-            ("SET_RCP_NEW", ids::SET_RCP_NEW),
-            ("SET_RCP_NAME", ids::SET_RCP_NAME),
-            ("SET_RCP_DEFAULT", ids::SET_RCP_DEFAULT),
-            ("SET_RCP_DELETE", ids::SET_RCP_DELETE),
+            ("RCP_NEW", ids::RCP_NEW),
+            ("RCP_NAME", ids::RCP_NAME),
+            ("RCP_DEFAULT", ids::RCP_DEFAULT),
+            ("RCP_DELETE", ids::RCP_DELETE),
+            ("RCP_DUP", ids::RCP_DUP),
             ("WELCOME_PAD", ids::WELCOME_PAD),
             ("WELCOME_GO", ids::WELCOME_GO),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),

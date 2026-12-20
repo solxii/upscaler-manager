@@ -52,11 +52,8 @@ export struct DeviceInfo { name: string, gpu: string, battery: string }
 export struct Recipe { title: string, line: string, detail: string }
 
 // Everything the game page shows, in one piece so Rust can replace it in one go.
-export struct PageData {
-    game: GameItem,
-    tags: [TagItem],
-    subtitle: string,
-    installed-label: string,
+// The install choices, for the game page and the recipe editor.
+export struct ChoiceData {
     ver-chan: string,
     ver-kind: int,
     ver-name: string,
@@ -71,6 +68,15 @@ export struct PageData {
     adv-open: bool,
     adv-summary: string,
     adv: [AdvItem],
+    upscaler-note: string,
+}
+
+export struct PageData {
+    game: GameItem,
+    tags: [TagItem],
+    subtitle: string,
+    installed-label: string,
+    choices: ChoiceData,
     primary: string,
     checks: [CheckItem],
     files: string,
@@ -79,7 +85,25 @@ export struct PageData {
     notice: string,
     notice-kind: int,
     busy: bool,
-    upscaler-note: string,
     swaps: [SwapItem],
     swaps-note: string,
+}
+
+export struct RecipeCard {
+    id: int,
+    name: string,
+    // What it writes, in one line.
+    line: string,
+    is-default: bool,
+    // Open in the editor.
+    on: bool,
+}
+
+export struct RecipesData {
+    cards: [RecipeCard],
+    is-default: bool,
+    can-add: bool,
+    can-delete: bool,
+    delete-armed: bool,
+    choices: ChoiceData,
 }

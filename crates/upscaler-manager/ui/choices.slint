@@ -1,0 +1,429 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// The install choices: OptiScaler version, upscaler, FSR 4 files and the advanced switches.
+// Shared by the game page and the recipe editor.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { ChoiceData } from "types.slint";
+import { NavItem, Tag, Btn, Chevron, CheckMark } from "widgets.slint";
+
+// A 54px row: name on the left, value in the middle, hint or controls on the right.
+component SetupRow inherits NavItem {
+    in property <string> title;
+    in property <string> value;
+    in property <string> tag;
+    in property <int> tag-kind;
+    in property <bool> mono-value;
+    in property <string> trailing;
+    in property <bool> expandable: true;
+    in property <bool> open;
+    height: Theme.s(54px);
+    border-radius: 4px;
+    background: self.hovered ? Theme.surface-2 : Theme.surface;
+    accessible-expandable: expandable;
+    accessible-expanded: open;
+    label: title + ": " + (tag != "" ? tag + " " : "") + value;
+    description: trailing;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 16px;
+        Text {
+            width: Theme.s(150px);
+            text: root.title;
+            font-family: Theme.sans;
+            font-size: Theme.s(15px);
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            alignment: start;
+            if root.tag != "": Tag {
+                text: root.tag;
+                kind: root.tag-kind;
+                upper: true;
+                font: Theme.s(11px);
+                pad-x: 8px;
+                pad-y: 2px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.value;
+                font-family: root.mono-value ? Theme.mono : Theme.sans;
+                font-weight: 600;
+                font-size: root.mono-value ? Theme.s(15px) : Theme.s(16px);
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.trailing;
+            font-family: Theme.sans;
+            font-size: Theme.s(13px);
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Choices inherits VerticalLayout {
+    in property <ChoiceData> c;
+    in property <int> group;
+    spacing: 8px;
+    SetupRow {
+        group: root.group;
+        nav-id: Ids.ver-row;
+        title: "OptiScaler";
+        tag: root.c.ver-chan;
+        tag-kind: root.c.ver-kind;
+        value: root.c.ver-name;
+        mono-value: true;
+        trailing: root.c.ver-open ? "Close \u{25B4}" : "Change \u{25BE}";
+        open: root.c.ver-open;
+    }
+    if root.c.ver-open: Rectangle {
+        background: Theme.inset;
+        border-radius: 4px;
+        height: vcol.preferred-height + 20px;
+        vcol := VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: "L2";
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(11px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                for c in root.c.chips: Btn {
+                    nav-id: c.id;
+                    text: c.label;
+                    group: root.group;
+                    on: c.on;
+                    checkable: true;
+                    checked: c.on;
+                    height: Theme.s(32px);
+                    pad: 14px;
+                    font: Theme.s(14px);
+                    border-color: c.on ? Theme.cobalt : Theme.border;
+                }
+                Text {
+                    text: "R2";
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(11px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                Text {
+                    text: "Newest first";
+                    font-family: Theme.sans;
+                    font-size: Theme.s(12px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                for v in root.c.versions: NavItem {
+                    nav-id: v.id;
+                    group: root.group;
+                    label: v.chan + " " + v.name + ", " + v.date + (v.note != "" ? ", " + v.note : "");
+                    checkable: true;
+                    checked: v.picked;
+                    height: Theme.s(36px);
+                    border-radius: 4px;
+                    ring-gap: 0px;
+                    background: v.picked ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 22px;
+                            if v.picked: CheckMark {
+                                size: 12px;
+                            }
+                        }
+                        Text {
+                            width: Theme.s(78px);
+                            text: v.chan.to-uppercase();
+                            font-family: Theme.mono;
+                            font-weight: 600;
+                            letter-spacing: 0.8px;
+                            font-size: Theme.s(11px);
+                            color: Theme.tag-fg(v.kind);
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: v.name;
+                            font-family: Theme.mono;
+                            font-size: Theme.s(14px);
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: v.note;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(12px);
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: v.date;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(12px);
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: Theme.s(54px);
+        background: Theme.surface;
+        border-radius: 4px;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 10px;
+            spacing: 16px;
+            Text {
+                width: Theme.s(150px);
+                text: "Upscaler";
+                font-family: Theme.sans;
+                font-size: Theme.s(15px);
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.c.upscaler;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(16px);
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: "Upscaler: " + root.c.upscaler;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: end;
+                NavItem {
+                    nav-id: Ids.up-prev;
+                    label: "Previous upscaler";
+                    group: root.group;
+                    width: Theme.s(36px);
+                    height: Theme.s(36px);
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: self.hovered ? Theme.surface-2 : Theme.surface;
+                    Chevron {
+                        direction: 2;
+                        stroke: Theme.text-2;
+                    }
+                }
+                NavItem {
+                    nav-id: Ids.up-next;
+                    label: "Next upscaler";
+                    group: root.group;
+                    width: Theme.s(36px);
+                    height: Theme.s(36px);
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: self.hovered ? Theme.surface-2 : Theme.surface;
+                    Chevron {
+                        direction: 3;
+                        stroke: Theme.text-2;
+                    }
+                }
+            }
+        }
+    }
+    if root.c.upscaler-note != "": Text {
+        text: root.c.upscaler-note;
+        font-family: Theme.sans;
+        font-size: Theme.s(13px);
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    if root.c.show-fsr: SetupRow {
+        group: root.group;
+        nav-id: Ids.src-row;
+        title: "FSR 4 from";
+        value: root.c.src-name;
+        trailing: root.c.src-open ? "Close \u{25B4}" : "Change \u{25BE}";
+        open: root.c.src-open;
+    }
+    if root.c.show-fsr && root.c.src-open: Rectangle {
+        background: Theme.inset;
+        border-radius: 4px;
+        height: scol.preferred-height + 12px;
+        scol := VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            for s in root.c.sources: NavItem {
+                nav-id: s.id;
+                group: root.group;
+                label: s.label + ", " + s.sub;
+                checkable: true;
+                checked: s.picked;
+                height: Theme.s(34px);
+                border-radius: 4px;
+                ring-gap: 0px;
+                background: s.picked ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 22px;
+                        if s.picked: CheckMark {
+                            size: 12px;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: s.label;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(14px);
+                        color: s.picked ? Theme.text : Theme.text-2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: s.sub;
+                        font-family: Theme.mono;
+                        font-size: Theme.s(12px);
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    if root.c.show-fsr: Rectangle {
+        height: Theme.s(54px);
+        background: Theme.surface;
+        border-radius: 4px;
+        accessible-role: text;
+        accessible-label: "FSR version: the newest the game and OptiScaler can use";
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 16px;
+            Text {
+                width: Theme.s(150px);
+                text: "FSR version";
+                font-family: Theme.sans;
+                font-size: Theme.s(15px);
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "Newest it can use";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(16px);
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+    }
+    // Advanced
+    NavItem {
+        nav-id: Ids.adv-row;
+        group: root.group;
+        height: Theme.s(48px);
+        border-radius: 4px;
+        accessible-expandable: true;
+        accessible-expanded: root.c.adv-open;
+        label: "Advanced. " + root.c.adv-summary;
+        background: self.hovered ? Theme.surface : transparent;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 12px;
+            Text {
+                text: "Advanced";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(15px);
+                color: Theme.text-2;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.c.adv-summary;
+                font-family: Theme.sans;
+                font-size: Theme.s(13px);
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.c.adv-open ? "Hide \u{25B4}" : "Show \u{25BE}";
+                font-family: Theme.sans;
+                font-size: Theme.s(13px);
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.c.adv-open: VerticalLayout {
+        spacing: 6px;
+        for r in root.c.adv: NavItem {
+            nav-id: r.id;
+            group: root.group;
+            height: Theme.s(48px);
+            border-radius: 4px;
+            label: r.group + ": " + r.label + ", " + r.value;
+            description: "Press to change";
+            background: self.hovered ? Theme.surface-2 : Theme.surface;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 16px;
+                Text {
+                    width: Theme.s(150px);
+                    text: r.group;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(13px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.label;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(15px);
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: r.value;
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(14px);
+                    color: r.tone == 1 ? Theme.tag-fg(1) : r.tone == 2 ? Theme.muted : Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

@@ -324,6 +324,9 @@ pub struct InstallRecipe {
     /// An upscaler choice id; null lets OptiScaler pick.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upscaler: Option<String>,
+    /// The advanced switches that are not at their default, by name ("Fakenvapi": 1).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub advanced: std::collections::BTreeMap<String, usize>,
 }
 
 impl AppConfiguration {
@@ -342,6 +345,7 @@ impl AppConfiguration {
             profile: Some(self.default_profile_name.clone())
                 .filter(|p| p != Self::DEFAULT_PROFILE_NAME),
             upscaler: None,
+            advanced: Default::default(),
         }]
     }
 }

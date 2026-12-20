@@ -1,0 +1,185 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Recipes: named sets of install choices. The default one is what Install writes; the
+// others are offered next to it. The editor uses the same rows as a game's page.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { RecipesData } from "types.slint";
+import { NavItem, MonoLabel, Tag, Btn, RevealFlick, SearchField } from "widgets.slint";
+import { Choices } from "choices.slint";
+
+export component RecipesPage inherits Rectangle {
+    in property <RecipesData> data;
+    in-out property <string> name;
+    property <length> list-w: Theme.s(330px);
+
+    // Recipe list
+    RevealFlick {
+        x: 48px;
+        y: 24px;
+        width: root.list-w;
+        height: parent.height - 24px;
+        group: 7;
+        content-height: lcol.preferred-height + 16px;
+        interactive: false;
+        accessible-role: list;
+        accessible-label: "Recipes";
+        lcol := VerticalLayout {
+            y: 0px;
+            x: 4px;
+            width: parent.width - 8px;
+            height: self.preferred-height;
+            spacing: 10px;
+            Text {
+                text: "Recipes";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(28px);
+                color: Theme.text;
+                accessible-role: text;
+            }
+            Text {
+                text: "A recipe is what Install writes into a game. The default is used by Install and quick install; the others are in the menu next to Install.";
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.s(14px);
+                color: Theme.muted;
+            }
+            Rectangle {
+                height: 4px;
+            }
+            for c in root.data.cards: NavItem {
+                nav-id: c.id;
+                group: 7;
+                label: c.name + (c.is-default ? ", default" : "") + ". " + c.line;
+                checkable: true;
+                checked: c.on;
+                height: card.preferred-height;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: c.on ? Theme.cobalt : Theme.border;
+                background: c.on ? Theme.selected : self.hovered ? Theme.surface-2 : Theme.surface;
+                card := VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: c.name;
+                            font-family: Theme.sans;
+                            font-weight: 600;
+                            font-size: Theme.s(16px);
+                            color: Theme.text;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        if c.is-default: Tag {
+                            text: "Default";
+                            kind: 1;
+                            font: Theme.s(11px);
+                            pad-x: 8px;
+                            pad-y: 2px;
+                        }
+                    }
+                    Text {
+                        text: c.line;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(13px);
+                        color: Theme.muted;
+                    }
+                }
+            }
+            if root.data.can-add: HorizontalLayout {
+                alignment: start;
+                Btn {
+                    nav-id: Ids.rcp-new;
+                    text: "+ New recipe";
+                    group: 7;
+                    pad: 14px;
+                    font: Theme.s(14px);
+                    description: "Starts from OptiScaler's defaults";
+                }
+            }
+        }
+    }
+
+    // Editor
+    RevealFlick {
+        x: 48px + root.list-w + 32px;
+        y: 24px;
+        width: parent.width - self.x - 48px;
+        height: parent.height - 24px;
+        group: 8;
+        content-height: ecol.preferred-height + 24px;
+        interactive: false;
+        accessible-role: list;
+        accessible-label: "Recipe";
+        ecol := VerticalLayout {
+            y: 0px;
+            x: 4px;
+            width: parent.width - 16px;
+            height: self.preferred-height;
+            spacing: 8px;
+            MonoLabel {
+                raw: root.data.is-default ? "Default recipe" : "Recipe";
+                font-size: Theme.s(12px);
+            }
+            SearchField {
+                nav-id: Ids.rcp-name;
+                group: 8;
+                label: "Recipe name";
+                placeholder: "Name this recipe";
+                text <=> root.name;
+                height: Theme.s(46px);
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                padding-top: 4px;
+                padding-bottom: 8px;
+                if !root.data.is-default: Btn {
+                    nav-id: Ids.rcp-default;
+                    text: "Make it the default";
+                    group: 8;
+                    kind: 1;
+                    pad: 16px;
+                    description: "Install and quick install will write this recipe";
+                }
+                if root.data.can-add: Btn {
+                    nav-id: Ids.rcp-dup;
+                    text: "Duplicate";
+                    group: 8;
+                    pad: 16px;
+                }
+                if root.data.can-delete: Btn {
+                    nav-id: Ids.rcp-delete;
+                    text: root.data.delete-armed ? "Press again to delete" : "Delete";
+                    group: 8;
+                    kind: 3;
+                    on: root.data.delete-armed;
+                    pad: 16px;
+                }
+                if root.data.is-default: Text {
+                    text: "Install and quick install write this recipe.";
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+            Choices {
+                c: root.data.choices;
+                group: 8;
+            }
+            Text {
+                text: "Changes are saved as you make them. Games keep what was installed until you install or update them again.";
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.s(13px);
+                color: Theme.muted;
+            }
+        }
+    }
+}

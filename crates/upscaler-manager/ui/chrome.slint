@@ -158,6 +158,13 @@ export component TopBar inherits Rectangle {
             }
             SectionTab {
                 y: (parent.height - self.height) / 2;
+                nav-id: Ids.sec-recipes;
+                text: "Recipes";
+                side: root.medium ? Theme.s(12px) : Theme.s(8px);
+                active: root.section == 4;
+            }
+            SectionTab {
+                y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-doctor;
                 text: "Doctor";
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);
@@ -369,6 +376,8 @@ component GlyphItem inherits HorizontalLayout {
 export component Footer inherits Rectangle {
     // 0 home, 1 game page, 2 settings
     in property <int> screen;
+    // Game actions (install, play, change view) apply: not in Recipes or Doctor.
+    in property <bool> games: true;
     in property <bool> filters;
     in property <string> status;
     // Hints keep their words only where there is room; the buttons themselves always stay.
@@ -394,14 +403,14 @@ export component Footer inherits Rectangle {
         if Nav.pad: HintItem {
             letter: "A";
             tint: Theme.pad-a;
-            text: root.screen == 1 ? "Choose" : root.screen == 2 ? "Change" : "Open";
+            text: root.screen == 1 || !root.games ? "Choose" : root.screen == 2 ? "Change" : "Open";
         }
-        if Nav.pad && root.screen != 2: HintItem {
+        if Nav.pad && root.screen != 2 && root.games: HintItem {
             letter: "X";
             tint: Theme.pad-x;
             text: root.screen == 1 ? "Reset" : "Install";
         }
-        if Nav.pad && root.screen != 2: HintItem {
+        if Nav.pad && root.screen != 2 && root.games: HintItem {
             letter: "Y";
             tint: Theme.pad-y;
             text: "Play";
@@ -419,7 +428,7 @@ export component Footer inherits Rectangle {
             keys: "L2 R2";
             text: root.labelled ? "Filters" : "";
         }
-        if Nav.pad && root.screen == 0: GlyphItem {
+        if Nav.pad && root.screen == 0 && root.games: GlyphItem {
             kind: 0;
             text: "Change view";
             labelled: root.labelled;
