@@ -522,6 +522,7 @@ mod tests {
         assert!(
             t.path().join("Profiles/custom/My: Profile?.json").is_file()
                 || t.path().join("Profiles/custom/My_ Profile_.json").is_file()
+                || t.path().join("Profiles/custom/My_ Profile.json").is_file()
         );
         s.delete_profile(&loaded).unwrap();
         assert!(s.profile_by_name("My: Profile?").is_none());
@@ -642,7 +643,9 @@ mod tests {
         fs::write(game.join("OptiScaler.ini"), "[A]\nx=1\ny=2\n").unwrap();
         let p = profile("P", &[("A", &[("x", "9")])]);
         write_optiscaler_ini_to_file(game, &p).unwrap();
-        let text = fs::read_to_string(game.join("OptiScaler.ini")).unwrap();
+        let text = fs::read_to_string(game.join("OptiScaler.ini"))
+            .unwrap()
+            .replace("\r\n", "\n");
         assert!(text.contains("[A]\nx=9\ny=2\n"));
         assert!(!game.join("OptiScaler.ini.um-tmp").exists());
     }

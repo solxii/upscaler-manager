@@ -410,7 +410,7 @@ pub(crate) fn install_file(src: &Path, dst: &Path) -> io::Result<()> {
     name.push(".um-tmp");
     let tmp = dst.with_file_name(name);
     let result = fs::copy(src, &tmp)
-        .and_then(|_| fs::File::open(&tmp)?.sync_all())
+        .and_then(|_| crate::backup::sync_file(&tmp))
         .and_then(|_| fs::rename(&tmp, dst));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

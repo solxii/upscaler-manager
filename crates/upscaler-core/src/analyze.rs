@@ -1151,6 +1151,7 @@ mod tests {
             game.dlss_path
                 .as_deref()
                 .unwrap()
+                .replace('\\', "/")
                 .ends_with("bin/nvngx_dlss.dll")
         );
         assert_eq!(game.dlss_frame_gen_version.as_deref(), Some("3.8.1.0"));
@@ -1174,6 +1175,8 @@ mod tests {
     fn names_are_matched_case_insensitively_and_dot_folders_are_skipped() {
         let d = TestDir::new();
         d.place("NvNgx_Dlss.dll", Some("3.7.0.0"));
+        // Windows skips folders by the hidden attribute instead, as the C# app did.
+        #[cfg(unix)]
         d.place(".hidden/libxess.dll", Some("1.3.0.0"));
         let game = d.analyze();
         assert_eq!(game.detected_components.len(), 1);

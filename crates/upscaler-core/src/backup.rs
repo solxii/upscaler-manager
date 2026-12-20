@@ -431,6 +431,12 @@ fn temp_path_for(dst: &Path) -> PathBuf {
     dst.with_file_name(name)
 }
 
+/// Flushes a file to disk. Opened for writing: Windows refuses to flush a read-only
+/// handle ("Access is denied").
+pub(crate) fn sync_file(path: &Path) -> std::io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
 /// Copies to a temp file beside `dst`, then renames over it. On failure nothing is
 /// left behind and `dst` is as it was.
 fn copy_atomic(src: &Path, dst: &Path) -> Result<(), BackupError> {
@@ -439,7 +445,7 @@ fn copy_atomic(src: &Path, dst: &Path) -> Result<(), BackupError> {
     }
     let tmp = temp_path_for(dst);
     let result = fs::copy(src, &tmp)
-        .and_then(|_| fs::File::open(&tmp)?.sync_all())
+        .and_then(|_| crate::backup::sync_file(&tmp))
         .and_then(|_| fs::rename(&tmp, dst));
     if let Err(e) = result {
         let _ = fs::remove_file(&tmp);
@@ -584,6 +590,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // Unix-style paths; a Windows path has a drive letter and hashes differently
     fn slug_matches_the_csharp_format() {
         // sha256("/games/some game/bin") first 8 hex, computed independently.
         let slug = compute_game_slug(Path::new("/Games/Some Game/bin/"));
@@ -605,6 +612,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn slug_of_root_is_just_the_hash() {
         assert!(compute_game_slug(Path::new("/")).starts_with('_'));
     }

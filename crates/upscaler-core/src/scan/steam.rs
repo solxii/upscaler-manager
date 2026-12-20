@@ -341,6 +341,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))] // Windows finds Steam through the registry
     fn native_and_flatpak_steam_are_both_read_and_flatpak_is_marked() {
         let home = tempfile::tempdir().unwrap();
         let native = library(home.path(), ".local/share/Steam", &[("1", "Native")]);
@@ -366,6 +367,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn two_roots_pointing_at_one_library_list_each_game_once() {
         let home = tempfile::tempdir().unwrap();
         let _steam = library(home.path(), ".local/share/Steam", &[("1", "One")]);

@@ -48,7 +48,7 @@ fn temp_path_for(dst: &Path) -> PathBuf {
 pub(crate) fn copy_atomic(src: &Path, dst: &Path) -> io::Result<()> {
     let tmp = temp_path_for(dst);
     let result = fs::copy(src, &tmp)
-        .and_then(|_| fs::File::open(&tmp)?.sync_all())
+        .and_then(|_| crate::backup::sync_file(&tmp))
         .and_then(|_| fs::rename(&tmp, dst));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

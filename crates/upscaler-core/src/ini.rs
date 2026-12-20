@@ -585,6 +585,13 @@ fn is_true(value: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The file as written, with Windows line endings folded so one expectation fits both.
+    fn read_lf(dir: &tempfile::TempDir) -> String {
+        fs::read_to_string(ini_path(dir))
+            .unwrap()
+            .replace("\r\n", "\n")
+    }
+
     fn ini_path(dir: &tempfile::TempDir) -> std::path::PathBuf {
         dir.path().join(INI_FILE_NAME)
     }
@@ -621,10 +628,7 @@ mod tests {
         set(&d, "FSR", "UpscalerIndex", "0");
         assert!(ini_path(&d).exists());
         assert_eq!(value_of(&d, "FSR", "UpscalerIndex").as_deref(), Some("0"));
-        assert_eq!(
-            fs::read_to_string(ini_path(&d)).unwrap(),
-            "[FSR]\nUpscalerIndex=0\n"
-        );
+        assert_eq!(read_lf(&d), "[FSR]\nUpscalerIndex=0\n");
     }
 
     #[test]
@@ -655,7 +659,7 @@ mod tests {
         assert_eq!(value_of(&d, "General", "Foo").as_deref(), Some("bar"));
         // New keys go straight after the header.
         assert_eq!(
-            fs::read_to_string(ini_path(&d)).unwrap(),
+            read_lf(&d),
             "[General]\nFoo=bar\n\n[FSR]\nUpscalerIndex=0\nFsr4Update=auto\n"
         );
     }
@@ -668,7 +672,7 @@ mod tests {
         assert_eq!(value_of(&d, "FSR", "Fsr4Update").as_deref(), Some("true"));
         assert_eq!(value_of(&d, "General", "Foo").as_deref(), Some("bar"));
         assert_eq!(
-            fs::read_to_string(ini_path(&d)).unwrap(),
+            read_lf(&d),
             "[General]\nFoo=bar\n\n[FSR]\nFsr4Update=true\n"
         );
     }
@@ -692,7 +696,7 @@ mod tests {
         fs::write(ini_path(&d), src).unwrap();
         set(&d, "A", "y", "9");
         assert_eq!(
-            fs::read_to_string(ini_path(&d)).unwrap(),
+            read_lf(&d),
             "; top\n\n[A]\n; note\nx=1\n#c\n\ny=9\n\n[B]\nz=3\n"
         );
     }
@@ -716,7 +720,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(ini_path(&d), "[A]\r\nx=1\r\n[B]\r\ny=2").unwrap();
         set(&d, "A", "x", "5");
-        let out = fs::read_to_string(ini_path(&d)).unwrap();
+        let out = read_lf(&d);
         assert_eq!(out, ["[A]", "x=5", "[B]", "y=2", ""].join(NEWLINE));
     }
 
@@ -727,7 +731,7 @@ mod tests {
         b.extend_from_slice(b"[A]\nx=1\n");
         fs::write(ini_path(&d), b).unwrap();
         set(&d, "A", "x", "2");
-        assert_eq!(fs::read_to_string(ini_path(&d)).unwrap(), "[A]\nx=2\n");
+        assert_eq!(read_lf(&d), "[A]\nx=2\n");
     }
 
     #[test]
@@ -735,10 +739,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(ini_path(&d), "").unwrap();
         set(&d, "A", "x", "1");
-        assert_eq!(
-            fs::read_to_string(ini_path(&d)).unwrap(),
-            "[A]\nx=1\n".replace('\n', NEWLINE)
-        );
+        assert_eq!(read_lf(&d), "[A]\nx=1\n".replace('\n', NEWLINE));
     }
 
     #[test]

@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::gpu::{GpuInfo, GpuVendor};
-use crate::models::{GamePlatform, LaunchInfo};
+use crate::models::GamePlatform;
+#[cfg(not(windows))]
+use crate::models::LaunchInfo;
 use crate::net::test_server::{Reply, Request, TestServer};
 use crate::paths::ScopedAppData;
 use crate::pe::test_data::{TEST_AMD64, build_pe};
@@ -196,6 +198,7 @@ fn scanning_lists_games_and_filters() {
 }
 
 #[test]
+#[cfg(not(windows))] // Windows starts launcher URLs through `cmd /C start`
 fn launch_commands_per_launcher() {
     let mk = |launcher: &str, id: &str, runner: Option<&str>, flatpak: bool| Game {
         launch: Some(LaunchInfo {

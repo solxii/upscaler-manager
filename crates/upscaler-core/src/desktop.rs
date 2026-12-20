@@ -474,6 +474,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // desktop entries are a Linux thing
     fn a_first_install_writes_the_entry_and_every_icon_and_a_second_changes_nothing() {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().join("share");

@@ -988,8 +988,8 @@ fn backup_paths_are_distinct_per_directory_and_safe() {
     let a = backup_relative_for("/g", "/g", "x.dll", "swaps");
     let b = backup_relative_for("/g", "/g/Engine/Binaries", "x.dll", "swaps");
     let c = backup_relative_for("/g", "/g/Engine_Binaries", "x.dll", "swaps");
-    assert_eq!(a, "swaps/root/x.dll");
-    assert_eq!(b, "swaps/Engine_Binaries/x.dll");
+    assert_eq!(a.replace('\\', "/"), "swaps/root/x.dll");
+    assert_eq!(b.replace('\\', "/"), "swaps/Engine_Binaries/x.dll");
     assert_eq!(b, c); // same slug is the C# behaviour; first-come directories are told apart by the record
     assert!(!backup_relative_for("/g", "/elsewhere/../..", "x.dll", "swaps").contains(".."));
 }
