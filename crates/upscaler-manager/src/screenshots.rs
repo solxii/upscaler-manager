@@ -1,5 +1,5 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-//! Developer tool: `upscaler-manager --screenshots DIR` renders the main screens to PNG files
+//! Developer tool: `UpscalerManager --screenshots DIR` renders the main screens to PNG files
 //! so they can be compared with the design mockups. Built only with `--features screenshots`.
 //! Run it on a display (Xvfb works): `SLINT_BACKEND=winit-software` keeps it independent of GL.
 
@@ -71,15 +71,21 @@ const STEPS: &[Step] = &[
         setup: |a| a.debug_theme(1),
     },
     Step {
+        name: "gallery-800",
+        size: (800, 600),
+        setup: |a| {
+            a.debug_theme(2);
+            a.debug_show(View::Gallery, 0);
+            a.debug_select("Stellar Blade");
+        },
+    },
+    Step {
         name: "game-dark",
         size: (1280, 800),
         setup: |a| {
             a.debug_theme(2);
             a.debug_show(View::Gallery, 0);
-            a.debug_open_game("Stellar Blade");
-            // Remove OptiScaler through the real menu so the page shows the "Install" state.
-            open_menu_and_pick(a, ids::GAME_DROP, 4);
-            a.command(Command::Activate);
+            a.debug_open_game("Cyberpunk 2077");
             a.debug_focus(ids::GAME_MAIN);
         },
     },
@@ -125,8 +131,20 @@ pub fn run(ui: &AppWindow, dir: PathBuf) {
         return;
     }
     key_check(ui);
-    step(ui.as_weak(), Rc::new(dir), 0);
+    wait_ready(ui.as_weak(), Rc::new(dir), 0);
     let _ = slint::run_event_loop();
+}
+
+/// Waits (developer tool only) until the fixture scan and the release cache are loaded.
+fn wait_ready(ui: slint::Weak<AppWindow>, dir: Rc<PathBuf>, tries: u32) {
+    let ready = with_app(|a| a.debug_ready()).unwrap_or(false);
+    if ready || tries > 100 {
+        step(ui, dir, 0);
+        return;
+    }
+    slint::Timer::single_shot(Duration::from_millis(200), move || {
+        wait_ready(ui, dir, tries + 1)
+    });
 }
 
 fn step(ui: slint::Weak<AppWindow>, dir: Rc<PathBuf>, i: usize) {
@@ -138,7 +156,7 @@ fn step(ui: slint::Weak<AppWindow>, dir: Rc<PathBuf>, i: usize) {
         u.window().set_size(PhysicalSize::new(s.size.0, s.size.1));
     }
     with_app(|a| (s.setup)(a));
-    slint::Timer::single_shot(Duration::from_millis(500), move || {
+    slint::Timer::single_shot(Duration::from_millis(900), move || {
         if let Some(u) = ui.upgrade() {
             match u.window().take_snapshot() {
                 Ok(buf) => save(&dir.join(format!("{}.png", s.name)), &buf),

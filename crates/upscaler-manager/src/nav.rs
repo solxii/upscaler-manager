@@ -43,7 +43,7 @@ pub mod ids {
     pub const UP_PREV: Id = 421;
     pub const UP_NEXT: Id = 422;
     pub const SRC_ROW: Id = 430;
-    /// FSR 4 source items: SOURCE + 0..6.
+    /// FSR 4 source items: SOURCE + 0..16.
     pub const SOURCE: Id = 431;
     pub const ADV_ROW: Id = 450;
     /// Advanced rows: ADV + 0..
@@ -61,6 +61,18 @@ pub mod ids {
     pub const SET_NET: Id = 610;
     pub const SET_UPDATE_NOW: Id = 620;
     pub const SET_DONATE: Id = 621;
+    pub const SET_UPDATE_APPLY: Id = 622;
+    pub const SET_PAD: Id = 630;
+    /// Overlay key choices: SET_KEY + 0..9.
+    pub const SET_KEY: Id = 640;
+    /// Import buttons: SET_IMPORT + 0..5 (AMD driver files, Nukem, custom DLLs, swap DLLs, ini).
+    pub const SET_IMPORT: Id = 650;
+    pub const SET_PATH: Id = 656;
+    pub const SET_BROWSE: Id = 657;
+    /// Storage remove buttons: STORAGE + 0..90.
+    pub const STORAGE: Id = 800;
+    /// Upscaler files buttons on the game page: SWAP + 2 * row (+ 1 for the second button).
+    pub const SWAP: Id = 900;
     pub const DOCTOR_RUN: Id = 700;
     /// Gallery and grid tiles: TILE + position in the shown list.
     pub const TILE: Id = 1000;
@@ -375,6 +387,15 @@ mod tests {
             ("SET_BACK", ids::SET_BACK),
             ("SET_UPDATE_NOW", ids::SET_UPDATE_NOW),
             ("SET_DONATE", ids::SET_DONATE),
+            ("SET_UPDATE_APPLY", ids::SET_UPDATE_APPLY),
+            ("SET_PAD", ids::SET_PAD),
+            ("SET_IMPORT_AMD", ids::SET_IMPORT),
+            ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
+            ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),
+            ("SET_IMPORT_SWAP", ids::SET_IMPORT + 3),
+            ("SET_IMPORT_INI", ids::SET_IMPORT + 4),
+            ("SET_PATH", ids::SET_PATH),
+            ("SET_BROWSE", ids::SET_BROWSE),
             ("DOCTOR_RUN", ids::DOCTOR_RUN),
         ];
         for (name, val) in expect {

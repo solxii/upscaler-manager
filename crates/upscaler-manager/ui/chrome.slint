@@ -9,8 +9,9 @@ component SectionTab inherits NavItem {
     in property <string> text;
     in property <bool> active;
     in property <string> count;
+    in property <length> side: Theme.s(12px);
     height: Theme.s(38px);
-    width: row.preferred-width + 2 * Theme.s(12px);
+    width: row.preferred-width + 2 * side;
     border-radius: 4px;
     background: active ? Theme.surface-2 : self.hovered ? Theme.surface : transparent;
     label: count != "" ? text + ", " + count + " waiting" : text;
@@ -69,6 +70,15 @@ export component TopBar inherits Rectangle {
     in property <int> update-count;
     in property <DeviceInfo> device;
     in property <bool> show-hints: true;
+    // The window's width, given by the window so the bar can choose what fits without
+    // depending on its own layout.
+    in property <length> avail;
+    // What fits is decided by the width, most useful things last to go: the SOLXII mark
+    // first, then the L1/R1 hints, then the device chip, then the app name (the icon stays).
+    property <bool> wide: root.avail >= Theme.s(1240px);
+    property <bool> medium: root.avail >= Theme.s(1100px);
+    property <bool> roomy: root.avail >= Theme.s(960px);
+    property <bool> named: root.avail >= Theme.s(860px);
     height: Theme.s(62px);
     background: Theme.bg;
     Rectangle {
@@ -77,9 +87,13 @@ export component TopBar inherits Rectangle {
         background: Theme.border;
     }
     HorizontalLayout {
-        padding-left: 24px;
-        padding-right: 24px;
-        spacing: 14px;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        padding-left: root.medium ? 24px : 14px;
+        padding-right: root.medium ? 24px : 14px;
+        spacing: root.medium ? 14px : 8px;
         // Brand
         HorizontalLayout {
             horizontal-stretch: 0;
@@ -102,7 +116,7 @@ export component TopBar inherits Rectangle {
                     fill: transparent;
                 }
             }
-            Text {
+            if root.named: Text {
                 text: "Upscaler Manager";
                 font-family: Theme.sans;
                 font-weight: 600;
@@ -110,7 +124,7 @@ export component TopBar inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
             }
-            Rectangle {
+            if root.wide: Rectangle {
                 width: sol.preferred-width + 11px;
                 Rectangle {
                     width: 1px;
@@ -131,7 +145,7 @@ export component TopBar inherits Rectangle {
             horizontal-stretch: 0;
             spacing: 4px;
             alignment: start;
-            if root.show-hints: KeyHint {
+            if root.show-hints && root.medium: KeyHint {
                 text: "L1";
                 y: (parent.height - self.height) / 2;
             }
@@ -139,18 +153,21 @@ export component TopBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-library;
                 text: "Library";
+                side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 0;
             }
             SectionTab {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-installed;
                 text: "Installed";
+                side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 1;
             }
             SectionTab {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-updates;
                 text: "Updates";
+                side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 2;
                 count: root.update-count > 0 ? root.update-count : "";
             }
@@ -158,9 +175,10 @@ export component TopBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-doctor;
                 text: "Doctor";
+                side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 3;
             }
-            if root.show-hints: KeyHint {
+            if root.show-hints && root.medium: KeyHint {
                 text: "R1";
                 y: (parent.height - self.height) / 2;
             }
@@ -200,7 +218,7 @@ export component TopBar inherits Rectangle {
             }
         }
         // Device chip
-        Rectangle {
+        if root.roomy: Rectangle {
             width: drow.preferred-width + 22px;
             height: Theme.s(38px);
             y: (parent.height - self.height) / 2;
@@ -230,7 +248,7 @@ export component TopBar inherits Rectangle {
                     color: Theme.text-2;
                     vertical-alignment: center;
                 }
-                Text {
+                if root.wide: Text {
                     text: root.device.gpu;
                     font-family: Theme.mono;
                     font-size: Theme.s(12px);
@@ -283,7 +301,78 @@ component KeyItem inherits HorizontalLayout {
         text: root.keys;
         y: (parent.height - self.height) / 2;
     }
-    Text {
+    if root.text != "": Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.s(14px);
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+// A controller button that is not a coloured face button: View (two squares) or Menu
+// (three lines), drawn so it does not depend on the font.
+component GlyphPad inherits Rectangle {
+    // 0 View, 1 Menu
+    in property <int> kind;
+    in property <length> size: Theme.s(24px);
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    border-width: 1.5px;
+    border-color: Theme.border-2;
+    background: Theme.surface-2;
+    if root.kind == 0: Rectangle {
+        x: root.size * 0.27;
+        y: root.size * 0.37;
+        width: root.size * 0.28;
+        height: root.size * 0.24;
+        border-width: 1.4px;
+        border-color: Theme.text-2;
+        border-radius: 1px;
+    }
+    if root.kind == 0: Rectangle {
+        x: root.size * 0.42;
+        y: root.size * 0.28;
+        width: root.size * 0.28;
+        height: root.size * 0.24;
+        border-width: 1.4px;
+        border-color: Theme.text-2;
+        border-radius: 1px;
+    }
+    if root.kind == 1: Rectangle {
+        x: root.size * 0.28;
+        y: root.size * 0.33;
+        width: root.size * 0.44;
+        height: 1.6px;
+        background: Theme.text-2;
+    }
+    if root.kind == 1: Rectangle {
+        x: root.size * 0.28;
+        y: root.size * 0.33 + root.size * 0.14;
+        width: root.size * 0.44;
+        height: 1.6px;
+        background: Theme.text-2;
+    }
+    if root.kind == 1: Rectangle {
+        x: root.size * 0.28;
+        y: root.size * 0.33 + root.size * 0.28;
+        width: root.size * 0.44;
+        height: 1.6px;
+        background: Theme.text-2;
+    }
+}
+
+component GlyphItem inherits HorizontalLayout {
+    in property <int> kind;
+    in property <string> text;
+    in property <bool> labelled: true;
+    spacing: 8px;
+    GlyphPad {
+        kind: root.kind;
+        y: (parent.height - self.height) / 2;
+    }
+    if root.labelled: Text {
         text: root.text;
         font-family: Theme.sans;
         font-size: Theme.s(14px);
@@ -297,18 +386,26 @@ export component Footer inherits Rectangle {
     in property <int> screen;
     in property <bool> filters;
     in property <string> status;
+    // Hints keep their words only where there is room; the buttons themselves always stay.
+    in property <length> avail;
+    property <bool> labelled: root.avail >= Theme.s(1180px);
     height: Theme.s(48px);
     background: Theme.panel;
     accessible-role: text;
-    accessible-label: "Controller buttons: A open, X quick install, Y play, B back";
+    accessible-label: "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings.";
     Rectangle {
+        y: 0;
         height: 1px;
         background: Theme.border;
     }
     HorizontalLayout {
-        padding-left: 32px;
-        padding-right: 32px;
-        spacing: 26px;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        padding-left: root.labelled ? 32px : 16px;
+        padding-right: root.labelled ? 32px : 16px;
+        spacing: root.labelled ? 26px : 14px;
         HintItem {
             letter: "A";
             tint: Theme.pad-a;
@@ -317,7 +414,7 @@ export component Footer inherits Rectangle {
         if root.screen != 2: HintItem {
             letter: "X";
             tint: Theme.pad-x;
-            text: root.screen == 1 ? "Reset to recipe" : "Quick install";
+            text: root.screen == 1 ? "Reset" : "Install";
         }
         if root.screen != 2: HintItem {
             letter: "Y";
@@ -331,22 +428,25 @@ export component Footer inherits Rectangle {
         }
         if root.screen == 0: KeyItem {
             keys: "L1 R1";
-            text: "Sections";
+            text: root.labelled ? "Sections" : "";
         }
         if root.filters: KeyItem {
             keys: "L2 R2";
-            text: "Filters";
+            text: root.labelled ? "Filters" : "";
         }
-        if root.screen == 0: KeyItem {
-            keys: "V";
+        if root.screen == 0: GlyphItem {
+            kind: 0;
             text: "Change view";
+            labelled: root.labelled;
         }
-        KeyItem {
-            keys: "S";
+        GlyphItem {
+            kind: 1;
             text: "Settings";
+            labelled: root.labelled;
         }
-        Rectangle { }
         Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
             text: root.status;
             font-family: Theme.sans;
             font-size: Theme.s(14px);

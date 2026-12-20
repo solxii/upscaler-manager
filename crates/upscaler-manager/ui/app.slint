@@ -10,7 +10,7 @@ import { Grid } from "grid.slint";
 import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
 import { SettingsPage, DoctorPage } from "settings.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Nav }
@@ -40,6 +40,7 @@ export component AppWindow inherits Window {
     in property <Recipe> recipe;
     in property <string> primary;
     in property <string> found;
+    in property <string> empty-text;
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
@@ -68,6 +69,16 @@ export component AppWindow inherits Window {
     in property <[ChoiceItem]> text-sizes;
     in property <[NetItem]> net;
     in property <string> update-text;
+    in property <bool> update-available;
+    in property <string> update-apply-label;
+    in property <bool> pad-on;
+    in property <[ChoiceItem]> overlay-keys;
+    in property <[StorageItem]> storage;
+    in property <string> storage-note;
+    in property <string> import-note;
+    in property <string> import-result;
+    in property <bool> can-browse;
+    in-out property <string> import-path;
     in property <string> controllers;
     in property <string> version;
     in property <[string]> doctor-lines;
@@ -93,6 +104,7 @@ export component AppWindow inherits Window {
         }
         VerticalLayout {
             if root.screen == 0: TopBar {
+                avail: root.width;
                 view: root.view;
                 section: root.section;
                 update-count: root.update-count;
@@ -115,6 +127,7 @@ export component AppWindow inherits Window {
                     menu-open: root.menu-open;
                     update-ready: root.update-ready;
                     empty: root.games.length == 0;
+                    empty-text: root.empty-text;
                 }
                 if root.screen == 0 && root.section != 3 && root.view == 1: Grid {
                     games: root.games;
@@ -175,6 +188,11 @@ export component AppWindow inherits Window {
                     checks: root.page.checks;
                     files: root.page.files;
                     files-note: root.page.files-note;
+                    notice: root.page.notice;
+                    notice-kind: root.page.notice-kind;
+                    upscaler-note: root.page.upscaler-note;
+                    swaps: root.page.swaps;
+                    swaps-note: root.page.swaps-note;
                 }
                 if root.screen == 2: SettingsPage {
                     themes: root.themes;
@@ -183,9 +201,20 @@ export component AppWindow inherits Window {
                     update-text: root.update-text;
                     controllers: root.controllers;
                     version: root.version;
+                    update-available: root.update-available;
+                    update-apply-label: root.update-apply-label;
+                    pad-on: root.pad-on;
+                    overlay-keys: root.overlay-keys;
+                    storage: root.storage;
+                    storage-note: root.storage-note;
+                    import-note: root.import-note;
+                    import-result: root.import-result;
+                    can-browse: root.can-browse;
+                    import-path <=> root.import-path;
                 }
             }
             Footer {
+                avail: root.width;
                 screen: root.screen;
                 filters: root.screen == 1 || (root.screen == 0 && root.view != 0);
                 status: root.status;

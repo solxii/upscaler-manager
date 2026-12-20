@@ -33,9 +33,11 @@ pub struct AppUpdateCheck {
 /// The argv marker the relaunched (updated) process is started with.
 pub const UPDATED_MARKER: &str = "--updated";
 
-/// The running app's version (the crate version).
+/// The running app's version: `UPSCALER_MANAGER_VERSION` when it was set at build time
+/// (testing builds), else the crate version.
 pub fn current_version() -> String {
-    normalize_version(Some(env!("CARGO_PKG_VERSION"))).unwrap_or_else(|| "0.0.0".to_string())
+    let raw = option_env!("UPSCALER_MANAGER_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    normalize_version(Some(raw)).unwrap_or_else(|| "0.0.0".to_string())
 }
 
 /// Strips a leading "v" and any "+build" suffix; `None` for blank input.

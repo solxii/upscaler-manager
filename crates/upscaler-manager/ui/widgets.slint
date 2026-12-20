@@ -242,9 +242,18 @@ export component Cover inherits Rectangle {
     in property <color> ink;
     in property <length> font: Theme.s(14px);
     in property <length> pad: 10px;
+    in property <image> source;
+    in property <bool> has-source;
     border-radius: 4px;
     background: tint;
-    Text {
+    clip: true;
+    if root.has-source: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+    if !root.has-source: Text {
         x: root.pad;
         y: root.height - self.height - root.pad;
         width: root.width - 2 * root.pad;

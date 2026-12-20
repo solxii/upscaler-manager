@@ -104,6 +104,8 @@ export component Grid inherits Rectangle {
                             title: g.short;
                             tint: g.bg;
                             ink: g.fg;
+                            source: g.cover;
+                            has-source: g.has-cover;
                         }
                         Rectangle {
                             x: parent.width - self.width - 8px;
@@ -298,11 +300,11 @@ export component Grid inherits Rectangle {
                     height: Theme.s(26px);
                     NavItem {
                         nav-id: Ids.side-ini;
-                        label: "Edit OptiScaler.ini";
+                        label: "Customise this game";
                         width: t.preferred-width + 8px;
                         height: Theme.s(26px);
                         t := Text {
-                            text: "Edit OptiScaler.ini";
+                            text: "Customise";
                             font-family: Theme.sans;
                             font-size: Theme.s(13px);
                             color: Theme.cobalt;
