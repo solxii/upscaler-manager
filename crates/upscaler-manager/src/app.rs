@@ -184,7 +184,7 @@ fn vk_name(vk: &str) -> String {
     }
 }
 
-const IMPORT_NOTE: &str = "Files the app cannot download for you: your own FSR 4 DLLs, DLLs to swap into games, OptiScaler.ini profiles, Nukem's DLL and, if you want FSR 4 from AMD's own driver, AMD driver files (AMD does not allow sharing them; the community FSR 4 builds need none). Type or paste a path, then say what it is.";
+const IMPORT_NOTE: &str = "Files the app cannot download for you: your own FSR 4 DLLs, DLLs to swap into games, OptiScaler.ini profiles, Nukem's DLL and, if you want FSR 4 from AMD's own driver, AMD driver files (optional and bring-your-own: AMD does not allow sharing them, so the app never downloads them; community FSR 4 builds need none). Type or paste a path, then say what it is.";
 
 /// A change to the settings, applied to the app's copy at once and to config.json on a
 /// worker thread, so a download holding the component lock never freezes a switch.

@@ -53,13 +53,13 @@ static CONNECTIONS: &[Connection] = &[
     },
     Connection {
         hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
-        purpose: "Offer the FSR 4 INT8 builds from OptiScaler Client extras (Agustinm28/OptiScaler-Extras)",
+        purpose: "Offer community FSR 4 builds from OptiScaler-Extras (Agustinm28/OptiScaler-Extras)",
         when: "When the install page opens (list), and when you install one (file)",
         setting: Some("SourceOptiScalerExtras"),
     },
     Connection {
         hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
-        purpose: "Offer the community FSR 4.1.2 builds, full and Lite, from the FSR 4 shader overrides (zgauthier2000)",
+        purpose: "Offer community FSR 4 builds from the FSR 4 shader overrides (zgauthier2000)",
         when: "When the install page opens (list), and when you install one (file)",
         setting: Some("SourceFsr4ShaderOverrides"),
     },

@@ -1,10 +1,10 @@
 <#
-    OptiScaler Manager - in-place updater for Windows.
+    Upscaler Manager - in-place updater for Windows.
     GPL-3.0-or-later. See repository LICENSE.
 
-    Updates the installed OptiScaler Manager to the latest GitHub release, in
+    Updates the installed Upscaler Manager to the latest GitHub release, in
     place, WITHOUT touching your data: all settings, imported DLLs, .ini profiles,
-    backups and the download cache live under %APPDATA%\OptiscalerManager, not in
+    backups and the download cache live under %APPDATA%\UpscalerManager, not in
     the install folder — so replacing the program here leaves them intact.
 
     Usage:
@@ -110,12 +110,12 @@ function Invoke-Update {
     $procName = [IO.Path]::GetFileNameWithoutExtension($script:ExeName)
     $running = Get-Process -Name $procName -ErrorAction SilentlyContinue
     if ($running -and $WaitPid -eq 0) {
-        $answer = Read-Host "OptiScaler Manager is running and must be closed to update. Close it now? [y/N]"
+        $answer = Read-Host "Upscaler Manager is running and must be closed to update. Close it now? [y/N]"
         if ($answer -match '^(y|yes)$') {
             $running | Stop-Process -Force
             Start-Sleep -Seconds 1
         } else {
-            throw 'Please close OptiScaler Manager and run the updater again.'
+            throw 'Please close Upscaler Manager and run the updater again.'
         }
     }
 

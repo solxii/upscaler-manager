@@ -1,11 +1,11 @@
 #!/bin/sh
-# OptiScaler Manager - in-place updater for Linux and macOS.
+# Upscaler Manager - in-place updater for Linux and macOS.
 # GPL-3.0-or-later. See repository LICENSE.
 #
-# Updates the installed OptiScaler Manager to the latest GitHub release,
+# Updates the installed Upscaler Manager to the latest GitHub release,
 # in place, WITHOUT touching your data: all settings, imported DLLs, .ini
 # profiles, backups and the download cache live in your OS config directory
-# (~/.config/OptiscalerManager or ~/Library/Application Support/OptiscalerManager),
+# (~/.config/UpscalerManager or ~/Library/Application Support/UpscalerManager),
 # not in the install folder — so replacing the program here leaves them intact.
 #
 # Usage:  sh update.sh [--force] [--dir <install-dir>] [--wait-pid <pid>] [--relaunch]
@@ -208,7 +208,7 @@ main() {
 
 usage() {
     cat <<EOF
-OptiScaler Manager updater (Linux/macOS)
+Upscaler Manager updater (Linux/macOS)
 Usage: sh update.sh [--force] [--dir <install-dir>] [--wait-pid <pid>] [--relaunch]
   --force           reinstall even if already on the latest version
   --dir <path>      install dir to update (default: this script's folder)

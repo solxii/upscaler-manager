@@ -87,37 +87,27 @@ placed and the exact `OptiScaler.ini` keys that will change, and updates as you 
 the options. Whatever is already there is backed up to a per-game store first, so
 **Remove** puts it back. A game with anti-cheat gets a warning before anything else.
 
-**Faster FSR 4.1.1, if you want it.** Under *FSR 4 from*, the
+**Community FSR 4 builds.** The app can offer FSR 4 builds made by the community, picked
+for your GPU where they are made per GPU: the
 [FSR 4 shader overrides](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)
-replace OptiScaler's FSR 4.1.1 upscaler with AMD's own DLL, its slowest shaders
-rewritten:
-- **exact** keeps AMD's image byte for byte, about 25–30% cheaper at 4K on RX 7000;
-- **lossy** is about twice as fast, softer, with frame times that alternate.
+and [OptiScaler-Extras](https://github.com/Agustinm28/OptiScaler-Extras). They appear
+under *FSR 4 from* once their source is switched on under *Settings → Network*. They are
+third-party files, not AMD's, and the app says which source each one comes from.
 
-The build for your hardware is picked for you: one for RX 7000 and RX 6000 cards, one
-for integrated graphics and the Steam Deck. It is refused on RX 9000, which runs a
-different FSR 4 model. Turn the source on under *Settings → Network* first; OptiScaler's
-overlay then names the upscaler `4.1.1-cyboman` (`4.1.1-igpu-cyboman` on integrated
-graphics, with `lossy` in the name for the lossy build) when it is the one running.
-
-**FSR 4 on more GPUs, through AMD's own driver files.** Since driver 26.10.1, AMD's FSR 4
-(4.1.2) carries four models: FP8 for RX 9000, INT8 for RX 7000, an INT8 model for RX 6000,
-and a small INT8 Lite model for integrated graphics. The driver picks the one for the GPU.
-- **On Linux** there is no AMD driver for OptiScaler to find them in. Once you import
-  them, *FSR 4 from* on the install screen offers them by the FSR version they carry,
-  picked by default, and places them next to OptiScaler. Before that, the same spot has
-  an *Import AMD driver files…* button. On Windows your installed driver already
-  provides them.
+**FSR 4 through AMD's own driver files, if you have them.** These are optional and
+bring-your-own: the app never downloads them. On Linux there is no AMD driver for
+OptiScaler to find them in, so you import them (*Settings → Files you import → AMD driver
+files*) and *FSR 4 from* then offers them by the FSR version they carry. On Windows your
+installed driver already provides them.
 - **The model** can be picked at install for OptiScaler 10 and newer (`[FSR] Fsr4Model`),
   and changed later in OptiScaler's overlay.
 - **Forcing FSR 4** on a GPU OptiScaler does not list is written under the name each
   release reads: `Fsr4GpuSupport` (10), `Fsr4ForceModel` (0.9.5) or
-  `Fsr4ForceEnableInt8` (older). With no model picked it forces the GPU's own model, or
-  INT8 Lite where FSR 4 has none, since Lite runs on any GPU.
+  `Fsr4ForceEnableInt8` (older).
 
 **Several FSR builds, switchable in-game.** Under *FSR 4 from*, tick
-any number of builds from every source that is on: OptiScaler's own, the faster 4.1.1
-builds, each OptiScaler Client extras release, the DLLs you imported. The
+any number of builds from every source that is on: OptiScaler's own, the community
+builds, the DLLs you imported. The
 [omniloader](native/omniloader/README.md) takes the place of OptiScaler's FSR upscaler,
 loads them all, and lists every version they offer in OptiScaler's overlay under
 *FFX Upscaler*, so you can compare them without restarting the game. The first build
@@ -156,16 +146,12 @@ builds:
 
 - **DLSS Swapper archive** (on by default) — a mirror rather than the publisher, so it
   is labelled as one on every row and checked against the hashes its index publishes.
-- **OptiScaler Client extras** (on by default) — the FSR 4 INT8 builds from
-  [`Agustinm28/OptiScaler-Extras`](https://github.com/Agustinm28/OptiScaler-Extras),
-  for hardware whose driver provides no FSR 4. They ship as
-  `amd_fidelityfx_upscaler_dx12.dll`; any that ship as `amdxcffx64.dll` take the name of
-  AMD's runtime, as a community replacement in the same slot, not AMD's binary.
-- **FSR 4 shader overrides** (off by default) — AMD's FSR 4.1.1 DLL, which AMD's SDK
-  licenses under MIT, modified by
-  [`zgauthier2000/fsr4-shader-performance-overrides`](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)
-  under the GPL. Checked against the SHA-256 GitHub publishes, and as AMD's 4.1.1.2740,
-  before it replaces anything.
+- **OptiScaler-Extras** (off by default) — community FSR 4 builds from
+  [`Agustinm28/OptiScaler-Extras`](https://github.com/Agustinm28/OptiScaler-Extras).
+- **FSR 4 shader overrides** (on by default) — community builds from
+  [`zgauthier2000/fsr4-shader-performance-overrides`](https://github.com/zgauthier2000/fsr4-shader-performance-overrides),
+  made from AMD's FSR 4 DLL (MIT, in AMD's SDK) and released under the GPL. Checked
+  against the SHA-256 GitHub publishes before they replace anything.
 
 ## Build and test
 
