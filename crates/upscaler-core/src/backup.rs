@@ -108,7 +108,12 @@ impl MigrationOutcome {
 #[derive(Debug, Clone)]
 pub struct BackupStore {
     root: PathBuf,
+    /// Real install folder -> its record's folder, rebuilt when the store gains or loses a
+    /// folder, so games without a record cost one lookup each, not a read of every record.
+    by_real: std::sync::Arc<std::sync::Mutex<Option<RealIndex>>>,
 }
+
+type RealIndex = (Option<std::time::SystemTime>, Vec<(PathBuf, PathBuf)>);
 
 impl BackupStore {
     /// The store under the app-data `Backups` folder (created if missing).
@@ -119,7 +124,10 @@ impl BackupStore {
     /// A store under any folder (created if missing).
     pub fn with_root(root: PathBuf) -> Result<Self, BackupError> {
         fs::create_dir_all(&root).map_err(io_err(&root))?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            by_real: Default::default(),
+        })
     }
 
     /// The store folder for a game folder. The folder named by the path as given wins; when it
@@ -140,13 +148,31 @@ impl BackupStore {
         if by_real.join(MANIFEST_FILE_NAME).is_file() {
             return Some(by_real);
         }
-        fs::read_dir(&self.root).ok()?.flatten().find_map(|e| {
-            let dir = e.path();
-            let bytes = fs::read(dir.join(MANIFEST_FILE_NAME)).ok()?;
-            let m: InstallationManifest = json::from_slice(&bytes).ok()?;
-            let installed = m.installed_game_directory.filter(|d| !d.is_empty())?;
-            (fs::canonicalize(installed).ok()? == real).then_some(dir)
-        })
+        let stamp = fs::metadata(&self.root).and_then(|m| m.modified()).ok();
+        let mut cache = self.by_real.lock().ok()?;
+        if cache
+            .as_ref()
+            .is_none_or(|(s, _)| *s != stamp || stamp.is_none())
+        {
+            let index = fs::read_dir(&self.root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let dir = e.path();
+                    let bytes = fs::read(dir.join(MANIFEST_FILE_NAME)).ok()?;
+                    let m: InstallationManifest = json::from_slice(&bytes).ok()?;
+                    let installed = m.installed_game_directory.filter(|d| !d.is_empty())?;
+                    Some((fs::canonicalize(installed).ok()?, dir))
+                })
+                .collect();
+            *cache = Some((stamp, index));
+        }
+        let (_, index) = cache.as_ref()?;
+        index
+            .iter()
+            .find(|(r, d)| *r == real && d.join(MANIFEST_FILE_NAME).is_file())
+            .map(|(_, d)| d.clone())
     }
 
     pub fn files_dir(&self, game_dir: &Path) -> PathBuf {

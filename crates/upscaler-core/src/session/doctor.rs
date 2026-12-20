@@ -2,7 +2,8 @@
 //! "Doctor": every check the app can make on one game, as one list of
 //! `{label, state, detail}`.
 //!
-//! Nothing here changes anything or touches the network. The checks are the ones the C# app
+//! Nothing here changes the game or touches the network (the one write is copying an
+//! earlier version's in-game backup record into the app's own store). The checks are the ones the C# app
 //! and the install module carry, gathered: the folder and executable, a running game, the
 //! install record and any install that never finished, the recorded files against what is
 //! on disk, the originals the backup store should hold, OptiScaler.ini and the injected DLL,
@@ -73,6 +74,19 @@ impl Session {
 
         // The install record.
         let store = self.installer.store();
+        // A record kept in the game's own folder by an earlier version of this app: move it
+        // into the store (copies, never deletes, and does nothing when one is there already)
+        // so every check below sees one kind of record.
+        for dir in [Path::new(&game.executable_path).parent(), Some(folder)]
+            .into_iter()
+            .flatten()
+            .filter(|d| !d.as_os_str().is_empty())
+        {
+            let legacy = dir.join("OptiScalerBackup").join("manifest.json");
+            if legacy.is_file() && store.load_manifest(dir).is_none() {
+                let _ = store.migrate_from_legacy(&legacy);
+            }
+        }
         let found: Option<(PathBuf, crate::models::InstallationManifest)> = {
             let mut keys = Vec::new();
             if let Some(dir) = Path::new(&game.executable_path)
