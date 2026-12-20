@@ -361,6 +361,8 @@ pub enum FasterKind {
     #[default]
     Exact,
     Lossy,
+    LiteExact,
+    LiteLossy,
 }
 
 impl From<FasterKind> for FasterFsr4Kind {
@@ -368,6 +370,8 @@ impl From<FasterKind> for FasterFsr4Kind {
         match k {
             FasterKind::Exact => Self::Exact,
             FasterKind::Lossy => Self::Lossy,
+            FasterKind::LiteExact => Self::LiteExact,
+            FasterKind::LiteLossy => Self::LiteLossy,
         }
     }
 }
@@ -567,7 +571,7 @@ pub struct Fsr4GameFile {
 /// One build the omniloader, or the FSR 4 swap, could use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OmniBuildOption {
-    /// `optiscaler`, `faster:exact`, `faster:lossy`, `extras:<version>`, `custom:<file>`,
+    /// `optiscaler`, `faster:exact|lossy|lite-exact|lite-lossy`, `extras:<version>`, `custom:<file>`,
     /// `driver:<version>`.
     pub id: String,
     pub label: String,

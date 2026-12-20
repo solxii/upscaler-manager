@@ -39,6 +39,8 @@ impl SourceKind {
             SourceKind::OptiScaler => "optiscaler".into(),
             SourceKind::Faster(FasterKind::Exact) => "faster:exact".into(),
             SourceKind::Faster(FasterKind::Lossy) => "faster:lossy".into(),
+            SourceKind::Faster(FasterKind::LiteExact) => "faster:lite-exact".into(),
+            SourceKind::Faster(FasterKind::LiteLossy) => "faster:lite-lossy".into(),
             SourceKind::Extras(v) => format!("extras:{v}"),
             SourceKind::Custom => "custom".into(),
             SourceKind::Driver(v) => format!("driver:{v}"),
@@ -144,13 +146,23 @@ impl Options {
                 ),
                 ("faster", "lossy") => (
                     SourceKind::Faster(FasterKind::Lossy),
-                    "Faster FSR 4.1.1, softer".to_string(),
-                    "shader overrides".to_string(),
+                    "Community FSR 4.1.2, lossy".to_string(),
+                    "faster again, a slightly different picture".to_string(),
+                ),
+                ("faster", "lite-exact") => (
+                    SourceKind::Faster(FasterKind::LiteExact),
+                    "Community FSR 4.1.2 Lite".to_string(),
+                    "for slower GPUs, AMD\u{2019}s Lite picture".to_string(),
+                ),
+                ("faster", "lite-lossy") => (
+                    SourceKind::Faster(FasterKind::LiteLossy),
+                    "Community FSR 4.1.2 Lite, lossy".to_string(),
+                    "for slower GPUs, the most speed".to_string(),
                 ),
                 ("faster", _) => (
                     SourceKind::Faster(FasterKind::Exact),
-                    "Faster FSR 4.1.1".to_string(),
-                    "shader overrides, exact".to_string(),
+                    "Community FSR 4.1.2".to_string(),
+                    "AMD\u{2019}s picture, faster than AMD\u{2019}s file".to_string(),
                 ),
                 ("extras", v) => (
                     SourceKind::Extras(v.to_string()),

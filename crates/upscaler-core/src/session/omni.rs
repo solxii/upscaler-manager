@@ -56,8 +56,7 @@ impl Session {
     pub(super) fn omni_label(&self, id: &str) -> String {
         match split_id(id) {
             ("optiscaler", _) => "OptiScaler's own FSR".into(),
-            ("faster", "lossy") => "Faster FSR 4.1.1, lossy".into(),
-            ("faster", _) => "Faster FSR 4.1.1, exact".into(),
+            ("faster", v) => format!("Community {}", FasterFsr4Kind::from_id(v).describe()),
             ("extras", v) => format!("OptiScaler Client extras {v}"),
             ("custom", f) => format!("Your {f}"),
             ("driver", v) => self
@@ -83,23 +82,24 @@ impl Session {
         }];
         let generation = self.gpu_generation();
         if settings.source_fsr4_shader_overrides && self.faster_fsr4_refusal().is_none() {
-            for (id, kind, note) in [
-                ("faster:exact", FasterFsr4Kind::Exact, None),
-                (
-                    "faster:lossy",
-                    FasterFsr4Kind::Lossy,
-                    Some("About twice as fast, softer. "),
-                ),
-            ] {
+            for kind in FasterFsr4Kind::ALL {
+                let id = format!("faster:{}", kind.id());
+                let what = match kind {
+                    FasterFsr4Kind::Exact => "AMD's picture, faster than AMD's own file.",
+                    FasterFsr4Kind::Lossy => "Faster again; close to AMD's picture, not the same.",
+                    FasterFsr4Kind::LiteExact => {
+                        "AMD's smaller FSR 4.1.2 Lite, for GPUs too slow for full FSR 4."
+                    }
+                    FasterFsr4Kind::LiteLossy => "FSR 4.1.2 Lite retrained: the most speed.",
+                };
                 options.push(OmniBuildOption {
-                    id: id.into(),
-                    label: self.omni_label(id),
+                    label: self.omni_label(&id),
                     note: Some(format!(
-                        "{}Shader overrides, the build for {}. Listed as {}.",
-                        note.unwrap_or(""),
+                        "{what} Community build for {}, listed as {}.",
                         gpu::describe(generation),
                         faster::overlay_label(generation, kind)
                     )),
+                    id,
                 });
             }
         }
@@ -256,29 +256,27 @@ impl Session {
                 "The faster FSR 4 builds could not be listed. Check the connection and try again.",
             ));
         }
-        let asset_name = faster::asset_for(generation).unwrap_or_default();
         let (release, asset) = crate::manage::ComponentManager::pick_fsr4_override(
-            &releases, asset_name,
+            &releases, generation, kind,
         )
         .ok_or_else(|| {
-            SessionError::msg(format!(
-                "The shader overrides project no longer publishes {asset_name}. It has probably \
-                     renamed its downloads, and this app needs an update to find them."
-            ))
+            SessionError::msg(
+                "The shader overrides project no longer publishes a build for this GPU under a \
+                 name this app knows. It has probably renamed its downloads, and this app needs \
+                 an update to find them.",
+            )
         })?;
+        let asset_name = asset.name.clone();
         if release.tag != releases[0].tag {
             crate::log!(
-                "[FasterFsr4] Newest release {} has no {asset_name}; using {}",
+                "[FasterFsr4] Newest release {} has no build for this GPU; using {}",
                 releases[0].tag,
                 release.tag
             );
         }
         let message = format!(
-            "Downloading faster FSR 4.1.1 ({}, {})...",
-            match kind {
-                FasterFsr4Kind::Exact => "exact",
-                FasterFsr4Kind::Lossy => "lossy",
-            },
+            "Downloading community {} ({})...",
+            kind.describe(),
             release.tag
         );
         progress(&Progress::step(message.clone()));
@@ -313,11 +311,7 @@ impl Session {
             })?,
             "faster" => self.prepare_faster(
                 release_cache,
-                if value == "lossy" {
-                    FasterFsr4Kind::Lossy
-                } else {
-                    FasterFsr4Kind::Exact
-                },
+                FasterFsr4Kind::from_id(value),
                 false,
                 progress,
                 cancel,

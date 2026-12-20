@@ -400,24 +400,10 @@ export component SettingsPage inherits Rectangle {
                             spacing: 8px;
                             alignment: start;
                             Btn {
-                                nav-id: Ids.set-import-amd;
-                                text: "AMD driver files";
-                                group: 5;
-                            }
-                            Btn {
-                                nav-id: Ids.set-import-nukem;
-                                text: "Nukem's DLL";
-                                group: 5;
-                            }
-                            Btn {
                                 nav-id: Ids.set-import-custom;
                                 text: "Custom FSR 4 DLLs";
                                 group: 5;
                             }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
                             Btn {
                                 nav-id: Ids.set-import-swap;
                                 text: "DLLs to swap in";
@@ -426,6 +412,20 @@ export component SettingsPage inherits Rectangle {
                             Btn {
                                 nav-id: Ids.set-import-ini;
                                 text: "OptiScaler.ini profile";
+                                group: 5;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Btn {
+                                nav-id: Ids.set-import-nukem;
+                                text: "Nukem's DLL";
+                                group: 5;
+                            }
+                            Btn {
+                                nav-id: Ids.set-import-amd;
+                                text: "AMD driver files";
                                 group: 5;
                             }
                         }

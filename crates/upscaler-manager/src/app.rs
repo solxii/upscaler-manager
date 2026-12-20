@@ -184,7 +184,7 @@ fn vk_name(vk: &str) -> String {
     }
 }
 
-const IMPORT_NOTE: &str = "Files the app cannot download: AMD driver files (AMD does not allow sharing them), Nukem's DLL, your own FSR 4 DLLs, DLLs to swap into games, and OptiScaler.ini profiles. Type or paste a path, then say what it is.";
+const IMPORT_NOTE: &str = "Files the app cannot download for you: your own FSR 4 DLLs, DLLs to swap into games, OptiScaler.ini profiles, Nukem's DLL and, if you want FSR 4 from AMD's own driver, AMD driver files (AMD does not allow sharing them; the community FSR 4 builds need none). Type or paste a path, then say what it is.";
 
 /// A change to the settings, applied to the app's copy at once and to config.json on a
 /// worker thread, so a download holding the component lock never freezes a switch.
@@ -284,7 +284,7 @@ pub struct App {
     device: Device,
     /// The device has been read (the Doctor's device checks can be shown).
     device_known: bool,
-    /// Why the faster FSR 4.1.1 builds cannot be used here, or None when they can.
+    /// Why the community FSR 4.1.2 builds cannot be used here, or None when they can.
     faster_refusal: Option<String>,
     /// The Doctor's verdict on each installed game: (game id, worst state, what to say).
     health: Vec<(String, u8, String)>,
@@ -475,33 +475,7 @@ impl App {
     }
 
     fn load_device_and_options(&mut self) {
-        spawn(&self.session, |s| {
-            let gpu = s.primary_gpu();
-            let generation = s.gpu_generation();
-            let device =
-                glue::device_of(gpu.as_ref(), generation, glue::machine_model().as_deref());
-            let faster = s.faster_fsr4_refusal();
-            let builds = s.omni_build_options();
-            let drivers = s.amd_driver_files();
-            let profiles: Vec<String> = s
-                .ini_profiles()
-                .into_iter()
-                .filter(|p| !p.built_in)
-                .map(|p| p.name)
-                .collect();
-            let fsr4_build = s.fsr4_build_options().first().map(|o| o.id.clone());
-            let mut opts = Options::from_session(
-                &builds,
-                drivers,
-                profiles,
-                s.is_backend_available(upscaler_core::session::BackendKind::Omniloader),
-                Session::driver_files_needed(),
-                gpu.as_ref(),
-                s.nukem_fg_cached(),
-            );
-            opts.fsr4_build = fsr4_build;
-            post(move |a| a.device_ready(device, opts, faster));
-        });
+        spawn(&self.session, read_device_and_options);
     }
 
     fn check_releases(&mut self) {
@@ -616,10 +590,39 @@ impl App {
     }
 }
 
+/// Reads the GPU and every build and file the install choices can offer, then hands them
+/// to the app.
+fn read_device_and_options(s: &Session) {
+    let gpu = s.primary_gpu();
+    let generation = s.gpu_generation();
+    let device = glue::device_of(gpu.as_ref(), generation, glue::machine_model().as_deref());
+    let faster = s.faster_fsr4_refusal();
+    let builds = s.omni_build_options();
+    let drivers = s.amd_driver_files();
+    let profiles: Vec<String> = s
+        .ini_profiles()
+        .into_iter()
+        .filter(|p| !p.built_in)
+        .map(|p| p.name)
+        .collect();
+    let fsr4_build = s.fsr4_build_options().first().map(|o| o.id.clone());
+    let mut opts = Options::from_session(
+        &builds,
+        drivers,
+        profiles,
+        s.is_backend_available(upscaler_core::session::BackendKind::Omniloader),
+        Session::driver_files_needed(),
+        gpu.as_ref(),
+        s.nukem_fg_cached(),
+    );
+    opts.fsr4_build = fsr4_build;
+    post(move |a| a.device_ready(device, opts, faster));
+}
+
 fn make_session() -> Session {
     // The picture mode runs against a made-up home folder and GPU (see fixture.rs).
     #[cfg(feature = "screenshots")]
-    if std::env::args().any(|a| a == "--screenshots") {
+    if std::env::args().any(|a| a == "--screenshots" || a == "--fixture") {
         return crate::fixture::session();
     }
     Session::new()
@@ -1175,8 +1178,9 @@ impl App {
                     path.push(ids::SET_BROWSE);
                 }
                 rows.push(path);
-                rows.push((0..3).map(|i| ids::SET_IMPORT + i).collect());
-                rows.push((3..5).map(|i| ids::SET_IMPORT + i).collect());
+                // As shown: your own files first, AMD's driver files last.
+                rows.push([2, 3, 4].map(|i| ids::SET_IMPORT + i).to_vec());
+                rows.push([1, 0].map(|i| ids::SET_IMPORT + i).to_vec());
                 if !self.unused_storage().is_empty() {
                     rows.push(vec![ids::SET_UNUSED]);
                 }
@@ -1909,27 +1913,39 @@ impl App {
                 "Unknown until a graphics card is found. FSR 4 needs an AMD Radeon GPU.".into(),
             ),
             _ => match &self.faster_refusal {
-                None => row(
+                None if self.cfg.source_fsr4_shader_overrides => row(
                     DR_OK,
                     "FSR 4",
-                    "The faster FSR 4.1.1 builds work on this GPU. Pick one in the FSR 4 source list of a game or recipe.".into(),
+                    "Community FSR 4.1.2 builds work on this GPU, and Lite ones for more speed. Pick one in the FSR 4 source list of a game or recipe; they need no AMD driver files.".into(),
                 ),
-                Some(why) => row(DR_NOTE, "FSR 4", format!("The faster FSR 4.1.1 builds are off. {why}")),
-            },
-        });
-        if amd && Session::driver_files_needed() {
-            let mut r = match self.opts.drivers.first() {
-                Some(f) => row(DR_OK, "AMD driver files", format!("Imported: {}", f.label)),
                 None => row(
                     DR_NOTE,
-                    "AMD driver files",
-                    "None imported. Only needed to use FSR 4 from AMD\u{2019}s own driver; OptiScaler\u{2019}s own FSR works without them.".into(),
+                    "FSR 4",
+                    "Community FSR 4.1.2 builds, full and Lite, are made for this GPU and need no AMD driver files. Switch them on under Network (\u{201C}Offer the community FSR 4.1.2 builds\u{201D}) to see them in the FSR 4 source list.".into(),
                 ),
-            };
-            if self.opts.drivers.is_empty() {
-                r.detail = format!("{} Import them under Files you import.", r.detail).into();
-            }
-            rows.push(r);
+                Some(why) => row(DR_NOTE, "FSR 4", format!("The community FSR 4.1.2 builds are off. {why}")),
+            },
+        });
+        // AMD's driver files are optional: only shown once some are imported, with their
+        // versions, so an old import is noticed and replaced.
+        if amd && !self.opts.drivers.is_empty() {
+            let list = self
+                .opts
+                .drivers
+                .iter()
+                .map(|d| match d.fsr_versions.first() {
+                    Some(f) => format!("driver {} (FSR {f})", d.version),
+                    None => format!("driver {}", d.version),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            rows.push(row(
+                DR_OK,
+                "AMD driver files",
+                format!(
+                    "Imported: {list}. For a newer FSR 4 from AMD, import the files of a newer driver."
+                ),
+            ));
         }
         rows
     }
@@ -2480,7 +2496,18 @@ impl App {
             }
             x if (ids::SET_NET..ids::SET_NET + 10).contains(&x) => {
                 if let Some(name) = net_setting((x - ids::SET_NET) as usize) {
-                    self.change(Change::Net(name, !net_value(&self.cfg, name)));
+                    let ch = Change::Net(name, !net_value(&self.cfg, name));
+                    if name.starts_with("Source") {
+                        // A build source switch changes what the FSR 4 lists offer: write
+                        // it, then read the lists again, in that order.
+                        ch.apply(&mut self.cfg);
+                        spawn(&self.session, move |s| {
+                            s.update_settings(|c| ch.apply(c));
+                            read_device_and_options(s);
+                        });
+                    } else {
+                        self.change(ch);
+                    }
                 }
             }
             ids::SET_PAD => self.change(Change::Pad(!self.cfg.gamepad_navigation)),

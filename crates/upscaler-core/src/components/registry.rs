@@ -45,8 +45,8 @@ static DEFINITIONS: &[ComponentDefinition] = &[
     },
     ComponentDefinition {
         id: ComponentIds::FSR4_SHADER_OVERRIDES,
-        display_name: "Faster FSR 4.1.1 (shader overrides)",
-        description: "AMD's FSR 4.1.1 upscaler with its slowest shaders rewritten, from github.com/zgauthier2000/fsr4-shader-performance-overrides (third-party). Replaces the copy OptiScaler installs; exact keeps AMD's image, lossy trades some of it for speed.",
+        display_name: "Community FSR 4.1.2 (shader overrides)",
+        description: "AMD's FSR 4.1.1 upscaler with its shaders rewritten into FSR 4.1.2 and FSR 4.1.2 Lite builds, from github.com/zgauthier2000/fsr4-shader-performance-overrides (third-party). Replaces the copy OptiScaler installs; exact keeps AMD's picture, lossy trades some of it for speed, Lite is AMD's smaller network for slower GPUs.",
         target_files: &[fsr4_shader_overrides::DLL_NAME],
         ini_keys: &[],
         requires: &[ComponentIds::OPTISCALER],
@@ -363,12 +363,9 @@ pub fn build_install_preview(req: &InstallPreviewRequest<'_>) -> InstallPreview 
         preview
             .files
             .retain(|f| !f.eq_ignore_ascii_case(fsr4_shader_overrides::DLL_NAME));
-        let which = match req.faster_kind {
-            FasterFsr4Kind::Lossy => "lossy",
-            FasterFsr4Kind::Exact => "exact",
-        };
+        let which = req.faster_kind.describe();
         preview.files.push(format!(
-            "{}  (faster FSR 4.1.1, {which} \u{2014} replaces OptiScaler's)",
+            "{}  (community {which} \u{2014} replaces OptiScaler's)",
             fsr4_shader_overrides::DLL_NAME
         ));
     }

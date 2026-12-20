@@ -102,21 +102,42 @@ pub fn pick_release<'a>(
     })
 }
 
-/// Writes the exact or lossy build out of a release zip to `destination`. Both builds share
-/// one file name, so the folder they sit in is what picks.
+/// The newest release carrying this GPU's 4.1.2 archive, or, for the exact and lossy builds,
+/// the newest still carrying the older 4.1.1 zip.
+pub fn pick_for_gpu(
+    releases: &[Fsr4Release],
+    generation: crate::gpu::RadeonGeneration,
+    kind: FasterFsr4Kind,
+) -> Option<(&Fsr4Release, &ReleaseAsset)> {
+    releases
+        .iter()
+        .find_map(|r| {
+            r.assets
+                .iter()
+                .find(|a| overrides::asset_matches(&a.name, generation))
+                .map(|a| (r, a))
+        })
+        .or_else(|| {
+            (!kind.is_lite())
+                .then(|| overrides::legacy_asset_for(generation))
+                .flatten()
+                .and_then(|name| pick_release(releases, name))
+        })
+}
+
+/// Writes one build out of a release archive to `destination`. Every build shares one file
+/// name, so the folder it sits in is what picks - by its whole name: `exact` must not take
+/// `4.1.2l-exact`'s file.
 pub fn extract_override(zip: &Path, kind: FasterFsr4Kind, destination: &Path) -> Result<()> {
-    let wanted = overrides::entry_for(kind).to_lowercase();
+    let folder = kind.folder().to_lowercase();
     let mut done = false;
     archive::visit(zip, &mut |meta, data| {
         if done || meta.is_dir || meta.is_symlink {
             return Ok(());
         }
-        if meta
-            .key
-            .replace('\\', "/")
-            .to_lowercase()
-            .ends_with(&wanted)
-        {
+        let key = meta.key.replace('\\', "/").to_lowercase();
+        let mut parts = key.rsplit('/');
+        if parts.next() == Some(overrides::DLL_NAME) && parts.next() == Some(folder.as_str()) {
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -169,11 +190,23 @@ mod tests {
         for (kind, want) in [
             (FasterFsr4Kind::Exact, "MZexact"),
             (FasterFsr4Kind::Lossy, "MZlossy"),
+            (FasterFsr4Kind::LiteExact, "MZlite-exact"),
+            (FasterFsr4Kind::LiteLossy, "MZlite-lossy"),
         ] {
             let tmp = tempfile::tempdir().unwrap();
             let zip_path = tmp.path().join("release.zip");
             let mut w = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+            // The Lite folders come first, as in the real archives: "exact" must not take
+            // "4.1.2l-exact"'s file just because the path ends the same way.
             for (n, t) in [
+                (
+                    "4.1.2l-exact/amd_fidelityfx_upscaler_dx12.dll",
+                    "MZlite-exact",
+                ),
+                (
+                    "4.1.2l-lossy/amd_fidelityfx_upscaler_dx12.dll",
+                    "MZlite-lossy",
+                ),
                 ("exact/amd_fidelityfx_upscaler_dx12.dll", "MZexact"),
                 ("lossy/amd_fidelityfx_upscaler_dx12.dll", "MZlossy"),
                 ("lossy/WARNING.txt", "read me"),

@@ -15,7 +15,7 @@ use super::extract::{
     optiscaler_cache_has_main_dll,
 };
 use super::fsr4_overrides::{
-    Fsr4Release, ReleaseAsset, extract_override, override_problem, parse_releases, pick_release,
+    Fsr4Release, ReleaseAsset, extract_override, override_problem, parse_releases, pick_for_gpu,
 };
 use super::listing::RawRelease;
 use super::releases::cached_asset_url;
@@ -676,10 +676,7 @@ impl ComponentManager {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let kind_name = match kind {
-            FasterFsr4Kind::Exact => "exact",
-            FasterFsr4Kind::Lossy => "lossy",
-        };
+        let kind_name = kind.id();
         let dir = self
             .cache
             .join("Fsr4ShaderOverrides")
@@ -732,11 +729,12 @@ impl ComponentManager {
     }
 
     /// The newest release carrying `asset_name`, from [`Self::fsr4_overrides_releases`].
-    pub fn pick_fsr4_override<'a>(
-        releases: &'a [Fsr4Release],
-        asset_name: &str,
-    ) -> Option<(&'a Fsr4Release, &'a ReleaseAsset)> {
-        pick_release(releases, asset_name)
+    pub fn pick_fsr4_override(
+        releases: &[Fsr4Release],
+        generation: crate::gpu::RadeonGeneration,
+        kind: FasterFsr4Kind,
+    ) -> Option<(&Fsr4Release, &ReleaseAsset)> {
+        pick_for_gpu(releases, generation, kind)
     }
 
     // -- NukemFG (bring your own) --------------------------------------------------------------------

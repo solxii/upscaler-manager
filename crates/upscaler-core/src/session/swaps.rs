@@ -437,11 +437,7 @@ impl Session {
             },
             "faster" => {
                 if fetch_builds {
-                    let kind = if value == "lossy" {
-                        crate::components::FasterFsr4Kind::Lossy
-                    } else {
-                        crate::components::FasterFsr4Kind::Exact
-                    };
+                    let kind = crate::components::FasterFsr4Kind::from_id(value);
                     let dir = release_dir.clone().unwrap_or_default();
                     match self.prepare_faster(&dir, kind, false, progress, cancel) {
                         Ok(p) => p,
