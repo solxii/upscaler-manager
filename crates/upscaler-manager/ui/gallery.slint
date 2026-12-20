@@ -1,0 +1,253 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Gallery view: one big game with the device recipe, and a strip of the others.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { GameItem, TagItem, Recipe, MenuItem } from "types.slint";
+import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, RevealFlick, Chevron } from "widgets.slint";
+
+export component Gallery inherits Rectangle {
+    in property <[GameItem]> games;
+    in property <GameItem> hero;
+    in property <[TagItem]> tags;
+    in property <Recipe> recipe;
+    in property <string> primary;
+    in property <string> found;
+    in property <[MenuItem]> menu;
+    in property <bool> menu-open;
+    in property <bool> update-ready;
+    in property <bool> empty;
+
+    VerticalLayout {
+        if root.empty: Rectangle {
+            Text {
+                text: "No games match. Try another section or clear the search.";
+                font-family: Theme.sans;
+                font-size: Theme.s(18px);
+                color: Theme.muted;
+            }
+        }
+        if !root.empty: HorizontalLayout {
+            padding-top: 24px;
+            padding-left: 48px;
+            padding-right: 48px;
+            padding-bottom: 12px;
+            spacing: 40px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: Theme.s(16px);
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    MonoLabel {
+                        raw: root.hero.runtime;
+                        font-size: Theme.s(13px);
+                        vertical-alignment: center;
+                    }
+                    if root.update-ready: Badge {
+                        text: "Update ready";
+                        kind: 2;
+                        font: Theme.s(13px);
+                        pad-x: 8px;
+                    }
+                }
+                Text {
+                    text: root.hero.name;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
+                    letter-spacing: -0.5px;
+                    color: Theme.text;
+                    accessible-role: text;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for tg in root.tags: Tag {
+                        text: tg.text;
+                        kind: tg.kind;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: rc.preferred-height + 32px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 4px;
+                    accessible-role: text;
+                    accessible-label: root.recipe.title + ". " + root.recipe.line + ". " + root.recipe.detail;
+                    rc := VerticalLayout {
+                        padding: 16px;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 6px;
+                        MonoLabel {
+                            raw: root.recipe.title;
+                        }
+                        Text {
+                            text: root.recipe.line;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(17px);
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: root.recipe.detail;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(14px);
+                            color: Theme.muted;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: Theme.s(56px);
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: start;
+                        SplitButton {
+                            width: Theme.s(300px);
+                            text: root.primary;
+                            main-id: Ids.hero-main;
+                            drop-id: Ids.hero-drop;
+                            description: "Main action for " + root.hero.name;
+                            expanded: root.menu-open;
+                        }
+                        NavItem {
+                            nav-id: Ids.hero-customise;
+                            label: "Customise " + root.hero.name;
+                            width: Theme.s(170px);
+                            height: Theme.s(56px);
+                            border-radius: 4px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: self.hovered ? Theme.surface-2 : Theme.surface;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                spacing: 12px;
+                                alignment: start;
+                                Rectangle {
+                                    width: Theme.s(30px);
+                                    height: Theme.s(30px);
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.s(15px);
+                                    border-width: 2px;
+                                    border-color: Theme.pad-x;
+                                    Text {
+                                        text: "X";
+                                        font-family: Theme.sans;
+                                        font-weight: 600;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.pad-x;
+                                    }
+                                }
+                                Text {
+                                    text: "Customise";
+                                    font-family: Theme.sans;
+                                    font-weight: 600;
+                                    font-size: Theme.s(17px);
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    if root.menu-open: ActionMenu {
+                        x: 0;
+                        y: -self.height - 6px;
+                        items: root.menu;
+                    }
+                }
+            }
+            Rectangle {
+                width: Theme.s(256px);
+                Cover {
+                    width: Theme.s(256px);
+                    height: Theme.s(352px);
+                    y: (parent.height - self.height) / 2;
+                    title: root.hero.short;
+                    tint: root.hero.bg;
+                    ink: root.hero.fg;
+                    font: Theme.s(30px);
+                    pad: 22px;
+                    accessible-role: image;
+                    accessible-label: "Cover for " + root.hero.name;
+                }
+            }
+        }
+        // Strip
+        VerticalLayout {
+            padding-left: 48px;
+            padding-right: 48px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: "All games";
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(18px);
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.found;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+            RevealFlick {
+                group: 1;
+                height: Theme.s(172px) + Theme.s(34px) + 14px;
+                content-width: root.games.length * 142px + 12px;
+                content-height: self.height;
+                interactive: false;
+                for g[i] in root.games: Rectangle {
+                    x: 6px + i * 142px;
+                    y: 6px;
+                    width: 128px;
+                    height: root.height;
+                    NavItem {
+                        nav-id: g.id;
+                        label: g.name + ", " + g.badge;
+                        group: 1;
+                        y: 0;
+                        width: 128px;
+                        height: Theme.s(172px);
+                        ring-width: 3px;
+                        ring-gap: 0px;
+                        Cover {
+                            title: g.short;
+                            tint: g.bg;
+                            ink: g.fg;
+                        }
+                        Rectangle {
+                            x: parent.width - self.width - 8px;
+                            y: 8px;
+                            width: bd.preferred-width;
+                            height: bd.preferred-height;
+                            bd := Badge {
+                                text: g.badge;
+                                kind: g.badge-kind;
+                            }
+                        }
+                    }
+                    Text {
+                        y: Theme.s(172px) + 8px;
+                        width: 128px;
+                        text: g.name;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(13px);
+                        color: Theme.text-2;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

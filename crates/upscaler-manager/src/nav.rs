@@ -1,0 +1,385 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! Focus movement for the whole app. Controller, keyboard and mouse all use it.
+//!
+//! Every control that can be used has a number (its focus id). A screen describes itself as
+//! a [`Layout`]: a top bar row plus side-by-side regions made of rows of ids. Moving the
+//! D-pad is then a plain lookup, which also makes it easy to test without a window.
+
+pub type Id = i32;
+
+/// Ids of the controls that never change. Keep in step with `ui/ids.slint` (a test checks).
+pub mod ids {
+    use super::Id;
+    pub const SEC_LIBRARY: Id = 1;
+    pub const SEC_INSTALLED: Id = 2;
+    pub const SEC_UPDATES: Id = 3;
+    pub const SEC_DOCTOR: Id = 4;
+    pub const VIEW_GALLERY: Id = 5;
+    pub const VIEW_GRID: Id = 6;
+    pub const VIEW_LIST: Id = 7;
+    pub const SETTINGS: Id = 8;
+    pub const HERO_MAIN: Id = 100;
+    pub const HERO_DROP: Id = 101;
+    pub const HERO_CUSTOMISE: Id = 102;
+    pub const SEARCH: Id = 200;
+    pub const FILTER_STORE: Id = 201;
+    pub const FILTER_ANTICHEAT: Id = 202;
+    pub const FILTER_NOUP: Id = 203;
+    pub const UPDATE_ALL: Id = 204;
+    pub const LIST_SORT: Id = 210;
+    pub const LIST_SELECTED: Id = 211;
+    pub const LIST_UPDATE: Id = 212;
+    /// Grid side panel fields: SIDE_FIELD + 0..5.
+    pub const SIDE_FIELD: Id = 310;
+    pub const SIDE_MAIN: Id = 320;
+    pub const SIDE_DROP: Id = 321;
+    pub const SIDE_INI: Id = 322;
+    pub const GAME_BACK: Id = 390;
+    pub const VER_ROW: Id = 400;
+    /// Channel chips: CHIP + 0..4 (All, Stable, Beta, Nightly).
+    pub const CHIP: Id = 401;
+    /// Version list items: VERSION + 0..7.
+    pub const VERSION: Id = 410;
+    pub const UP_PREV: Id = 421;
+    pub const UP_NEXT: Id = 422;
+    pub const SRC_ROW: Id = 430;
+    /// FSR 4 source items: SOURCE + 0..6.
+    pub const SOURCE: Id = 431;
+    pub const ADV_ROW: Id = 450;
+    /// Advanced rows: ADV + 0..
+    pub const ADV: Id = 460;
+    pub const GAME_MAIN: Id = 500;
+    pub const GAME_DROP: Id = 501;
+    /// Pop-up menu items: MENU + 0..6.
+    pub const MENU: Id = 510;
+    pub const SET_BACK: Id = 600;
+    /// Colour choices: SET_THEME + 0..3.
+    pub const SET_THEME: Id = 601;
+    /// Text size choices: SET_SIZE + 0..3.
+    pub const SET_SIZE: Id = 604;
+    /// Network switches: SET_NET + 0..3.
+    pub const SET_NET: Id = 610;
+    pub const SET_UPDATE_NOW: Id = 620;
+    pub const SET_DONATE: Id = 621;
+    pub const DOCTOR_RUN: Id = 700;
+    /// Gallery and grid tiles: TILE + position in the shown list.
+    pub const TILE: Id = 1000;
+    /// List rows: LIST_ROW + 4 * position + column (0 tick, 1 open, 2 action, 3 more).
+    pub const LIST_ROW: Id = 2000;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// What can be focused on the current screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Layout {
+    /// Top bar, left to right. Empty on screens without one.
+    pub top: Vec<Id>,
+    /// Where Up from the first row of a region lands.
+    pub top_hint: Id,
+    /// Regions left to right; each is rows top to bottom; each row is ids left to right.
+    pub regions: Vec<Vec<Vec<Id>>>,
+    /// An open pop-up menu: only these rows can be reached.
+    pub modal: Option<Vec<Vec<Id>>>,
+}
+
+enum Spot {
+    Top(usize),
+    Cell(usize, usize, usize),
+}
+
+impl Layout {
+    fn find(&self, id: Id) -> Option<Spot> {
+        if let Some(x) = self.top.iter().position(|&i| i == id) {
+            return Some(Spot::Top(x));
+        }
+        for (r, rows) in self.regions.iter().enumerate() {
+            for (y, row) in rows.iter().enumerate() {
+                if let Some(x) = row.iter().position(|&i| i == id) {
+                    return Some(Spot::Cell(r, y, x));
+                }
+            }
+        }
+        None
+    }
+
+    /// The control to focus when the screen opens.
+    pub fn first(&self) -> Id {
+        if let Some(m) = &self.modal {
+            return m.first().and_then(|r| r.first()).copied().unwrap_or(0);
+        }
+        self.regions
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|r| r.first())
+            .copied()
+            .or_else(|| self.top.first().copied())
+            .unwrap_or(0)
+    }
+
+    pub fn contains(&self, id: Id) -> bool {
+        match &self.modal {
+            Some(m) => m.iter().any(|r| r.contains(&id)),
+            None => self.find(id).is_some(),
+        }
+    }
+
+    /// Every id in reading order (used for Tab).
+    pub fn order(&self) -> Vec<Id> {
+        if let Some(m) = &self.modal {
+            return m.iter().flatten().copied().collect();
+        }
+        let mut v = self.top.clone();
+        for reg in &self.regions {
+            for row in reg {
+                v.extend(row.iter().copied());
+            }
+        }
+        v
+    }
+
+    /// Next or previous control in reading order, wrapping round.
+    pub fn step_linear(&self, cur: Id, forward: bool) -> Id {
+        let o = self.order();
+        if o.is_empty() {
+            return cur;
+        }
+        match o.iter().position(|&i| i == cur) {
+            None => o[0],
+            Some(p) => {
+                let n = o.len();
+                o[if forward {
+                    (p + 1) % n
+                } else {
+                    (p + n - 1) % n
+                }]
+            }
+        }
+    }
+
+    /// Where the focus goes when `dir` is pressed on `cur`. Stays put at the edges.
+    pub fn step(&self, cur: Id, dir: Dir) -> Id {
+        if let Some(m) = &self.modal {
+            return Self::step_rows(m, cur, dir).unwrap_or(cur);
+        }
+        let Some(spot) = self.find(cur) else {
+            return self.first();
+        };
+        match spot {
+            Spot::Top(x) => match dir {
+                Dir::Left => self.top[x.saturating_sub(1)],
+                Dir::Right => self.top[(x + 1).min(self.top.len() - 1)],
+                Dir::Up => cur,
+                Dir::Down => self.first_below_top(),
+            },
+            Spot::Cell(r, y, x) => {
+                let rows = &self.regions[r];
+                match dir {
+                    Dir::Left => {
+                        if x > 0 {
+                            rows[y][x - 1]
+                        } else if r > 0 {
+                            self.enter_region(r - 1, y, false).unwrap_or(cur)
+                        } else {
+                            cur
+                        }
+                    }
+                    Dir::Right => {
+                        if x + 1 < rows[y].len() {
+                            rows[y][x + 1]
+                        } else if r + 1 < self.regions.len() {
+                            self.enter_region(r + 1, y, true).unwrap_or(cur)
+                        } else {
+                            cur
+                        }
+                    }
+                    Dir::Up => {
+                        if y > 0 {
+                            let up = &rows[y - 1];
+                            up[x.min(up.len() - 1)]
+                        } else if self.top.is_empty() {
+                            cur
+                        } else if self.top.contains(&self.top_hint) {
+                            self.top_hint
+                        } else {
+                            self.top[0]
+                        }
+                    }
+                    Dir::Down => {
+                        if y + 1 < rows.len() {
+                            let dn = &rows[y + 1];
+                            dn[x.min(dn.len() - 1)]
+                        } else {
+                            cur
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn first_below_top(&self) -> Id {
+        self.regions
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|r| r.first())
+            .copied()
+            .unwrap_or_else(|| self.top.first().copied().unwrap_or(0))
+    }
+
+    fn enter_region(&self, r: usize, row: usize, from_left: bool) -> Option<Id> {
+        let rows = &self.regions[r];
+        let y = row.min(rows.len().checked_sub(1)?);
+        let line = rows.get(y)?;
+        if from_left {
+            line.first().copied()
+        } else {
+            line.last().copied()
+        }
+    }
+
+    fn step_rows(rows: &[Vec<Id>], cur: Id, dir: Dir) -> Option<Id> {
+        let (y, x) = rows
+            .iter()
+            .enumerate()
+            .find_map(|(y, r)| r.iter().position(|&i| i == cur).map(|x| (y, x)))?;
+        match dir {
+            Dir::Up if y > 0 => Some(rows[y - 1][x.min(rows[y - 1].len() - 1)]),
+            Dir::Down if y + 1 < rows.len() => Some(rows[y + 1][x.min(rows[y + 1].len() - 1)]),
+            Dir::Left if x > 0 => Some(rows[y][x - 1]),
+            Dir::Right if x + 1 < rows[y].len() => Some(rows[y][x + 1]),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid() -> Layout {
+        Layout {
+            top: vec![1, 2, 3],
+            top_hint: 2,
+            regions: vec![
+                vec![vec![10, 11], vec![20, 21, 22], vec![30]],
+                vec![vec![100], vec![101, 102]],
+            ],
+            modal: None,
+        }
+    }
+
+    #[test]
+    fn moves_inside_a_region() {
+        let l = grid();
+        assert_eq!(l.step(20, Dir::Right), 21);
+        assert_eq!(
+            l.step(22, Dir::Up),
+            11,
+            "column is clamped to the shorter row"
+        );
+        assert_eq!(l.step(21, Dir::Down), 30);
+        assert_eq!(l.step(30, Dir::Down), 30, "stops at the bottom");
+    }
+
+    #[test]
+    fn crosses_between_regions() {
+        let l = grid();
+        assert_eq!(l.step(22, Dir::Right), 101);
+        assert_eq!(l.step(101, Dir::Left), 22);
+        assert_eq!(l.step(10, Dir::Left), 10);
+        assert_eq!(l.step(102, Dir::Right), 102);
+    }
+
+    #[test]
+    fn top_bar_and_back_down() {
+        let l = grid();
+        assert_eq!(l.step(10, Dir::Up), 2);
+        assert_eq!(l.step(2, Dir::Down), 10);
+        assert_eq!(l.step(1, Dir::Left), 1);
+        assert_eq!(l.step(3, Dir::Right), 3);
+    }
+
+    #[test]
+    fn modal_traps_focus() {
+        let mut l = grid();
+        l.modal = Some(vec![vec![900], vec![901], vec![902]]);
+        assert_eq!(l.step(900, Dir::Down), 901);
+        assert_eq!(l.step(900, Dir::Up), 900);
+        assert_eq!(l.step(902, Dir::Left), 902);
+        assert_eq!(l.first(), 900);
+        assert!(!l.contains(10));
+    }
+
+    #[test]
+    fn tab_wraps() {
+        let l = grid();
+        assert_eq!(l.step_linear(102, true), 1);
+        assert_eq!(l.step_linear(1, false), 102);
+        assert_eq!(l.step_linear(999, true), 1);
+    }
+
+    #[test]
+    fn unknown_focus_recovers() {
+        assert_eq!(grid().step(555, Dir::Down), 10);
+    }
+
+    #[test]
+    fn ids_match_the_slint_file() {
+        let src = include_str!("../ui/ids.slint");
+        let mut found = std::collections::HashMap::new();
+        for line in src.lines() {
+            if let Some(rest) = line.trim().strip_prefix("out property <int> ") {
+                let (name, val) = rest.split_once(':').unwrap();
+                let val: Id = val.trim().trim_end_matches(';').parse().unwrap();
+                found.insert(name.trim().replace('-', "_").to_uppercase(), val);
+            }
+        }
+        let expect: &[(&str, Id)] = &[
+            ("SEC_LIBRARY", ids::SEC_LIBRARY),
+            ("SEC_INSTALLED", ids::SEC_INSTALLED),
+            ("SEC_UPDATES", ids::SEC_UPDATES),
+            ("SEC_DOCTOR", ids::SEC_DOCTOR),
+            ("VIEW_GALLERY", ids::VIEW_GALLERY),
+            ("VIEW_GRID", ids::VIEW_GRID),
+            ("VIEW_LIST", ids::VIEW_LIST),
+            ("SETTINGS", ids::SETTINGS),
+            ("HERO_MAIN", ids::HERO_MAIN),
+            ("HERO_DROP", ids::HERO_DROP),
+            ("HERO_CUSTOMISE", ids::HERO_CUSTOMISE),
+            ("SEARCH", ids::SEARCH),
+            ("FILTER_STORE", ids::FILTER_STORE),
+            ("FILTER_ANTICHEAT", ids::FILTER_ANTICHEAT),
+            ("FILTER_NOUP", ids::FILTER_NOUP),
+            ("UPDATE_ALL", ids::UPDATE_ALL),
+            ("LIST_SORT", ids::LIST_SORT),
+            ("LIST_SELECTED", ids::LIST_SELECTED),
+            ("LIST_UPDATE", ids::LIST_UPDATE),
+            ("SIDE_MAIN", ids::SIDE_MAIN),
+            ("SIDE_DROP", ids::SIDE_DROP),
+            ("SIDE_INI", ids::SIDE_INI),
+            ("GAME_BACK", ids::GAME_BACK),
+            ("VER_ROW", ids::VER_ROW),
+            ("UP_PREV", ids::UP_PREV),
+            ("UP_NEXT", ids::UP_NEXT),
+            ("SRC_ROW", ids::SRC_ROW),
+            ("ADV_ROW", ids::ADV_ROW),
+            ("GAME_MAIN", ids::GAME_MAIN),
+            ("GAME_DROP", ids::GAME_DROP),
+            ("SET_BACK", ids::SET_BACK),
+            ("SET_UPDATE_NOW", ids::SET_UPDATE_NOW),
+            ("SET_DONATE", ids::SET_DONATE),
+            ("DOCTOR_RUN", ids::DOCTOR_RUN),
+        ];
+        for (name, val) in expect {
+            assert_eq!(found.get(*name), Some(val), "{name}");
+        }
+        assert_eq!(found.len(), expect.len(), "a Slint id has no Rust twin");
+    }
+}

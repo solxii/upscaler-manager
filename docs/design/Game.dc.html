@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#5B8DEF}a:hover{color:#8FB2F5}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.row:focus-visible{outline:2px solid #5B8DEF;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #0E0F13; color: #F4F1EA; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="padding: 18px 48px 16px; display: flex; align-items: flex-end; gap: 20px; background: #1A1C22; border-bottom: 1px solid #2A2D35; flex: none">
+    <div style="width: 62px; height: 86px; border-radius: 4px; background: #2B3A55; flex: none; display: flex; align-items: flex-end; padding: 6px; box-sizing: border-box">
+      <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 9px; color: #F2EFE6">STELLAR BLADE</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 5px">
+      <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #A3A7B3">Steam · Proton 10.0 · DirectX 12</span>
+      <h1 style="margin: 0; font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 36px; letter-spacing: -0.015em">Stellar Blade</h1>
+      <div style="display: flex; gap: 8px">
+        <span class="mono" style="font-size: 12px; padding: 3px 9px; border-radius: 4px; background: #14261C; color: #7EE2AC">DLSS 310.2.1</span>
+        <span class="mono" style="font-size: 12px; padding: 3px 9px; border-radius: 4px; background: #132235; color: #7DB8FF">XeSS 1.3.1</span>
+      </div>
+    </div>
+    <span style="margin-left: auto; font-size: 14px; color: #D6D3CB; background: #1A1C22; border-radius: 4px; padding: 7px 14px">OptiScaler not installed</span>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr); gap: 32px; padding: 20px 48px 16px">
+    <section style="min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 6px" aria-label="Setup">
+      <button type="button" class="row" onClick="{{toggleVer}}" aria-expanded="{{verExpanded}}" style="all: unset; box-sizing: border-box; flex: none; height: 54px; border-radius: 4px; background: #1A1C22; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 0 18px; cursor: pointer">
+        <span style="font-size: 15px; color: #A3A7B3">OptiScaler</span>
+        <span style="display: flex; gap: 10px; align-items: center; min-width: 0">
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; background: {{verChanBg}}; color: {{verChanFg}}">{{verChan}}</span>
+          <span class="mono" style="font-size: 15px; font-weight: 600; color: #F4F1EA">{{verName}}</span>
+        </span>
+        <span style="color: #A3A7B3; font-size: 13px">{{verLabel}}</span>
+      </button>
+      <sc-if value="{{verOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: none; border-radius: 4px; background: #16181D; padding: 10px; display: flex; flex-direction: column; gap: 8px; margin-top: -4px">
+          <div style="display: flex; gap: 6px; align-items: center">
+            <span style="font-family: Inter, system-ui, sans-serif; font-size: 11px; font-weight: 600; color: #A3A7B3; border: 1px solid #2A2D35; border-radius: 4px; padding: 1px 6px">L2</span>
+            <sc-for list="{{chans}}" as="c" hint-placeholder-count="4">
+              <button type="button" class="row" onClick="{{c.pick}}" aria-pressed="{{c.pressed}}" style="height: 32px; padding: 0 14px; border-radius: 4px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: {{c.fg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">{{c.label}}</button>
+            </sc-for>
+            <span style="font-family: Inter, system-ui, sans-serif; font-size: 11px; font-weight: 600; color: #A3A7B3; border: 1px solid #2A2D35; border-radius: 4px; padding: 1px 6px">R2</span>
+            <span style="margin-left: auto; font-size: 12px; color: #A3A7B3">Newest first</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <sc-for list="{{versions}}" as="v" hint-placeholder-count="6">
+              <button type="button" class="row" onClick="{{v.pick}}" style="all: unset; box-sizing: border-box; height: 36px; border-radius: 4px; background: {{v.bg}}; display: grid; grid-template-columns: 22px 78px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 12px; cursor: pointer">
+                <span style="color: {{accent}}; font-size: 14px">{{v.mark}}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: {{v.chanFg}}">{{v.chan}}</span>
+                <span style="display: flex; gap: 8px; align-items: baseline; min-width: 0"><span class="mono" style="font-size: 14px; color: #F4F1EA">{{v.name}}</span><span style="font-size: 12px; color: #A3A7B3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{v.note}}</span></span>
+                <span style="font-size: 12px; color: #A3A7B3">{{v.date}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+      <div style="height: 54px; flex: none; border-radius: 4px; background: #1A1C22; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 0 10px 0 18px">
+        <span style="font-size: 15px; color: #A3A7B3">Upscaler</span>
+        <span style="font-size: 16px; font-weight: 600; color: #F4F1EA; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{upscaler}}</span>
+        <span style="display: flex; gap: 4px">
+          <button type="button" class="row" onClick="{{prevUp}}" aria-label="Previous upscaler" style="width: 36px; height: 36px; border-radius: 4px; border: 1px solid #2A2D35; background: #1A1C22; color: #D6D3CB; cursor: pointer">◀</button>
+          <button type="button" class="row" onClick="{{nextUp}}" aria-label="Next upscaler" style="width: 36px; height: 36px; border-radius: 4px; border: 1px solid #2A2D35; background: #1A1C22; color: #D6D3CB; cursor: pointer">▶</button>
+        </span>
+      </div>
+      <sc-if value="{{notFsr}}" hint-placeholder-val="{{ false }}">
+        <span style="flex: none; font-size: 13px; color: #A3A7B3; padding: 2px 18px">FSR 4 settings are hidden: they only matter when FSR runs.</span>
+      </sc-if>
+
+      <sc-if value="{{isFsr}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; gap: 8px; flex: none">
+      <button type="button" class="row" onClick="{{toggleSrc}}" aria-expanded="{{srcExpanded}}" style="all: unset; box-sizing: border-box; flex: none; height: 54px; border-radius: 4px; background: #1A1C22; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 0 18px; cursor: pointer">
+        <span style="font-size: 15px; color: #A3A7B3">FSR 4 from</span>
+        <span style="font-size: 16px; font-weight: 600; color: #F4F1EA">FSR 4 INT8 community build · Lite 4.1.2</span>
+        <span style="color: #A3A7B3; font-size: 13px">{{srcLabel}}</span>
+      </button>
+      <sc-if value="{{srcOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: none; border-radius: 4px; background: #16181D; padding: 6px; display: flex; flex-direction: column; gap: 2px; margin-top: -4px">
+          <sc-for list="{{sources}}" as="s" hint-placeholder-count="6">
+            <button type="button" class="row" onClick="{{s.pick}}" style="all: unset; box-sizing: border-box; height: 34px; border-radius: 4px; background: {{s.bg}}; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 0 12px; cursor: pointer">
+              <span style="color: {{accent}}; font-size: 14px">{{s.mark}}</span>
+              <span style="font-size: 14px; color: {{s.fg}}">{{s.label}}</span>
+              <span class="mono" style="font-size: 12px; color: #A3A7B3">{{s.sub}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <div style="height: 54px; flex: none; border-radius: 4px; background: #1A1C22; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 0 18px">
+        <span style="font-size: 15px; color: #A3A7B3">FSR version</span>
+        <span style="font-size: 16px; font-weight: 600; color: #F4F1EA">Newest available</span>
+        <span style="color: #6E7280; font-size: 14px">◀ ▶</span>
+      </div>
+      </div>
+      </sc-if>
+
+      <button type="button" class="row" onClick="{{toggleAdv}}" aria-expanded="{{advExpanded}}" style="all: unset; box-sizing: border-box; flex: none; margin-top: 8px; height: 48px; border-radius: 4px; display: flex; align-items: center; gap: 12px; padding: 0 18px; cursor: pointer; color: #D6D3CB">
+        <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 15px">Advanced</span>
+        <span style="font-size: 13px; color: #A3A7B3">{{advSummary}}</span>
+        <span style="margin-left: auto; font-size: 13px; color: #A3A7B3">{{advLabel}}</span>
+      </button>
+      <sc-if value="{{advOpen}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: none; display: flex; flex-direction: column; gap: 6px">
+          <sc-for list="{{adv}}" as="r" hint-placeholder-count="7">
+            <div style="height: 48px; flex: none; border-radius: 4px; background: #1A1C22; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 0 18px">
+              <span style="font-size: 13px; color: #A3A7B3">{{r.group}}</span>
+              <span style="font-size: 15px; color: #F4F1EA; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.label}}</span>
+              <span style="font-size: 14px; font-weight: 600; color: {{r.valColor}}">{{r.value}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </section>
+
+    <aside style="min-height: 0; display: flex; flex-direction: column; gap: 14px">
+      <div style="order: 9; margin-top: auto; display: flex; height: 58px; border-radius: 4px; overflow: hidden; background: {{accent}}; flex: none">
+        <button type="button" style="flex: 1; border: 0; background: transparent; color: #0E0F13; font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 18px; display: flex; align-items: center; justify-content: center; gap: 12px; cursor: pointer">
+          <span style="width: 30px; height: 30px; border-radius: 50%; background: #0E0F13; color: {{accent}}; display: flex; align-items: center; justify-content: center; font-size: 15px">A</span>
+          Install
+        </button>
+        <button type="button" aria-label="Choose the main action: install, install and play, or play" style="width: 58px; border: 0; border-left: 1px solid rgba(10,13,20,0.3); background: rgba(10,13,20,0.12); color: #0E0F13; font-size: 18px; cursor: pointer">▾</button>
+      </div>
+      <div style="background: #1A1C22; border: 1px solid #2A2D35; border-radius: 4px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+        <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 16px">Doctor</span>
+        <sc-for list="{{checks}}" as="c" hint-placeholder-count="4">
+          <div style="display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.35">
+            <span style="width: 18px; height: 18px; flex: none; border-radius: 50%; background: {{c.dot}}; color: #0E0F13; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 1px">{{c.mark}}</span>
+            <span style="color: #D6D3CB">{{c.text}}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="background: #1A1C22; border: 1px solid #2A2D35; border-radius: 4px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-family: Inter, system-ui, sans-serif; font-weight: 600; font-size: 16px">Files written</span>
+        <span class="mono" style="font-size: 12px; color: #D6D3CB; line-height: 1.7">dxgi.dll · OptiScaler.ini<br>amd_fidelityfx_upscaler_dx12.dll<br>nvapi64.dll</span>
+        <span style="font-size: 13px; color: #A3A7B3">Backed up first. Remove puts everything back.</span>
+      </div>
+    </aside>
+  </div>
+
+  <footer style="height: 52px; flex: none; padding: 0 32px; display: flex; align-items: center; gap: 26px; background: #121419; border-top: 1px solid #2A2D35; font-size: 14px; color: #A3A7B3">
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #4FCB8A; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">A</span>Choose</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #5B8CFF; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">X</span>Reset to recipe</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #F2C14E; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">Y</span>Play</span>
+    <span style="display: flex; gap: 8px; align-items: center"><span style="width: 24px; height: 24px; border-radius: 50%; background: #F06A6A; color: #0E0F13; font-weight: 600; font-size: 12px; display: flex; align-items: center; justify-content: center">B</span>Back</span>
+    <span style="margin-left: auto; color: #A3A7B3">Click the rows: FSR 4 from and Advanced open and close</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E2622F","options":["#E2622F","#C1440E","#5B8DEF"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { adv: false, src: false, picked: 3, up: 1, ver: false, chan: 'All', verPick: 's1' };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#E2622F';
+    const { adv, src, picked, up, ver, chan, verPick } = this.state;
+    const CH = { Stable: ['#14261C', '#7EE2AC'], Beta: ['#2A2213', '#FFC46B'], Nightly: ['#16213A', '#8FB2F5'] };
+    const allVers = [
+      ['n3', 'Nightly', 'a41c9e2', 'master · OptiSharpen, ASI providers', 'Dec 18'],
+      ['n2', 'Nightly', '7be0d15', 'master · frame generation fixes', 'Dec 11'],
+      ['b1', 'Beta', '0.9.6-pre1', 'release/0.9 · testing for 0.9.6', 'Dec 2'],
+      ['n1', 'Nightly', '10.0.0-pre1', 'first 10.0 nightly', 'Nov 16'],
+      ['s1', 'Stable', '0.9.5', 'latest stable · recipe', 'Nov 15'],
+      ['b0', 'Beta', '0.9.5-pre5', 'last beta before 0.9.5', 'Nov 4'],
+      ['s2', 'Stable', '0.9.4', '', 'Jul 21'],
+      ['s3', 'Stable', '0.9.3', '', 'Jun 2'],
+      ['s4', 'Stable', '0.9.2a', '', 'May 8']
+    ];
+    const cur = allVers.find((v) => v[0] === verPick) || allVers[4];
+    const versions = allVers.filter((v) => chan === 'All' || v[1] === chan).slice(0, 7).map(([id, c, name, note, date]) => ({
+      name, note, date, chan: c, chanFg: CH[c][1],
+      mark: id === verPick ? '\u2713' : '', bg: id === verPick ? '#2A2D35' : 'transparent',
+      pick: () => this.setState({ verPick: id, ver: false })
+    }));
+    const chans = ['All', 'Stable', 'Beta', 'Nightly'].map((label) => ({
+      label, pressed: label === chan ? 'true' : 'false',
+      bg: label === chan ? '#2A2D35' : 'transparent', fg: label === chan ? '#F4F1EA' : '#A3A7B3',
+      border: label === chan ? '#5B8DEF' : '#2A2D35',
+      pick: () => this.setState({ chan: label })
+    }));
+    const ups = ['Whatever OptiScaler picks', 'FSR (FidelityFX)', 'XeSS', 'FSR 2.2', 'FSR 2.1'];
+    const isFsr = up <= 1;
+    const step = (d) => () => this.setState({ up: (up + d + ups.length) % ups.length, src: false });
+    const sources = [
+      ['AMD driver files', 'FSR 4.1.2 · 2.4.0.4370'],
+      ['OptiScaler\u2019s own', 'as it ships'],
+      ['Your custom DLLs', 'imported Dec 3'],
+      ['FSR 4 INT8 community build', 'Lite 4.1.2 · recipe'],
+      ['Faster FSR 4.1.1 (shader overrides)', 'balanced'],
+      ['Several builds, switchable in-game', 'experimental']
+    ].map(([label, sub], i) => ({
+      label, sub, mark: i === picked ? '\u2713' : '',
+      bg: i === picked ? '#2A2D35' : 'transparent', fg: i === picked ? '#F4F1EA' : '#D6D3CB',
+      pick: () => this.setState({ picked: i, src: false })
+    }));
+    const on = '#7EE2AC', off = '#A3A7B3', val = '#F4F1EA';
+    const advRows = [
+      ['FSR 4', 'Model', 'Auto', val],
+      ['FSR 4', 'Run FSR 4 where OptiScaler says this GPU can\u2019t', 'Off', off],
+      ['FSR 4', 'Show the FSR 4 watermark', 'Off', off],
+      ['Add-ons', 'fakenvapi \u00b7 Reflex to Anti-Lag 2 or LatencyFlex', 'On', on],
+      ['Add-ons', 'Nukem DLSSG-to-FSR3 frame generation', 'Off', off],
+      ['Nvidia override', 'Report an Nvidia GPU to the game', 'Auto', val],
+      ['OptiScaler.ini', 'Profile', 'Handheld', val]
+    ].filter(([group]) => isFsr || group !== 'FSR 4')
+     .map(([group, label, value, valColor]) => ({ group, label, value, valColor }));
+    const advSummary = 'fakenvapi on \u00b7 Handheld profile \u00b7 ' + (advRows.length - 2) + ' more at their defaults';
+    const G = '#5FD39A', W = '#FFC46B';
+    const checks = [
+      [G, '\u2713', 'Proton prefix found, game launched once'],
+      [G, '\u2713', 'No anti-cheat · 214 MB needed, 31 GB free'],
+      [W, '!', 'dxgi.dll from ReShade is already there; it is backed up first'],
+      [W, '!', 'Game ships DLSS only: FSR 4 runs through OptiScaler\u2019s DLSS input']
+    ].map(([dot, mark, text]) => ({ dot, mark, text }));
+    return {
+      accent, sources, checks, adv: advRows, advSummary, versions, chans,
+      verOpen: ver, verExpanded: ver ? 'true' : 'false', verLabel: ver ? 'Close \u25b4' : 'Change \u25be',
+      verName: cur[2], verChan: cur[1], verChanBg: CH[cur[1]][0], verChanFg: CH[cur[1]][1],
+      toggleVer: () => this.setState({ ver: !ver, src: false }),
+      upscaler: ups[up], isFsr, notFsr: !isFsr, prevUp: step(-1), nextUp: step(1),
+      srcOpen: src, srcExpanded: src ? 'true' : 'false', srcLabel: src ? 'Close \u25b4' : 'Change \u25be',
+      advOpen: adv, advExpanded: adv ? 'true' : 'false', advLabel: adv ? 'Hide \u25b4' : 'Show \u25be',
+      toggleSrc: () => this.setState({ src: !src }),
+      toggleAdv: () => this.setState({ adv: !adv })
+    };
+  }
+}
+</script>
+</body>
+</html>

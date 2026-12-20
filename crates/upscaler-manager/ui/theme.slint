@@ -1,0 +1,67 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// SOLXII colours, fonts and text scale. Light and dark come from one place.
+import "../fonts/Inter-Regular.ttf";
+import "../fonts/Inter-SemiBold.ttf";
+import "../fonts/IBMPlexMono-Regular.ttf";
+import "../fonts/IBMPlexMono-SemiBold.ttf";
+
+export global Theme {
+    // Set from Rust (system, light or dark already resolved).
+    // 0 follow the system, 1 light, 2 dark.
+    in-out property <int> mode: 0;
+    in-out property <bool> system-dark: true;
+    out property <bool> dark: mode == 2 || (mode == 0 && system-dark);
+    // Text size: 1.0 is the system default. user-scale comes from Settings.
+    in-out property <float> user-scale: 1.0;
+    // From the window's default font size (the system text size when the backend knows it).
+    in-out property <float> system-scale: 1.0;
+    out property <float> scale: clamp(user-scale * system-scale, 0.8, 1.8);
+
+    out property <string> sans: "Inter";
+    out property <string> mono: "IBM Plex Mono";
+
+    out property <color> rust: dark ? #E2622F : #C1440E;
+    out property <color> cobalt: dark ? #5B8DEF : #0047AB;
+    out property <color> bg: dark ? #0E0F13 : #F4F1EA;
+    out property <color> surface: dark ? #1A1C22 : #FFFFFF;
+    out property <color> surface-2: dark ? #23262E : #EDE9DE;
+    out property <color> inset: dark ? #16181D : #F7F5EF;
+    out property <color> panel: dark ? #121419 : #FAF8F3;
+    out property <color> selected: dark ? #2A2D35 : #E6E1D3;
+    out property <color> text: dark ? #F4F1EA : #0E0F13;
+    out property <color> text-2: dark ? #D6D3CB : #2B2E37;
+    out property <color> muted: dark ? #A3A7B3 : #5A5E6B;
+    out property <color> faint: dark ? #6E7280 : #8A8E9A;
+    out property <color> border: dark ? #2A2D35 : #DDD8CC;
+    out property <color> border-2: dark ? #3A3E48 : #C4BEAE;
+    out property <color> on-accent: dark ? #0E0F13 : #FFFFFF;
+    out property <color> good: dark ? #5FD39A : #1E8A5A;
+    out property <color> warn: dark ? #FFC46B : #9A6200;
+    out property <color> bad: dark ? #FF8D8D : #B3261E;
+
+    pure public function s(px: length) -> length {
+        return px * scale;
+    }
+
+    // Status and tag colours. kind: 0 plain, 1 good, 2 warning, 3 problem, 4 XeSS blue, 5 OptiScaler blue.
+    pure public function tag-bg(kind: int) -> color {
+        if kind == 1 { return dark ? #14261C : #DDF1E6; }
+        if kind == 2 { return dark ? #2A2213 : #FBEBC8; }
+        if kind == 3 { return dark ? #2E1517 : #F8DADA; }
+        if kind == 4 { return dark ? #132235 : #DCE9F8; }
+        if kind == 5 { return dark ? #16213A : #DDE5F7; }
+        return dark ? #22252C : #ECE8DD;
+    }
+    pure public function tag-fg(kind: int) -> color {
+        if kind == 1 { return dark ? #7EE2AC : #17653F; }
+        if kind == 2 { return dark ? #FFC46B : #8A5A00; }
+        if kind == 3 { return dark ? #FF8D8D : #A02626; }
+        if kind == 4 { return dark ? #7DB8FF : #1D5A9E; }
+        if kind == 5 { return dark ? #8FB2F5 : #0047AB; }
+        return muted;
+    }
+    out property <color> pad-a: #4FCB8A;
+    out property <color> pad-x: #5B8CFF;
+    out property <color> pad-y: #F2C14E;
+    out property <color> pad-b: #F06A6A;
+}

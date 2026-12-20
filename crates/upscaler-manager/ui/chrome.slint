@@ -1,0 +1,361 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Top bar and controller hint footer, shared by every screen.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { DeviceInfo } from "types.slint";
+import { NavItem, MonoLabel, Pad, KeyHint, Badge, MenuIcon, Nav } from "widgets.slint";
+
+component SectionTab inherits NavItem {
+    in property <string> text;
+    in property <bool> active;
+    in property <string> count;
+    height: Theme.s(38px);
+    width: row.preferred-width + 2 * Theme.s(12px);
+    border-radius: 4px;
+    background: active ? Theme.surface-2 : self.hovered ? Theme.surface : transparent;
+    label: count != "" ? text + ", " + count + " waiting" : text;
+    checkable: true;
+    checked: active;
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            font-family: Theme.sans;
+            font-weight: root.active ? 600 : 400;
+            font-size: Theme.s(15px);
+            color: root.active ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+        }
+        if root.count != "": Rectangle {
+            width: cnt.preferred-width + 14px;
+            height: Theme.s(20px);
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.rust;
+            cnt := Text {
+                text: root.count;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(12px);
+                color: Theme.on-accent;
+            }
+        }
+    }
+}
+
+component ViewTab inherits NavItem {
+    in property <string> text;
+    in property <bool> active;
+    height: Theme.s(32px);
+    width: t.preferred-width + 24px;
+    border-radius: 4px;
+    background: active ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
+    label: text + " view";
+    checkable: true;
+    checked: active;
+    t := Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: root.active ? 600 : 400;
+        font-size: Theme.s(14px);
+        color: root.active ? Theme.text : Theme.muted;
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <int> view;
+    in property <int> section;
+    in property <int> update-count;
+    in property <DeviceInfo> device;
+    in property <bool> show-hints: true;
+    height: Theme.s(62px);
+    background: Theme.bg;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 14px;
+        // Brand
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Theme.rust;
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 16;
+                    viewbox-height: 16;
+                    commands: "M 3 13 L 13 3 M 8 3 L 13 3 L 13 8";
+                    stroke: Theme.on-accent;
+                    stroke-width: 2.2px;
+                    fill: transparent;
+                }
+            }
+            Text {
+                text: "Upscaler Manager";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(17px);
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: sol.preferred-width + 11px;
+                Rectangle {
+                    width: 1px;
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    height: Theme.s(22px);
+                    background: Theme.border;
+                }
+                sol := MonoLabel {
+                    x: 10px;
+                    raw: "SOLXII";
+                    font-size: Theme.s(11px);
+                }
+            }
+        }
+        // Sections
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 4px;
+            alignment: start;
+            if root.show-hints: KeyHint {
+                text: "L1";
+                y: (parent.height - self.height) / 2;
+            }
+            SectionTab {
+                y: (parent.height - self.height) / 2;
+                nav-id: Ids.sec-library;
+                text: "Library";
+                active: root.section == 0;
+            }
+            SectionTab {
+                y: (parent.height - self.height) / 2;
+                nav-id: Ids.sec-installed;
+                text: "Installed";
+                active: root.section == 1;
+            }
+            SectionTab {
+                y: (parent.height - self.height) / 2;
+                nav-id: Ids.sec-updates;
+                text: "Updates";
+                active: root.section == 2;
+                count: root.update-count > 0 ? root.update-count : "";
+            }
+            SectionTab {
+                y: (parent.height - self.height) / 2;
+                nav-id: Ids.sec-doctor;
+                text: "Doctor";
+                active: root.section == 3;
+            }
+            if root.show-hints: KeyHint {
+                text: "R1";
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        // View switcher
+        Rectangle {
+            width: vrow.preferred-width + 8px;
+            height: Theme.s(40px);
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 4px;
+            accessible-role: tab-list;
+            accessible-label: "View";
+            vrow := HorizontalLayout {
+                padding: 3px;
+                spacing: 2px;
+                ViewTab {
+                    nav-id: Ids.view-gallery;
+                    text: "Gallery";
+                    active: root.view == 0;
+                }
+                ViewTab {
+                    nav-id: Ids.view-grid;
+                    text: "Grid";
+                    active: root.view == 1;
+                }
+                ViewTab {
+                    nav-id: Ids.view-list;
+                    text: "List";
+                    active: root.view == 2;
+                }
+            }
+        }
+        // Device chip
+        Rectangle {
+            width: drow.preferred-width + 22px;
+            height: Theme.s(38px);
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 4px;
+            accessible-role: text;
+            accessible-label: "This device: " + root.device.name + ", " + root.device.gpu;
+            drow := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 8px;
+                Rectangle {
+                    width: 8px;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.good;
+                    }
+                }
+                Text {
+                    text: root.device.name;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.device.gpu;
+                    font-family: Theme.mono;
+                    font-size: Theme.s(12px);
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // Settings
+        NavItem {
+            nav-id: Ids.settings;
+            label: "Settings";
+            width: Theme.s(38px);
+            height: Theme.s(38px);
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: self.hovered ? Theme.surface-2 : Theme.surface;
+            MenuIcon { }
+        }
+    }
+}
+
+component HintItem inherits HorizontalLayout {
+    in property <string> letter;
+    in property <color> tint;
+    in property <string> text;
+    spacing: 8px;
+    Pad {
+        letter: root.letter;
+        tint: root.tint;
+        size: Theme.s(24px);
+        y: (parent.height - self.height) / 2;
+    }
+    Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.s(14px);
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+component KeyItem inherits HorizontalLayout {
+    in property <string> keys;
+    in property <string> text;
+    spacing: 8px;
+    KeyHint {
+        text: root.keys;
+        y: (parent.height - self.height) / 2;
+    }
+    Text {
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.s(14px);
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+export component Footer inherits Rectangle {
+    // 0 home, 1 game page, 2 settings
+    in property <int> screen;
+    in property <bool> filters;
+    in property <string> status;
+    height: Theme.s(48px);
+    background: Theme.panel;
+    accessible-role: text;
+    accessible-label: "Controller buttons: A open, X quick install, Y play, B back";
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        spacing: 26px;
+        HintItem {
+            letter: "A";
+            tint: Theme.pad-a;
+            text: root.screen == 1 ? "Choose" : root.screen == 2 ? "Change" : "Open";
+        }
+        if root.screen != 2: HintItem {
+            letter: "X";
+            tint: Theme.pad-x;
+            text: root.screen == 1 ? "Reset to recipe" : "Quick install";
+        }
+        if root.screen != 2: HintItem {
+            letter: "Y";
+            tint: Theme.pad-y;
+            text: "Play";
+        }
+        HintItem {
+            letter: "B";
+            tint: Theme.pad-b;
+            text: "Back";
+        }
+        if root.screen == 0: KeyItem {
+            keys: "L1 R1";
+            text: "Sections";
+        }
+        if root.filters: KeyItem {
+            keys: "L2 R2";
+            text: "Filters";
+        }
+        if root.screen == 0: KeyItem {
+            keys: "V";
+            text: "Change view";
+        }
+        KeyItem {
+            keys: "S";
+            text: "Settings";
+        }
+        Rectangle { }
+        Text {
+            text: root.status;
+            font-family: Theme.sans;
+            font-size: Theme.s(14px);
+            color: Theme.muted;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: "Status: " + root.status;
+        }
+    }
+}

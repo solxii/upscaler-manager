@@ -1,0 +1,316 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Grid view: cover tiles with a side panel for the selected game.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { GameItem, TagItem, LabelValue, MenuItem, Recipe } from "types.slint";
+import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
+
+export component Grid inherits Rectangle {
+    in property <[GameItem]> games;
+    in property <GameItem> sel;
+    in property <[TagItem]> tags;
+    in property <string> recipe-line;
+    in property <[LabelValue]> rows;
+    in property <string> doctor-line;
+    in property <string> driver-line;
+    in property <string> primary;
+    in property <[MenuItem]> menu;
+    in property <bool> menu-open;
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
+    in property <string> update-all-label;
+    in property <bool> update-all-enabled;
+    out property <int> cols: max(1, floor((tiles.width - 56px + 16px) / (150px + 16px)));
+    out property <length> tile-w: (tiles.width - 56px - (cols - 1) * 16px) / cols;
+    property <length> row-h: tile-w * 1.5 + Theme.s(52px) + 16px;
+    callback cols-changed(int);
+    changed cols => {
+        root.cols-changed(root.cols);
+    }
+
+    HorizontalLayout {
+        VerticalLayout {
+            padding-top: 18px;
+            padding-left: 28px;
+            padding-right: 28px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 10px;
+                SearchField {
+                    nav-id: Ids.search;
+                    label: "Search games";
+                    placeholder: root.search-placeholder;
+                    text <=> root.search;
+                    max-width: 340px;
+                    min-width: 180px;
+                    horizontal-stretch: 1;
+                    y: (parent.height - self.height) / 2;
+                }
+                Btn {
+                    nav-id: Ids.filter-store;
+                    text: root.store-label;
+                    description: "Choose which stores to show";
+                    y: (parent.height - self.height) / 2;
+                    on: true;
+                }
+                Btn {
+                    nav-id: Ids.filter-anticheat;
+                    text: "Hide anti-cheat";
+                    kind: 2;
+                    on: root.hide-anticheat;
+                    checkable: true;
+                    checked: root.hide-anticheat;
+                    y: (parent.height - self.height) / 2;
+                }
+                Btn {
+                    nav-id: Ids.filter-noup;
+                    text: "Hide no upscaler";
+                    kind: 2;
+                    on: root.hide-noup;
+                    checkable: true;
+                    checked: root.hide-noup;
+                    y: (parent.height - self.height) / 2;
+                }
+                Rectangle { }
+                Btn {
+                    nav-id: Ids.update-all;
+                    text: root.update-all-label;
+                    disabled: !root.update-all-enabled;
+                    y: (parent.height - self.height) / 2;
+                    pad: 14px;
+                }
+            }
+            tiles := RevealFlick {
+                group: 2;
+                content-height: ceil(root.games.length / root.cols) * root.row-h + 12px;
+                for g[i] in root.games: Rectangle {
+                    x: 6px + mod(i, root.cols) * (root.tile-w + 16px);
+                    y: 6px + floor(i / root.cols) * root.row-h;
+                    width: root.tile-w;
+                    height: root.row-h - 16px;
+                    NavItem {
+                        nav-id: g.id;
+                        label: g.name + ", " + g.badge + ", " + g.store;
+                        group: 2;
+                        y: 0;
+                        width: parent.width;
+                        height: root.tile-w * 1.5;
+                        ring-width: 3px;
+                        ring-gap: 0px;
+                        Cover {
+                            title: g.short;
+                            tint: g.bg;
+                            ink: g.fg;
+                        }
+                        Rectangle {
+                            x: parent.width - self.width - 8px;
+                            y: 8px;
+                            width: bd.preferred-width;
+                            height: bd.preferred-height;
+                            bd := Badge {
+                                text: g.badge;
+                                kind: g.badge-kind;
+                            }
+                        }
+                    }
+                    Text {
+                        y: root.tile-w * 1.5 + 7px;
+                        width: parent.width;
+                        text: g.name;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(13px);
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        y: root.tile-w * 1.5 + 7px + Theme.s(20px);
+                        width: parent.width;
+                        text: g.store;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(12px);
+                        color: Theme.muted;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        // Side panel
+        Rectangle {
+            width: clamp(340px, root.width * 0.28, 400px);
+            background: Theme.panel;
+            Rectangle {
+                width: 1px;
+                x: 0;
+                background: Theme.border;
+            }
+            VerticalLayout {
+                padding: 22px;
+                spacing: 14px;
+                MonoLabel {
+                    raw: root.sel.runtime;
+                }
+                Text {
+                    text: root.sel.name;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(26px);
+                    color: Theme.text;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for tg in root.tags: Tag {
+                        text: tg.text;
+                        kind: tg.kind;
+                        font: Theme.s(12px);
+                        pad-x: 8px;
+                        pad-y: 3px;
+                    }
+                }
+                Rectangle {
+                    height: rb.preferred-height + 24px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 4px;
+                    accessible-role: text;
+                    accessible-label: "Recipe for this device. " + root.recipe-line;
+                    rb := VerticalLayout {
+                        padding: 12px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 3px;
+                        MonoLabel {
+                            raw: "Recipe for this device";
+                            font-size: Theme.s(11px);
+                        }
+                        Text {
+                            text: root.recipe-line;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(14px);
+                            color: Theme.text;
+                        }
+                    }
+                }
+                RevealFlick {
+                    group: 7;
+                    content-height: fcol.preferred-height + 8px;
+                    fcol := VerticalLayout {
+                        spacing: 14px;
+                        alignment: start;
+                        width: parent.width - 4px;
+                for r[i] in root.rows: VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: r.label;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(12px);
+                        color: Theme.muted;
+                    }
+                    NavItem {
+                        nav-id: 310 + i;
+                        group: 7;
+                        label: r.label + ": " + r.value;
+                        description: "Open the settings for this game";
+                        height: Theme.s(38px);
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: self.hovered ? Theme.surface-2 : Theme.surface;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text {
+                                text: r.value;
+                                font-family: Theme.sans;
+                                font-size: Theme.s(14px);
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Chevron {
+                                y: (parent.height - self.height) / 2;
+                                stroke: Theme.faint;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: dl.preferred-height + 24px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 4px;
+                    accessible-role: text;
+                    accessible-label: root.doctor-line + ". " + root.driver-line;
+                    dl := VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            CheckMark {
+                                tint: Theme.good;
+                                y: 3px;
+                            }
+                            Text {
+                                text: root.doctor-line;
+                                font-family: Theme.sans;
+                                font-size: Theme.s(13px);
+                                color: Theme.text-2;
+                            }
+                        }
+                        Text {
+                            text: root.driver-line;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(13px);
+                            color: Theme.muted;
+                        }
+                    }
+                }
+                    }
+                }
+                Rectangle {
+                    height: Theme.s(44px);
+                    SplitButton {
+                        text: root.primary;
+                        main-id: Ids.side-main;
+                        drop-id: Ids.side-drop;
+                        show-pad: false;
+                        font: Theme.s(15px);
+                        description: "Main action for " + root.sel.name;
+                        expanded: root.menu-open;
+                    }
+                    if root.menu-open: ActionMenu {
+                        x: 0;
+                        width: parent.width;
+                        y: -self.height - 8px;
+                        items: root.menu;
+                    }
+                }
+                Rectangle {
+                    height: Theme.s(26px);
+                    NavItem {
+                        nav-id: Ids.side-ini;
+                        label: "Edit OptiScaler.ini";
+                        width: t.preferred-width + 8px;
+                        height: Theme.s(26px);
+                        t := Text {
+                            text: "Edit OptiScaler.ini";
+                            font-family: Theme.sans;
+                            font-size: Theme.s(13px);
+                            color: Theme.cobalt;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

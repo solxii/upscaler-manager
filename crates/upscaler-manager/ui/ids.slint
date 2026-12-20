@@ -1,0 +1,40 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Focus ids for the controls that never change. Rust has the same numbers in
+// src/nav.rs (ids module); a test checks both lists match. Controls that come from a
+// model (games, versions, menu items) carry their id in the model row.
+export global Ids {
+    out property <int> sec-library: 1;
+    out property <int> sec-installed: 2;
+    out property <int> sec-updates: 3;
+    out property <int> sec-doctor: 4;
+    out property <int> view-gallery: 5;
+    out property <int> view-grid: 6;
+    out property <int> view-list: 7;
+    out property <int> settings: 8;
+    out property <int> hero-main: 100;
+    out property <int> hero-drop: 101;
+    out property <int> hero-customise: 102;
+    out property <int> search: 200;
+    out property <int> filter-store: 201;
+    out property <int> filter-anticheat: 202;
+    out property <int> filter-noup: 203;
+    out property <int> update-all: 204;
+    out property <int> list-sort: 210;
+    out property <int> list-selected: 211;
+    out property <int> list-update: 212;
+    out property <int> side-main: 320;
+    out property <int> side-drop: 321;
+    out property <int> side-ini: 322;
+    out property <int> game-back: 390;
+    out property <int> ver-row: 400;
+    out property <int> up-prev: 421;
+    out property <int> up-next: 422;
+    out property <int> src-row: 430;
+    out property <int> adv-row: 450;
+    out property <int> game-main: 500;
+    out property <int> game-drop: 501;
+    out property <int> set-back: 600;
+    out property <int> set-update-now: 620;
+    out property <int> set-donate: 621;
+    out property <int> doctor-run: 700;
+}
