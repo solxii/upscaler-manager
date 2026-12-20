@@ -21,6 +21,7 @@ static NAME_RE: LazyLock<Regex> =
 static INSTALLDIR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""installdir"\s+"([^"]+)""#).expect("valid regex"));
 
+#[cfg(not(windows))]
 pub const FLATPAK_ID: &str = "com.valvesoftware.Steam";
 
 /// A Steam installation folder (the one that holds `steamapps`).
@@ -367,10 +368,10 @@ mod tests {
     #[test]
     fn two_roots_pointing_at_one_library_list_each_game_once() {
         let home = tempfile::tempdir().unwrap();
-        let steam = library(home.path(), ".local/share/Steam", &[("1", "One")]);
+        let _steam = library(home.path(), ".local/share/Steam", &[("1", "One")]);
         std::fs::create_dir_all(home.path().join(".steam")).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&steam, home.path().join(".steam").join("steam")).unwrap();
+        std::os::unix::fs::symlink(&_steam, home.path().join(".steam").join("steam")).unwrap();
 
         let games = SteamScanner::detect(&UserDirs::with_home(home.path())).scan();
 

@@ -321,8 +321,9 @@ mod tests {
     }
 
     #[test]
-    fn this_build_carries_no_omniloader_yet() {
-        assert!(!is_available());
+    fn availability_follows_the_build() {
+        // Release builds embed the DLL; a plain `cargo build` without it has none.
+        assert_eq!(is_available(), cfg!(omniloader_embedded));
         assert!(extract_to(Path::new("/nonexistent/x.dll")).is_err());
     }
 }

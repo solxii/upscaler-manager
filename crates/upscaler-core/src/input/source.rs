@@ -170,7 +170,7 @@ fn read_loop(
                 return;
             }
         };
-        for frame in buffer[..read].chunks_exact(evdev::EVENT_SIZE) {
+        for frame in buffer[..read].as_chunks::<{ evdev::EVENT_SIZE }>().0 {
             for change in decoder.feed_frame(frame) {
                 if tx.send(GamepadEvent::Input(change)).is_err() {
                     return; // nobody is listening any more

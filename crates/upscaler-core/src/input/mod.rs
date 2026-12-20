@@ -28,3 +28,33 @@ pub use repeater::DirectionRepeater;
 
 #[cfg(target_os = "linux")]
 pub use source::{DeviceProbe, GamepadSource, probe_device};
+
+/// Controllers are read through evdev, which only Linux has. Elsewhere the source reports no
+/// devices, and keyboard and mouse work as usual.
+#[cfg(not(target_os = "linux"))]
+mod stub {
+    use super::GamepadEvent;
+    use std::sync::mpsc::Sender;
+
+    pub struct GamepadSource;
+
+    impl GamepadSource {
+        pub const IS_SUPPORTED: bool = false;
+
+        pub fn start(_tx: Sender<GamepadEvent>) -> Self {
+            GamepadSource
+        }
+
+        pub fn connected_devices(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        pub fn permission_denied(&self) -> bool {
+            false
+        }
+
+        pub fn stop(&mut self) {}
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub use stub::GamepadSource;

@@ -168,7 +168,9 @@ fn string_value(resource: &[u8], key: &str) -> Option<String> {
         i += 2;
     }
     let units: Vec<u16> = resource[start..i]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     let value = String::from_utf16_lossy(&units);

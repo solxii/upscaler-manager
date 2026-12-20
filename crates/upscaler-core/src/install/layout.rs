@@ -139,8 +139,7 @@ pub fn determine_install_directory(game: &Game) -> Option<PathBuf> {
         all_exes = unreal;
     }
 
-    let best_match_dir: Option<PathBuf>;
-    if !all_exes.is_empty() {
+    let best_match_dir: Option<PathBuf> = if !all_exes.is_empty() {
         let mut best_score = -1i32;
         let mut best_exe: Option<&PathBuf> = None;
         let game_letters = letters(&game.name).to_lowercase();
@@ -216,17 +215,17 @@ pub fn determine_install_directory(game: &Game) -> Option<PathBuf> {
         let by_name = best_exe.and_then(|e| e.parent().map(Path::to_path_buf));
 
         // Fallback: no match by name, so the known executable path.
-        best_match_dir = by_name.or_else(|| {
+        by_name.or_else(|| {
             known_exe_dir().or_else(|| {
                 let binaries: Vec<&PathBuf> = all_exes.iter().filter(|p| is_ue(p)).collect();
                 (binaries.len() == 1)
                     .then(|| binaries[0].parent().map(Path::to_path_buf))
                     .flatten()
             })
-        });
+        })
     } else {
-        best_match_dir = known_exe_dir();
-    }
+        known_exe_dir()
+    };
 
     match best_match_dir {
         Some(dir) if dir.is_dir() => Some(dir),
