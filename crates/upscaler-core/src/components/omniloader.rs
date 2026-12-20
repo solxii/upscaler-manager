@@ -64,6 +64,9 @@ const FFX_EXPORTS: [&str; 5] = [
 /// MinGW-w64 do not, and then the option is not offered. The Rust build embeds nothing yet;
 /// when the native DLL is wired in, this is the single place to point at it
 /// (`Some(include_bytes!(...))`).
+#[cfg(omniloader_embedded)]
+const EMBEDDED: Option<&[u8]> = Some(include_bytes!(env!("OMNILOADER_DLL")));
+#[cfg(not(omniloader_embedded))]
 const EMBEDDED: Option<&[u8]> = None;
 
 /// Whether this copy of the app carries the omniloader.
