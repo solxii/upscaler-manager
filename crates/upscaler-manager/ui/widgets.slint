@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Shared building blocks. Every control that can be used has an accessible role and label.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { MenuItem } from "types.slint";
 
 // Shared focus state. `focus-id` is the one control that has the cobalt ring.
@@ -60,14 +60,22 @@ export component NavItem inherits Rectangle {
     in property <length> ring-width: 2px;
     in property <length> ring-gap: 2px;
     in property <length> ring-radius: 4px;
+    // How far the control grows while it holds the focus marker (1.0 stays put).
+    in property <float> focus-scale: 1.0;
     in property <bool> disabled: false;
     out property <bool> focused: Nav.focus-id == nav-id;
+    out property <bool> lit: focused && Nav.ring;
     out property <bool> hovered: ta.has-hover && !disabled;
     callback pressed();
     public function take-focus() {
         fs.focus();
     }
 
+    transform-scale: root.lit ? root.focus-scale : 1.0;
+    animate transform-scale {
+        duration: Motion.spatial-fast;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    }
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.description;
@@ -102,7 +110,15 @@ export component NavItem inherits Rectangle {
         border-width: root.ring-width;
         border-color: Theme.cobalt;
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
-        visible: root.focused && Nav.ring;
+        opacity: root.lit ? 1 : 0;
+        animate opacity {
+            duration: Motion.effect;
+            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        }
+        animate border-radius {
+            duration: Motion.spatial-fast;
+            easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        }
     }
     // Lists are rebuilt when the app refreshes them: a rebuilt control that holds the
     // marker takes keyboard focus again, or keys would go nowhere.
@@ -125,6 +141,10 @@ export component RevealFlick inherits Flickable {
     in property <int> group;
     in property <int> seq: Nav.reveal-seq;
     in property <length> margin: 24px;
+    animate content-x, content-y {
+        duration: Motion.spatial-default;
+        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+    }
     changed seq => {
         if Nav.reveal-group != root.group {
             return;
@@ -261,9 +281,18 @@ export component Cover inherits Rectangle {
     in property <length> pad: 10px;
     in property <image> source;
     in property <bool> has-source;
-    border-radius: 4px;
+    // True while the tile holds the focus marker: rounder corners and a soft shadow.
+    in property <bool> lift: false;
+    border-radius: lift ? 8px : 4px;
     background: tint;
     clip: true;
+    drop-shadow-color: #000000;
+    drop-shadow-blur: lift ? 18px : 0px;
+    drop-shadow-offset-y: lift ? 6px : 0px;
+    animate border-radius, drop-shadow-blur, drop-shadow-offset-y {
+        duration: Motion.spatial-fast;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    }
     if root.has-source: Image {
         width: parent.width;
         height: parent.height;
@@ -312,7 +341,17 @@ export component Btn inherits NavItem {
     in property <bool> on;
     height: Theme.s(34px);
     width: t.preferred-width + 2 * pad;
-    border-radius: 4px;
+    focus-scale: 1.04;
+    ring-radius: root.lit ? 8px : 4px;
+    border-radius: root.lit ? 8px : 4px;
+    animate border-radius {
+        duration: Motion.spatial-fast;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    }
+    animate background, border-color {
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
     border-width: root.disabled || kind == 1 || kind == 2 ? 0px : 1px;
     border-color: kind == 3 ? Theme.bad : on ? Theme.cobalt : Theme.border-2;
     background: root.disabled ? (kind == 2 ? transparent : Theme.surface-2)
@@ -348,6 +387,11 @@ export component SplitButton inherits Rectangle {
     background: Theme.rust;
     border-radius: 4px;
     min-height: Theme.s(44px);
+    transform-scale: main.lit || drop.lit ? 1.03 : 1.0;
+    animate transform-scale {
+        duration: Motion.spatial-fast;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    }
     main := NavItem {
         x: 0;
         y: 0;

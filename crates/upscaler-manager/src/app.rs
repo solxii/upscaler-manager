@@ -29,8 +29,8 @@ use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, DoctorRow,
-    GameItem, LabelValue, MenuItem, Nav, NetItem, PageData, Recipe, RecipeCard, RecipesData,
-    SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
+    GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData, Recipe, RecipeCard,
+    RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -2975,6 +2975,8 @@ impl App {
             let t = ui.global::<Theme>();
             t.set_mode(self.theme_index() as i32);
             t.set_user_scale(TEXT_SIZES[self.text_size_index()].2);
+            ui.global::<Motion>()
+                .set_reduce(!self.cfg.animations_enabled);
         }
     }
 

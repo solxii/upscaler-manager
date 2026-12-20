@@ -67,8 +67,10 @@ export component Grid inherits Rectangle {
                     y: 6px + floor(i / root.cols) * root.row-h;
                     width: root.tile-w;
                     height: root.row-h - 16px;
-                    NavItem {
+                    ti := NavItem {
                         nav-id: g.id;
+                        focus-scale: 1.06;
+                        ring-radius: self.lit ? 8px : 4px;
                         label: g.name + ", " + g.badge + ", " + g.store;
                         group: 2;
                         y: 0;
@@ -77,6 +79,7 @@ export component Grid inherits Rectangle {
                         ring-width: 3px;
                         ring-gap: 0px;
                         Cover {
+                            lift: ti.lit;
                             title: g.short;
                             tint: g.bg;
                             ink: g.fg;
