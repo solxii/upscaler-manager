@@ -4,7 +4,7 @@ import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem } from "types.slint";
-import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, RevealFlick, Chevron } from "widgets.slint";
+import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron } from "widgets.slint";
 
 export component Gallery inherits Rectangle {
     in property <[GameItem]> games;
@@ -54,7 +54,21 @@ export component Gallery inherits Rectangle {
             root.shown = root.hero;
         }
     }
-    property <length> cover-h: clamp(root.height - Theme.s(206px) - 150px, Theme.s(300px), Theme.s(620px));
+    // Strip geometry. Covers are 2:3, like the pictures. `lead` is room above the biggest
+    // tile for its ring and shadow; `edge` the same at the sides.
+    property <length> tile-h: Theme.s(176px);
+    property <length> tile-w: self.tile-h * 2 / 3;
+    property <length> pitch: self.tile-w + 16px;
+    property <length> lead: 16px;
+    property <length> edge: 16px;
+    property <length> strip-h: self.lead + self.tile-h + Theme.s(18px) + 22px;
+    // Which game the carousel is centred on.
+    property <int> cur: 0;
+    property <length> target-x: clamp(strip.width / 2 - (self.edge + self.cur * self.pitch + self.tile-w / 2), min(0px, strip.width - strip.content-width), 0px);
+    changed target-x => {
+        strip.content-x = self.target-x;
+    }
+    property <length> cover-h: clamp(root.height - (root.strip-h - 14px) - 150px, Theme.s(300px), Theme.s(620px));
 
     VerticalLayout {
         if root.empty: Rectangle {
@@ -193,7 +207,7 @@ export component Gallery inherits Rectangle {
             }
             // The cover grows with the window, up to about twice its smallest size.
             Rectangle {
-                width: root.cover-h * 0.727;
+                width: root.cover-h * 2 / 3;
                 // The old cover fades out over the new one, which settles in with a small
                 // scale spring. Two images and an opacity: cheap on the software renderer.
                 cover := Cover {
@@ -264,68 +278,119 @@ export component Gallery inherits Rectangle {
                     installed-only: root.installed-only;
                 }
             }
-            strip := RevealFlick {
-                group: 1;
-                height: Theme.s(172px) + Theme.s(34px) + 14px;
-                content-width: root.games.length * 142px + 12px;
-                content-height: self.height;
-                interactive: false;
-                // The mouse wheel moves the strip sideways. The tiles sit above this and
-                // pass the wheel on to it.
-                TouchArea {
-                    x: 0;
-                    y: 0;
-                    width: max(strip.content-width, strip.width);
-                    height: strip.height;
-                    scroll-event(e) => {
-                        let d = e.delta-y != 0px ? e.delta-y : e.delta-x;
-                        strip.content-x = clamp(strip.content-x + d, min(0px, strip.width - strip.content-width), 0px);
-                        accept
+            // The strip is a carousel: the chosen game sits in the middle (or as near as the
+            // ends allow), and covers shrink and dim with their distance from it. Sizes are
+            // animated as width and height, not transform-scale, so it also works on the
+            // software renderer. The strip reaches 16px into the side paddings so a lifted
+            // tile, its ring and its shadow are never cut off.
+            Rectangle {
+                height: root.strip-h;
+                strip := Flickable {
+                    x: -root.edge;
+                    width: parent.width + 2 * root.edge;
+                    height: parent.height;
+                    content-width: root.games.length * root.pitch + 2 * root.edge - 16px;
+                    content-height: self.height;
+                    interactive: false;
+                    animate content-x {
+                        duration: Motion.spatial-default;
+                        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
                     }
-                }
-                for g[i] in root.games: Rectangle {
-                    x: 6px + i * 142px;
-                    y: 6px;
-                    width: 128px;
-                    height: root.height;
-                    ti := NavItem {
-                        nav-id: g.id;
-                        focus-scale: 1.06;
-                        ring-radius: self.lit ? 8px : 4px;
-                        label: g.name + ", " + g.badge;
-                        group: 1;
+                    // The mouse wheel moves the strip sideways. The tiles sit above this and
+                    // pass the wheel on to it.
+                    TouchArea {
+                        x: 0;
                         y: 0;
-                        width: 128px;
-                        height: Theme.s(172px);
-                        ring-width: 3px;
-                        ring-gap: 0px;
-                        Cover {
-                            lift: ti.lit;
-                            title: g.short;
-                            tint: g.bg;
-                            ink: g.fg;
-                            source: g.cover;
-                            has-source: g.has-cover;
+                        width: max(strip.content-width, strip.width);
+                        height: strip.height;
+                        scroll-event(e) => {
+                            let d = e.delta-y != 0px ? e.delta-y : e.delta-x;
+                            strip.content-x = clamp(strip.content-x + d, min(0px, strip.width - strip.content-width), 0px);
+                            accept
                         }
-                        Rectangle {
-                            x: parent.width - self.width - 8px;
-                            y: 8px;
-                            width: bd.preferred-width;
-                            height: bd.preferred-height;
-                            bd := Badge {
-                                text: g.badge;
-                                kind: g.badge-kind;
+                    }
+                    for g[i] in root.games: Rectangle {
+                        property <int> d: abs(i - root.cur);
+                        property <float> f: d == 0 ? 1.0 : d == 1 ? 0.92 : d == 2 ? 0.85 : 0.8;
+                        property <bool> is-hero: g.id == root.hero.id;
+                        x: root.edge + i * root.pitch;
+                        y: 0;
+                        width: root.tile-w;
+                        height: root.strip-h;
+                        opacity: d == 0 ? 1.0 : d == 1 ? 0.85 : d == 2 ? 0.7 : 0.55;
+                        animate opacity {
+                            duration: Motion.effect;
+                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                        }
+                        init => {
+                            if self.is-hero {
+                                root.cur = i;
                             }
                         }
-                    }
-                    Text {
-                        y: Theme.s(172px) + 8px;
-                        width: 128px;
-                        text: g.name;
-                        font-family: Theme.sans;
-                        font-size: Theme.s(13px);
-                        color: Theme.text-2;
-                        overflow: elide;
+                        changed is-hero => {
+                            if self.is-hero {
+                                root.cur = i;
+                            }
+                        }
+                        ti := NavItem {
+                            nav-id: g.id;
+                            focus-scale: 1.06;
+                            ring-radius: self.lit ? 8px : 4px;
+                            label: g.name + ", " + g.badge;
+                            group: 1;
+                            ring-width: 3px;
+                            ring-gap: 0px;
+                            width: root.tile-w * parent.f;
+                            height: root.tile-h * parent.f;
+                            x: (parent.width - self.width) / 2;
+                            y: root.lead + root.tile-h - self.height;
+                            animate width, height {
+                                duration: Motion.spatial-default;
+                                easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+                            }
+                            pressed => {
+                                root.cur = i;
+                            }
+                            changed focused => {
+                                if self.focused {
+                                    root.cur = i;
+                                }
+                            }
+                            Cover {
+                                lift: ti.lit;
+                                title: g.short;
+                                tint: g.bg;
+                                ink: g.fg;
+                                source: g.cover;
+                                has-source: g.has-cover;
+                            }
+                            // A picture has its title art at the top, so the badge goes at the
+                            // bottom; the placeholder title is at the bottom, so it goes on top.
+                            Rectangle {
+                                x: 6px;
+                                y: g.has-cover ? parent.height - self.height - 6px : 6px;
+                                width: bd.preferred-width;
+                                height: bd.preferred-height;
+                                bd := Badge {
+                                    text: g.badge;
+                                    kind: g.badge-kind;
+                                }
+                            }
+                        }
+                        Text {
+                            y: root.lead + root.tile-h + 8px;
+                            width: parent.width;
+                            text: g.name;
+                            horizontal-alignment: center;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(13px);
+                            color: parent.d == 0 ? Theme.text : Theme.text-2;
+                            overflow: elide;
+                            animate color {
+                                duration: Motion.effect;
+                                easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                            }
+                        }
                     }
                 }
             }
