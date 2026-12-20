@@ -636,6 +636,8 @@ pub struct AppUpdateInfo {
     pub current_version: String,
     pub latest_version: Option<String>,
     pub update_available: bool,
+    /// The offered version is a testing build, not a release.
+    pub latest_is_testing: bool,
     pub releases_url: String,
     /// The app can replace itself in place (Unix).
     pub in_place_update: bool,

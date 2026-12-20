@@ -60,6 +60,8 @@ pub mod ids {
     pub const SET_THEME: Id = 601;
     /// Text size choices: SET_SIZE + 0..3.
     pub const SET_SIZE: Id = 604;
+    /// Update channel choices: SET_CHANNEL + 0..2 (Stable, Testing).
+    pub const SET_CHANNEL: Id = 607;
     /// Network switches: SET_NET + 0..9.
     pub const SET_NET: Id = 610;
     pub const SET_UPDATE_NOW: Id = 620;

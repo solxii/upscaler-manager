@@ -73,6 +73,9 @@ export component AppWindow inherits Window {
     in property <[NetItem]> net;
     in property <string> update-text;
     in property <bool> update-available;
+    in property <bool> update-testing;
+    in property <[ChoiceItem]> update-channels;
+    in property <string> update-channel-note;
     in property <string> update-apply-label;
     in property <bool> pad-on;
     in property <[ChoiceItem]> overlay-keys;
@@ -216,6 +219,9 @@ export component AppWindow inherits Window {
                     controllers: root.controllers;
                     version: root.version;
                     update-available: root.update-available;
+                    update-testing: root.update-testing;
+                    update-channels: root.update-channels;
+                    update-channel-note: root.update-channel-note;
                     update-apply-label: root.update-apply-label;
                     pad-on: root.pad-on;
                     overlay-keys: root.overlay-keys;

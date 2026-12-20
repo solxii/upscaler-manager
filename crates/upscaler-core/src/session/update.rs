@@ -8,7 +8,9 @@ use crate::net::app_update::{self, AppUpdateService, SelfUpdateHost};
 
 impl Session {
     fn app_updater(&self) -> AppUpdateService {
-        AppUpdateService::new(self.settings().app, self.github.clone())
+        let settings = self.settings();
+        AppUpdateService::new(settings.app, self.github.clone())
+            .with_channel(settings.update_channel)
     }
 
     /// Asks this app's own repository whether a newer release exists. Best effort: any
@@ -21,6 +23,7 @@ impl Session {
             current_version: check.current_version,
             latest_version: check.latest_version,
             update_available: check.update_available,
+            latest_is_testing: check.latest_is_testing,
             releases_url: updater.releases_page_url(),
             in_place_update: cfg!(unix),
         }

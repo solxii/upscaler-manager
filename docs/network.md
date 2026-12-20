@@ -12,7 +12,7 @@ connections below only read lists.
 
 | Host | Why | When | Setting |
 | --- | --- | --- | --- |
-| api.github.com | Check this app's own repository (solxii/upscaler-manager) for a newer release | At startup | `CheckAppUpdates` |
+| api.github.com | Check this app's own repository (solxii/upscaler-manager) for a newer release | At startup. The Testing update channel also looks at testing builds | `CheckAppUpdates` |
 | api.github.com | List releases of OptiScaler, fakenvapi, OptiPatcher and other components | When the install page opens, at most every 15 minutes | `CheckComponentReleases` |
 | github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | Download a component or an app update you chose to install | Only when you press install or update | Only on request |
 | beeradmoore.github.io, dlss-swapper-downloads.beeradmoore.com | List and download archived DLSS, XeSS and FidelityFX DLLs (DLSS Swapper archive) | The index when the swap picker opens, files when you press download | `SwapRepositoryDownloads` |

@@ -490,3 +490,150 @@ fn a_failed_restart_says_the_app_is_already_updated() {
         "{err}"
     );
 }
+
+// ---- update channels -------------------------------------------------------------
+
+fn release(tag: &str, prerelease: bool, draft: bool) -> Release {
+    Release {
+        tag_name: Some(tag.to_string()),
+        prerelease,
+        draft,
+        assets: Vec::new(),
+    }
+}
+
+fn tags_picked(current: &str, releases: &[Release]) -> Option<String> {
+    pick_testing_update(current, releases).and_then(|r| r.tag_name.clone())
+}
+
+#[test]
+fn testing_builds_sit_below_their_release_and_order_by_run_number() {
+    for (cur, lat, want) in [
+        ("0.37.0-test.212", "0.37.0-test.213", true),
+        ("0.37.0-test.213", "0.37.0-test.212", false),
+        ("0.37.0-test.9", "0.37.0-test.10", true),
+        ("0.37.0-test.212", "0.37.0", true),
+        ("0.37.0", "0.37.0-test.213", false),
+        ("0.36.0", "0.37.0-test.1", true),
+        ("0.37.0-test.1", "0.36.9", false),
+        ("0.37.0-test.212", "0.37.0-test.212", false),
+        ("0.37.0-test.212", "v0.37.1-test.1", true),
+    ] {
+        assert_eq!(is_newer_build(Some(cur), Some(lat)), want, "{cur} -> {lat}");
+    }
+}
+
+#[test]
+fn the_testing_channel_offers_the_newest_of_releases_and_testing_builds() {
+    let list = [
+        release("v0.37.0-test.212", true, false),
+        release("v0.36.0", false, false),
+        release("v0.37.0-test.210", true, false),
+        release("v0.35.2", false, false),
+    ];
+    assert_eq!(
+        tags_picked("0.36.0", &list).as_deref(),
+        Some("v0.37.0-test.212")
+    );
+    assert_eq!(
+        tags_picked("0.37.0-test.210", &list).as_deref(),
+        Some("v0.37.0-test.212")
+    );
+    assert_eq!(tags_picked("0.37.0-test.212", &list), None);
+}
+
+#[test]
+fn the_release_a_testing_build_became_is_offered_over_it() {
+    let list = [
+        release("v0.37.0", false, false),
+        release("v0.37.0-test.212", true, false),
+    ];
+    assert_eq!(
+        tags_picked("0.37.0-test.212", &list).as_deref(),
+        Some("v0.37.0")
+    );
+    assert_eq!(tags_picked("0.37.0", &list), None);
+}
+
+#[test]
+fn drafts_and_unplaceable_tags_are_never_offered() {
+    let list = [
+        release("v9.0.0", false, true),
+        release("v8.0.0-test.1", true, true),
+        release("nightly", true, false),
+        release("v7.0.0-rc.1", true, false),
+        release("v0.36.0", false, false),
+    ];
+    assert_eq!(tags_picked("0.35.0", &list).as_deref(), Some("v0.36.0"));
+    assert_eq!(tags_picked("0.36.0", &list), None);
+    assert_eq!(tags_picked("0.36.0", &[]), None);
+}
+
+#[test]
+fn only_testing_builds_are_flagged_as_testing() {
+    assert!(is_testing_version("0.37.0-test.212"));
+    assert!(!is_testing_version("0.37.0"));
+    assert!(!is_testing_version("nightly"));
+}
+
+fn channel_server() -> TestServer {
+    TestServer::start(|req| {
+        if req.target.contains("/releases/latest") {
+            Reply::ok(r#"{"tag_name":"v0.0.5"}"#)
+        } else {
+            Reply::ok(
+                r#"[{"tag_name":"v999.0.0-test.7","prerelease":true},
+                    {"tag_name":"v0.0.5","prerelease":false}]"#,
+            )
+        }
+    })
+}
+
+#[test]
+fn the_stable_channel_reads_only_the_latest_release() {
+    let server = channel_server();
+    let check = service(&server).check();
+    assert_eq!(check.latest_version.as_deref(), Some("0.0.5"));
+    assert!(!check.latest_is_testing);
+    assert_eq!(server.requests().len(), 1);
+    assert!(server.requests()[0].target.ends_with("/releases/latest"));
+}
+
+#[test]
+fn the_testing_channel_offers_and_flags_a_testing_build() {
+    let server = channel_server();
+    let check = service(&server)
+        .with_channel(UpdateChannel::Testing)
+        .check();
+    assert_eq!(check.latest_version.as_deref(), Some("999.0.0-test.7"));
+    assert!(check.update_available && check.latest_is_testing);
+    assert!(server.requests()[0].target.contains("/releases?"));
+}
+
+#[test]
+fn the_update_channel_reads_from_config_and_defaults_to_stable() {
+    let old: AppConfiguration = serde_json::from_str(r#"{"Language":"en"}"#).unwrap();
+    assert_eq!(old.update_channel, UpdateChannel::Stable);
+    for (json, want) in [
+        (r#"{"UpdateChannel":"Testing"}"#, UpdateChannel::Testing),
+        (r#"{"UpdateChannel":"Stable"}"#, UpdateChannel::Stable),
+        (r#"{"UpdateChannel":"Nightly"}"#, UpdateChannel::Stable),
+        (r#"{"UpdateChannel":7}"#, UpdateChannel::Stable),
+        (r#"{"UpdateChannel":null}"#, UpdateChannel::Stable),
+    ] {
+        let c: AppConfiguration = serde_json::from_str(json).unwrap();
+        assert_eq!(c.update_channel, want, "{json}");
+    }
+    let mut c = AppConfiguration::default();
+    assert!(
+        serde_json::to_value(&c)
+            .unwrap()
+            .get("UpdateChannel")
+            .is_none()
+    );
+    c.update_channel = UpdateChannel::Testing;
+    assert_eq!(
+        serde_json::to_value(&c).unwrap()["UpdateChannel"],
+        "Testing"
+    );
+}

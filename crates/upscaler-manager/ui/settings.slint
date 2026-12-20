@@ -144,6 +144,9 @@ export component SettingsPage inherits Rectangle {
     in property <bool> unused-enabled;
     in property <bool> unused-armed;
     in property <bool> update-available;
+    in property <bool> update-testing;
+    in property <[ChoiceItem]> update-channels;
+    in property <string> update-channel-note;
     in property <string> update-apply-label;
     in property <[StorageItem]> storage;
     in property <string> storage-note;
@@ -276,6 +279,27 @@ export component SettingsPage inherits Rectangle {
             Section {
                 title: "Updates";
                 Panel {
+                    VerticalLayout {
+                        Choice {
+                            title: "Updates";
+                            choices: root.update-channels;
+                        }
+                        if root.update-channel-note != "": HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 14px;
+                            padding-bottom: 12px;
+                            Text {
+                                text: root.update-channel-note;
+                                wrap: word-wrap;
+                                font-family: Theme.sans;
+                                font-size: Theme.s(13px);
+                                color: Theme.muted;
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
                     HorizontalLayout {
                         padding: 14px;
                         padding-left: 18px;
@@ -298,11 +322,12 @@ export component SettingsPage inherits Rectangle {
                         if root.update-available: Btn {
                             nav-id: Ids.set-update-apply;
                             text: root.update-apply-label;
-                            kind: 1;
+                            kind: root.update-testing ? 0 : 1;
                             group: 5;
                             horizontal-stretch: 0;
                             y: (parent.height - self.height) / 2;
                         }
+                    }
                     }
                 }
             }

@@ -2,7 +2,8 @@ name: Release
 
 # A push to main whose commit message contains "[release]" publishes v<Cargo version>.
 # A push to claude/** or feature/** with "[testing]" publishes the pre-release
-# v<version>-test.<run>, which the in-app updater never offers.
+# v<version>-test.<run>, which the in-app updater offers only on the Testing update
+# channel (Settings), marked as not recommended.
 # A v* tag or a manual run also releases.
 on:
   push:
@@ -166,4 +167,4 @@ jobs:
           name: >-
             ${{ needs.gate.outputs.testing == 'true' && format('v{0} (testing)', needs.gate.outputs.version) || '' }}
           body: >-
-            ${{ needs.gate.outputs.testing == 'true' && format('Testing build from `{0}` at {1}. Not a release: the in-app updater does not offer it.', github.ref_name, github.sha) || '' }}
+            ${{ needs.gate.outputs.testing == 'true' && format('Testing build from `{0}` at {1}. Not recommended: offered in the app only on the Testing update channel.', github.ref_name, github.sha) || '' }}

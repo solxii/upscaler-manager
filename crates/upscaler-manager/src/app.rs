@@ -15,7 +15,7 @@ use std::sync::Arc;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
 use upscaler_core::input::{GamepadAction, GamepadEvent, GamepadSource};
 use upscaler_core::models::UpscalerFilterMode;
-use upscaler_core::models::{AppConfiguration, InstallRecipe};
+use upscaler_core::models::{AppConfiguration, InstallRecipe, UpdateChannel};
 use upscaler_core::net::connections;
 use upscaler_core::session::{
     AppUpdateInfo, CancelToken, ComponentUpdates, DoctorReport, GameInfo, InstallPreviewReport,
@@ -116,6 +116,10 @@ const TEXT_SIZES: [(&str, &str, f32); 3] = [
     ("Default", "default", 1.0),
     ("Large", "large", 1.25),
 ];
+const UPDATE_CHANNELS: [(&str, UpdateChannel); 2] = [
+    ("Stable", UpdateChannel::Stable),
+    ("Testing", UpdateChannel::Testing),
+];
 const THEMES: [(&str, &str); 3] = [("System", "system"), ("Light", "light"), ("Dark", "dark")];
 
 /// Overlay key choices: (label, the Windows virtual-key string OptiScaler's ini takes).
@@ -201,6 +205,7 @@ enum Change {
     WelcomeShown,
     HideAntiCheat(bool),
     HideNoUpscaler(bool),
+    Channel(UpdateChannel),
 }
 
 impl Change {
@@ -229,6 +234,7 @@ impl Change {
                 "SourceFsr4ShaderOverrides" => c.source_fsr4_shader_overrides = *on,
                 _ => {}
             },
+            Change::Channel(ch) => c.update_channel = *ch,
             Change::Pad(on) => c.gamepad_navigation = *on,
             Change::OverlayKey(k) => c.menu_shortcut_key = k.clone(),
             Change::Recipes(list, d) => {
@@ -568,19 +574,26 @@ impl App {
 
     fn app_update_checked(&mut self, info: Option<AppUpdateInfo>, asked: bool) {
         if let Some(i) = &info {
-            self.update_line = if i.update_available {
+            let latest = i.latest_version.as_deref().unwrap_or("?");
+            self.update_line = if i.update_available && i.latest_is_testing {
                 format!(
-                    "Version {} is ready. It is only installed when you press Update now.",
-                    i.latest_version.as_deref().unwrap_or("?")
+                    "Testing build {latest} - not recommended. It is only installed when you press Update."
+                )
+            } else if i.update_available {
+                format!(
+                    "Version {latest} is ready. It is only installed when you press Update now."
                 )
             } else {
                 "You are up to date.".into()
             };
             if i.update_available && !asked {
-                self.status = format!(
-                    "Version {} of this app is ready (Settings, Update now).",
-                    i.latest_version.as_deref().unwrap_or("?")
-                );
+                self.status = if i.latest_is_testing {
+                    format!(
+                        "Testing build {latest} of this app is available (not recommended; see Settings)."
+                    )
+                } else {
+                    format!("Version {latest} of this app is ready (Settings, Update now).")
+                };
             }
         } else if asked {
             self.update_line = "Could not check for updates.".into();
@@ -1166,6 +1179,7 @@ impl App {
                         rows.push(vec![self.net_id(i)]);
                     }
                 }
+                rows.push((0..2).map(|i| ids::SET_CHANNEL + i).collect());
                 let mut update = vec![ids::SET_UPDATE_NOW];
                 if self.update_available() {
                     update.push(ids::SET_UPDATE_APPLY);
@@ -2494,6 +2508,17 @@ impl App {
                 self.change(Change::TextSize(TEXT_SIZES[(x - ids::SET_SIZE) as usize].1));
                 self.apply_look();
             }
+            x if (ids::SET_CHANNEL..ids::SET_CHANNEL + 2).contains(&x) => {
+                let channel = UPDATE_CHANNELS[(x - ids::SET_CHANNEL) as usize].1;
+                if channel != self.cfg.update_channel {
+                    self.change(Change::Channel(channel));
+                    // What was on offer came from the other channel. Nothing is checked
+                    // until the person asks (or the next start).
+                    self.app_update = None;
+                    self.update_line =
+                        "Press Check for updates to see what this choice offers.".into();
+                }
+            }
             x if (ids::SET_NET..ids::SET_NET + 10).contains(&x) => {
                 if let Some(name) = net_setting((x - ids::SET_NET) as usize) {
                     let ch = Change::Net(name, !net_value(&self.cfg, name));
@@ -3657,6 +3682,27 @@ impl App {
             &TEXT_SIZES.map(|t| t.0),
             self.text_size_index(),
         ));
+        ui.set_update_channels(choices(
+            ids::SET_CHANNEL,
+            &UPDATE_CHANNELS.map(|t| t.0),
+            UPDATE_CHANNELS
+                .iter()
+                .position(|t| t.1 == self.cfg.update_channel)
+                .unwrap_or(0),
+        ));
+        ui.set_update_channel_note(
+            if self.cfg.update_channel == UpdateChannel::Testing {
+                "Testing builds are for trying changes early. They are not recommended and may break."
+            } else {
+                ""
+            }
+            .into(),
+        );
+        ui.set_update_testing(
+            self.app_update
+                .as_ref()
+                .is_some_and(|u| u.latest_is_testing),
+        );
         ui.set_net(ModelRc::new(VecModel::from(self.net_rows())));
         let version = app_version();
         ui.set_update_text(

@@ -30,7 +30,7 @@ static CONNECTIONS: &[Connection] = &[
     Connection {
         hosts: &[HOST_GITHUB_API],
         purpose: "Check this app's own repository for a newer release",
-        when: "At startup",
+        when: "At startup. The Testing update channel also looks at testing builds",
         setting: Some("CheckAppUpdates"),
     },
     Connection {

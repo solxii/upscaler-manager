@@ -33,7 +33,9 @@ cd ~/Apps/UpscalerManager && chmod +x UpscalerManager && ./UpscalerManager
 
 On Windows run `UpscalerManager.exe`. When a new version is out, **Settings → Updates**
 says so, and nothing is installed until you press the button. The update runs without a
-terminal, so it works in Steam Gaming Mode.
+terminal, so it works in Steam Gaming Mode. Updates normally follow releases only. If you
+want to try changes early, **Settings → Updates** can also offer testing builds; they are
+marked as not recommended and may break.
 
 ## What it does
 
