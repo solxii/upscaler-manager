@@ -114,3 +114,22 @@ export struct RecipesData {
     delete-armed: bool,
     choices: ChoiceData,
 }
+
+// One ticked game in the install confirmation. kind: what will happen to it.
+export struct BulkGame { name: string, kind: string, kind-tone: int, note: string }
+
+// The install confirmation for the ticked games in the list.
+export struct BulkData {
+    title: string,
+    summary: string,
+    games: [BulkGame],
+    // The setup row: which recipe, or that it is custom.
+    setup: string,
+    picker-open: bool,
+    recipes: [ChoiceItem],
+    custom: bool,
+    custom-value: string,
+    custom-note: string,
+    choices: ChoiceData,
+    go: string,
+}

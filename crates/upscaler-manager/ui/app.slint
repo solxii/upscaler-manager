@@ -11,8 +11,9 @@ import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
 import { SettingsPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
+import { BulkDialog } from "bulk.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Motion, Nav }
@@ -65,6 +66,8 @@ export component AppWindow inherits Window {
     in property <string> selected-label;
     in property <string> update-label;
     in property <bool> update-enabled;
+    in property <bool> bulk-open;
+    in property <BulkData> bulk;
     // Game page
     in property <PageData> page;
     // Settings and Doctor
@@ -237,6 +240,9 @@ export component AppWindow inherits Window {
                 filters: root.screen == 1 || (root.screen == 0 && root.section < 3 && root.view != 0);
                 status: root.status;
             }
+        }
+        if root.bulk-open: BulkDialog {
+            data: root.bulk;
         }
         if root.welcome: Welcome {
             pad-on: root.pad-on;

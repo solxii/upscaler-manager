@@ -78,6 +78,13 @@ pub mod ids {
     pub const RCP_DUP: Id = 683;
     pub const WELCOME_PAD: Id = 710;
     pub const WELCOME_GO: Id = 711;
+    /// The install confirmation in the list view.
+    pub const BULK_SETUP: Id = 720;
+    pub const BULK_CUSTOM: Id = 721;
+    pub const BULK_CANCEL: Id = 722;
+    pub const BULK_GO: Id = 723;
+    /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
+    pub const BULK_PICK: Id = 730;
     /// Overlay key choices: SET_KEY + 0..9.
     pub const SET_KEY: Id = 640;
     /// Import buttons: SET_IMPORT + 0..5 (AMD driver files, Nukem, custom DLLs, swap DLLs, ini).
@@ -414,6 +421,10 @@ mod tests {
             ("RCP_DUP", ids::RCP_DUP),
             ("WELCOME_PAD", ids::WELCOME_PAD),
             ("WELCOME_GO", ids::WELCOME_GO),
+            ("BULK_SETUP", ids::BULK_SETUP),
+            ("BULK_CUSTOM", ids::BULK_CUSTOM),
+            ("BULK_CANCEL", ids::BULK_CANCEL),
+            ("BULK_GO", ids::BULK_GO),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
             ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),

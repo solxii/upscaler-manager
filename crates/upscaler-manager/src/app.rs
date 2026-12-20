@@ -28,9 +28,10 @@ use crate::nav::{Dir, Id, Layout, ids};
 use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap_rows};
 use crate::worker::{post, spawn};
 use crate::{
-    AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, DoctorRow,
-    GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData, Recipe, RecipeCard,
-    RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
+    AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
+    DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData,
+    Recipe, RecipeCard, RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme,
+    VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -266,6 +267,19 @@ fn net_setting(i: usize) -> Option<&'static str> {
     connections().iter().filter_map(|c| c.setting).nth(i)
 }
 
+/// The install confirmation for the ticked games in the list view.
+struct BulkState {
+    games: Vec<usize>,
+    /// The recipe the setup comes from (index into the recipes).
+    recipe: usize,
+    picker: bool,
+    custom: bool,
+    /// The custom choices, started from the recipe.
+    page: Page,
+    /// Where focus goes back to when the dialog closes.
+    back_to: Id,
+}
+
 struct MenuState {
     game: usize,
     /// Position in the shown list (list view) so the pop-up sits under its row.
@@ -342,6 +356,8 @@ pub struct App {
     page_custom: bool,
     /// Where focus goes back to when the welcome screen closes.
     welcome_return: Id,
+    /// The install confirmation, when it is open.
+    bulk: Option<BulkState>,
 }
 
 impl App {
@@ -408,6 +424,7 @@ impl App {
             page_recipe: None,
             page_custom: false,
             welcome_return: ids::HERO_MAIN,
+            bulk: None,
             cfg,
         };
         app.recipe_sel = app.default_recipe();
@@ -1024,6 +1041,19 @@ impl App {
             l.modal = Some(vec![vec![ids::WELCOME_PAD], vec![ids::WELCOME_GO]]);
             return l;
         }
+        if let Some(b) = &self.bulk {
+            let mut rows = vec![vec![ids::BULK_SETUP]];
+            if b.picker {
+                rows.extend((0..self.recipes().len()).map(|i| vec![ids::BULK_PICK + i as Id]));
+            }
+            rows.push(vec![ids::BULK_CUSTOM]);
+            if b.custom {
+                rows.extend(self.choice_rows(&b.page, 0));
+            }
+            rows.push(vec![ids::BULK_CANCEL, ids::BULK_GO]);
+            l.modal = Some(rows);
+            return l;
+        }
         if let Some(m) = &self.menu {
             let page = self.screen == Screen::Game;
             l.modal = Some(
@@ -1276,6 +1306,15 @@ impl App {
     }
 
     pub fn command(&mut self, cmd: Command) {
+        // The install confirmation takes only movement, a press and Back.
+        if self.bulk.is_some()
+            && !matches!(
+                cmd,
+                Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back
+            )
+        {
+            return;
+        }
         match cmd {
             Command::Move(d) => {
                 if self.editing && matches!(d, Dir::Left | Dir::Right) {
@@ -1370,6 +1409,9 @@ impl App {
     fn back(&mut self) {
         if self.welcome {
             return self.close_welcome();
+        }
+        if self.bulk.is_some() {
+            return self.close_bulk();
         }
         if self.menu.is_some() {
             self.menu = None;
@@ -2051,7 +2093,7 @@ impl App {
     }
 
     /// A batch of updates, one game after another on one worker thread.
-    fn update_games(&mut self, list: Vec<usize>) {
+    fn update_games(&mut self, list: Vec<usize>, template: InstallRequest) {
         let list: Vec<(String, String)> = list
             .into_iter()
             .filter_map(|g| self.games.get(g))
@@ -2070,10 +2112,9 @@ impl App {
             if total == 1 { "" } else { "s" }
         );
         self.sync();
-        let template = self.default_request("");
         spawn(&self.session, move |s| {
             let mut done = 0;
-            let mut failed: Vec<String> = Vec::new();
+            let mut failed: Vec<(String, String)> = Vec::new();
             for (n, (id, name)) in list.iter().enumerate() {
                 let label = format!("{} of {total}: {name}", n + 1);
                 post({
@@ -2093,9 +2134,10 @@ impl App {
                     },
                     &CancelToken::new(),
                 );
+                let ok = result.is_ok();
                 match result {
                     Ok(_) => done += 1,
-                    Err(e) => failed.push(format!("{name}: {}", plain_error(&e))),
+                    Err(e) => failed.push((name.clone(), plain_error(&e))),
                 }
                 let game = s
                     .refresh_game(id)
@@ -2103,25 +2145,245 @@ impl App {
                     .and_then(|_| s.game(id).ok())
                     .map(|g| glue::game_from_core(&g));
                 let id = id.clone();
-                post(move |a| a.batch_step(&id, game));
+                post(move |a| a.batch_step(&id, game, ok));
             }
             let mut text = format!(
                 "Done: {done} of {total} game{}.",
                 if total == 1 { "" } else { "s" }
             );
-            if !failed.is_empty() {
-                text.push(' ');
-                text.push_str(&failed.join(" "));
+            // Games that failed for the same reason are named together.
+            let mut reasons: Vec<(String, Vec<String>)> = Vec::new();
+            for (name, why) in failed {
+                match reasons.iter_mut().find(|(r, _)| *r == why) {
+                    Some((_, names)) => names.push(name),
+                    None => reasons.push((why, vec![name])),
+                }
+            }
+            for (why, names) in reasons {
+                text.push_str(&format!(" Not done for {}: {why}", names.join(", ")));
             }
             post(move |a| a.say(text));
         });
     }
 
-    fn batch_step(&mut self, id: &str, game: Option<Game>) {
+    // ----- install confirmation (list view) ---------------------------------------------
+
+    /// The ticked games that are shown, in list order.
+    fn picked_games(&self) -> Vec<usize> {
+        self.visible
+            .iter()
+            .copied()
+            .filter(|g| self.checked.contains(g))
+            .collect()
+    }
+
+    /// What installing into game `gi` will be: (word, tag tone).
+    fn bulk_kind(&self, gi: usize) -> (&'static str, i32) {
+        if self.games[gi].installed.is_none() {
+            ("Install", 0)
+        } else if self.status_of(gi) == Status::Update {
+            ("Update", 2)
+        } else {
+            ("Reinstall", 0)
+        }
+    }
+
+    /// What will happen, in words: "Install", "Update", "Install or reinstall".
+    fn bulk_verbs(&self, picked: &[usize]) -> String {
+        let has = |k: &str| picked.iter().any(|&g| self.bulk_kind(g).0 == k);
+        verbs_for(has("Install"), has("Update"), has("Reinstall"))
+    }
+
+    /// "Install on 2 games", "Update 3 games", "Install or reinstall 4 games".
+    fn bulk_label(&self, picked: &[usize]) -> String {
+        label_for(&self.bulk_verbs(picked), picked.len())
+    }
+
+    /// The choices of recipe `i`, as a page for the confirmation's custom setup.
+    fn bulk_page(&self, i: usize) -> Page {
+        let list = self.recipes();
+        let r = &list[i.min(list.len() - 1)];
+        let o = self.resolve(r, self.opts.clone());
+        let mut page = self.recipe_page(0, r, &o);
+        page.picked = o.default_version.clone();
+        page
+    }
+
+    fn open_bulk(&mut self) {
+        let games = self.picked_games();
+        if games.is_empty() || self.bulk.is_some() {
+            return;
+        }
+        let recipe = self.default_recipe();
+        let page = self.bulk_page(recipe);
+        self.bulk = Some(BulkState {
+            games,
+            recipe,
+            picker: false,
+            custom: false,
+            page,
+            back_to: self.focus,
+        });
+        self.focus = ids::BULK_SETUP;
+        self.sync();
+    }
+
+    fn close_bulk(&mut self) {
+        if let Some(b) = self.bulk.take() {
+            self.focus = b.back_to;
+        }
+        self.sync_focus_after_change();
+    }
+
+    fn activate_bulk(&mut self, id: Id) {
+        let n_recipes = self.recipes().len();
+        match id {
+            ids::BULK_CANCEL => return self.close_bulk(),
+            ids::BULK_GO => return self.confirm_bulk(),
+            ids::BULK_SETUP => {
+                if let Some(b) = self.bulk.as_mut() {
+                    b.picker = !b.picker;
+                }
+            }
+            ids::BULK_CUSTOM => {
+                let recipe = self.bulk.as_ref().map_or(0, |b| b.recipe);
+                let page = self.bulk_page(recipe);
+                if let Some(b) = self.bulk.as_mut() {
+                    // Turning it on or off starts from the recipe again.
+                    b.custom = !b.custom;
+                    b.page = page;
+                }
+            }
+            x if (ids::BULK_PICK..ids::BULK_PICK + n_recipes as Id).contains(&x) => {
+                let i = (x - ids::BULK_PICK) as usize;
+                let page = self.bulk_page(i);
+                if let Some(b) = self.bulk.as_mut() {
+                    b.recipe = i;
+                    b.picker = false;
+                    b.page = page;
+                }
+                self.focus = ids::BULK_SETUP;
+            }
+            _ => {
+                // One of the choice rows: the same presses as on a game page.
+                let Some(mut b) = self.bulk.take() else {
+                    return;
+                };
+                if b.custom {
+                    std::mem::swap(&mut self.page, &mut b.page);
+                    self.page_choice(id);
+                    std::mem::swap(&mut self.page, &mut b.page);
+                }
+                self.bulk = Some(b);
+            }
+        }
+        if !self.layout().contains(self.focus) {
+            self.focus = ids::BULK_CUSTOM;
+        }
+        self.sync();
+    }
+
+    fn confirm_bulk(&mut self) {
+        let Some(b) = self.bulk.take() else { return };
+        self.focus = b.back_to;
+        let list = self.recipes();
+        let r = &list[b.recipe.min(list.len() - 1)];
+        let template = if b.custom {
+            let o = self.resolve(r, self.opts.clone());
+            let mut req = b.page.request("", None, &self.opts);
+            if b.page.picked.is_none() {
+                req.version = o.default_version.clone();
+            }
+            req
+        } else {
+            self.recipe_request("", r)
+        };
+        self.update_games(b.games, template);
+        self.sync_focus_after_change();
+    }
+
+    fn bulk_data(&self) -> BulkData {
+        let Some(b) = &self.bulk else {
+            return BulkData::default();
+        };
+        let list = self.recipes();
+        let name = |i: usize| list.get(i).map_or("Standard", |r| r.name.as_str());
+        let n = b.games.len();
+        let verbs = self.bulk_verbs(&b.games);
+        let games: Vec<BulkGame> = b
+            .games
+            .iter()
+            .map(|&g| {
+                let (kind, tone) = self.bulk_kind(g);
+                BulkGame {
+                    name: self.games[g].name.as_str().into(),
+                    kind: kind.into(),
+                    kind_tone: tone,
+                    note: match self.status_of(g) {
+                        Status::AntiCheat => "Anti-cheat found",
+                        Status::NoUpscaler => "No upscaler found",
+                        _ => "",
+                    }
+                    .into(),
+                }
+            })
+            .collect();
+        let setup = if b.recipe == self.default_recipe() {
+            format!("The default recipe, {}", name(b.recipe))
+        } else {
+            format!("The recipe {}", name(b.recipe))
+        };
+        BulkData {
+            title: format!(
+                "{verbs} OptiScaler on {n} game{}",
+                if n == 1 { "" } else { "s" }
+            )
+            .into(),
+            summary:
+                "Games are done one after another. Files OptiScaler replaces are backed up first."
+                    .into(),
+            games: ModelRc::new(VecModel::from(games)),
+            setup: setup.into(),
+            picker_open: b.picker,
+            recipes: ModelRc::new(VecModel::from(
+                list.iter()
+                    .enumerate()
+                    .map(|(i, r)| ChoiceItem {
+                        id: ids::BULK_PICK + i as Id,
+                        label: if i == self.default_recipe() {
+                            format!("{} (default)", r.name).into()
+                        } else {
+                            r.name.as_str().into()
+                        },
+                        on: i == b.recipe,
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+            custom: b.custom,
+            custom_value: if b.custom { "On" } else { "Off" }.into(),
+            custom_note: format!(
+                "These choices start from {} and apply to every game above.",
+                name(b.recipe)
+            )
+            .into(),
+            choices: self.choice_data(&b.page, None, None),
+            go: if n == 1 {
+                "Install".to_string()
+            } else {
+                format!("Install on {n} games")
+            }
+            .into(),
+        }
+    }
+
+    fn batch_step(&mut self, id: &str, game: Option<Game>, ok: bool) {
         self.busy.remove(id);
         if let (Some(gi), Some(g)) = (self.games.iter().position(|g| g.id == id), game) {
             self.games[gi] = g;
-            self.checked.remove(&gi);
+            // A game that did not work stays ticked, to try again.
+            if ok {
+                self.checked.remove(&gi);
+            }
         }
         self.rebuild_visible();
         self.sync_focus_after_change();
@@ -2208,6 +2470,9 @@ impl App {
             }
             return;
         }
+        if self.bulk.is_some() {
+            return self.activate_bulk(id);
+        }
         // Pop-up menu items.
         if (ids::MENU..ids::MENU + 20).contains(&id) {
             return self.run_menu(id - ids::MENU);
@@ -2266,7 +2531,8 @@ impl App {
                     .copied()
                     .filter(|&g| self.status_of(g) == Status::Update)
                     .collect();
-                self.update_games(list);
+                let template = self.default_request("");
+                self.update_games(list, template);
             }
             ids::LIST_SORT => {
                 self.sort_by_name = !self.sort_by_name;
@@ -2277,18 +2543,7 @@ impl App {
                 self.checked.clear();
                 self.sync();
             }
-            ids::LIST_UPDATE => {
-                let list = self
-                    .visible
-                    .iter()
-                    .copied()
-                    .filter(|g| {
-                        self.checked.contains(g)
-                            && matches!(self.status_of(*g), Status::Update | Status::Ready)
-                    })
-                    .collect();
-                self.update_games(list);
-            }
+            ids::LIST_UPDATE => self.open_bulk(),
             x if (ids::SIDE_FIELD..ids::SIDE_FIELD + 5).contains(&x) => self.open_game(sel),
             x if (ids::TILE..ids::TILE + 1000).contains(&x) => {
                 if let Some(&g) = self.visible.get((x - ids::TILE) as usize) {
@@ -3612,39 +3867,18 @@ impl App {
             }
             .into(),
         );
-        let picked: Vec<usize> = self
-            .visible
-            .iter()
-            .copied()
-            .filter(|g| self.checked.contains(g))
-            .collect();
-        let updates = picked
-            .iter()
-            .filter(|&&g| self.status_of(g) == Status::Update)
-            .count();
-        let installs = picked
-            .iter()
-            .filter(|&&g| self.status_of(g) == Status::Ready)
-            .count();
-        let verb = match (installs, updates) {
-            (0, _) => "Update",
-            (_, 0) => "Install",
-            _ => "Install or update",
-        };
+        let picked = self.picked_games();
         ui.set_selected_label(if picked.is_empty() {
             "None selected".into()
         } else {
             format!("Clear selection ({})", picked.len()).into()
         });
-        ui.set_update_label(
-            if installs + updates == 0 {
-                "Tick games to install or update".to_string()
-            } else {
-                format!("{verb} selected ({})", installs + updates)
-            }
-            .into(),
-        );
-        ui.set_update_enabled(installs + updates > 0);
+        ui.set_update_label(self.bulk_label(&picked).into());
+        ui.set_update_enabled(!picked.is_empty());
+        ui.set_bulk_open(self.bulk.is_some());
+        if self.bulk.is_some() {
+            ui.set_bulk(self.bulk_data());
+        }
 
         if self.screen == Screen::Game && self.page.game < self.games.len() {
             ui.set_page(self.page_data());
@@ -3949,6 +4183,31 @@ fn choices(base: Id, labels: &[&str], on: usize) -> ModelRc<ChoiceItem> {
     ))
 }
 
+/// The words for what a bulk install will do, from the kinds of game ticked.
+fn verbs_for(install: bool, update: bool, reinstall: bool) -> String {
+    match (install, update, reinstall) {
+        (false, false, false) => "",
+        (true, false, false) => "Install",
+        (false, true, false) => "Update",
+        (false, false, true) => "Reinstall",
+        (true, true, false) => "Install or update",
+        (false, true, true) => "Update or reinstall",
+        // An update is an install that replaces older files, so one pair of words does.
+        _ => "Install or reinstall",
+    }
+    .into()
+}
+
+/// The list button's text for `n` ticked games.
+fn label_for(verbs: &str, n: usize) -> String {
+    let games = format!("{n} game{}", if n == 1 { "" } else { "s" });
+    match verbs {
+        "" => "Tick games to install".into(),
+        "Install" => format!("Install on {games}"),
+        v => format!("{v} {games}"),
+    }
+}
+
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
@@ -3966,6 +4225,35 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_button_says_what_will_happen() {
+        assert_eq!(
+            label_for(&verbs_for(false, false, false), 0),
+            "Tick games to install"
+        );
+        assert_eq!(
+            label_for(&verbs_for(true, false, false), 2),
+            "Install on 2 games"
+        );
+        assert_eq!(
+            label_for(&verbs_for(true, false, false), 1),
+            "Install on 1 game"
+        );
+        assert_eq!(
+            label_for(&verbs_for(false, true, false), 3),
+            "Update 3 games"
+        );
+        assert_eq!(
+            label_for(&verbs_for(false, false, true), 1),
+            "Reinstall 1 game"
+        );
+        assert_eq!(
+            label_for(&verbs_for(true, false, true), 4),
+            "Install or reinstall 4 games"
+        );
+        assert_eq!(verbs_for(true, true, true), "Install or reinstall");
+    }
 
     #[test]
     fn keys_map_to_commands() {
