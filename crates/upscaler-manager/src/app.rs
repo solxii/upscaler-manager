@@ -29,9 +29,8 @@ use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
-    DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData,
-    Recipe, RecipeCard, RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme,
-    VersionItem,
+    DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData, Recipe,
+    RecipeCard, RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
