@@ -2,7 +2,8 @@ name: Release
 
 # A push to main whose commit message contains "[release]" publishes v<Cargo version>.
 # A push to claude/** or feature/** with "[testing]" publishes the pre-release
-# v<version>-test.<run>, which the in-app updater offers only on the Testing update
+# v<next patch>-test.<run> (0.37.0 gives 0.37.1-test.215, which sorts above 0.37.0 and
+# below 0.37.1), which the in-app updater offers only on the Testing update
 # channel (Settings), marked as not recommended.
 # A v* tag or a manual run also releases.
 on:
@@ -46,7 +47,12 @@ jobs:
             v="${GITHUB_REF_NAME#v}"
           else
             v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-            if [ "$GITHUB_REF" != "refs/heads/main" ]; then v="$v-test.${{ github.run_number }}"; fi
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              # Cargo's version is the last release, and a testing build of it would sort
+              # below it. A testing build is a step toward the next patch release.
+              IFS=. read -r maj min pat <<< "${v%%[-+]*}"
+              v="$maj.$min.$((pat + 1))-test.${{ github.run_number }}"
+            fi
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != "refs/heads/main" ]]; then

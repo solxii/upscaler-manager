@@ -637,3 +637,20 @@ fn the_update_channel_reads_from_config_and_defaults_to_stable() {
         "Testing"
     );
 }
+
+#[test]
+fn testing_builds_are_the_next_patch_so_they_follow_the_release_they_come_after() {
+    let list = [
+        release("v0.37.1-test.215", true, false),
+        release("v0.37.0", false, false),
+    ];
+    // On 0.37.0 the Testing channel offers the newer testing build.
+    assert_eq!(
+        tags_picked("0.37.0", &list).as_deref(),
+        Some("v0.37.1-test.215")
+    );
+    // On that build, Stable does not offer 0.37.0 (older), but does offer 0.37.1 and 0.38.0.
+    assert!(!is_newer_build(Some("0.37.1-test.215"), Some("0.37.0")));
+    assert!(is_newer_build(Some("0.37.1-test.215"), Some("0.37.1")));
+    assert!(is_newer_build(Some("0.37.1-test.215"), Some("0.38.0")));
+}
