@@ -111,7 +111,8 @@ export component SettingsPage inherits Rectangle {
                 spacing: 16px;
                 Btn {
                     nav-id: Ids.set-back;
-                    text: "Back";
+                    text: "\u{2039} Back";
+                    label: "Back";
                     group: 5;
                     kind: 2;
                     horizontal-stretch: 0;
@@ -459,7 +460,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: 16px;
                     Btn {
                         nav-id: Ids.set-logs;
-                        text: "Open the log folder";
+                        text: "Open log folder";
                         group: 5;
                     }
                     Btn {
@@ -691,7 +692,7 @@ export component DoctorPage inherits Rectangle {
                     nav-id: Ids.doctor-logs;
                     text: "Open log folder";
                     group: 6;
-                    kind: 2;
+                    kind: 0;
                 }
             }
         }

@@ -336,6 +336,10 @@ pub struct App {
     rpage: Page,
     /// Set by `page_choice`: the press changed what would be installed.
     page_choice_changed: bool,
+    /// The recipe the open page started from (None: the default one).
+    page_recipe: Option<usize>,
+    /// The open page's choices were changed by hand since.
+    page_custom: bool,
     /// Where focus goes back to when the welcome screen closes.
     welcome_return: Id,
 }
@@ -401,6 +405,8 @@ impl App {
             recipe_sel: 0,
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,
+            page_recipe: None,
+            page_custom: false,
             welcome_return: ids::HERO_MAIN,
             cfg,
         };
@@ -1145,6 +1151,9 @@ impl App {
             Screen::Game => {
                 let p = &self.page;
                 let mut rows: Vec<Vec<Id>> = vec![vec![ids::GAME_BACK]];
+                if self.page_custom {
+                    rows.push(vec![ids::GAME_RESET]);
+                }
                 rows.extend(self.choice_rows(p, 0));
                 if let Some(info) = &p.info {
                     for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref())
@@ -1523,6 +1532,8 @@ impl App {
         self.return_focus = self.focus;
         self.selected = game;
         self.page = self.default_page(game);
+        self.page_recipe = None;
+        self.page_custom = false;
         self.screen = Screen::Game;
         self.menu = None;
         self.focus = ids::GAME_MAIN;
@@ -1545,15 +1556,23 @@ impl App {
                     }
                 }
             }
-            Screen::Game => {
-                // X on the game page: go back to the default choices.
-                let g = self.page.game;
-                self.page = self.default_page(g);
-                self.say("Back to the default recipe's choices.".into());
-                self.load_page();
-            }
+            Screen::Game => self.reset_page(),
             _ => {}
         }
+    }
+
+    /// X or Reset on the game page: back to the default recipe's choices.
+    fn reset_page(&mut self) {
+        let g = self.page.game;
+        self.page = self.default_page(g);
+        self.page_recipe = None;
+        self.page_custom = false;
+        if self.focus == ids::GAME_RESET {
+            self.focus = ids::GAME_BACK;
+            self.note_focus();
+        }
+        self.say("Back to the default recipe's choices.".into());
+        self.load_page();
     }
 
     fn play_current(&mut self) {
@@ -1718,6 +1737,8 @@ impl App {
         page.dirty = true;
         page.seq = self.page.seq;
         self.page = page;
+        self.page_recipe = Some(i);
+        self.page_custom = false;
         self.reload_preview();
         self.status = format!(
             "Choices set from the {} recipe. Press the main button to write them.",
@@ -1957,7 +1978,7 @@ impl App {
                 "Manage"
             }
             .into();
-            r.action_id = ids::DOCTOR_IMPORT as i32;
+            r.action_id = ids::DOCTOR_IMPORT;
             rows.push(r);
         }
         rows
@@ -1973,7 +1994,7 @@ impl App {
             .filter_map(|(i, (id, st, text))| {
                 let g = self.games.iter().find(|g| &g.id == id)?;
                 Some(DoctorRow {
-                    id: (ids::DOCTOR_GAME + i as Id) as i32,
+                    id: ids::DOCTOR_GAME + i as Id,
                     state: *st as i32,
                     title: g.name.as_str().into(),
                     detail: text.as_str().into(),
@@ -2410,9 +2431,13 @@ impl App {
         let mut changed = false;
         if self.page_choice(id).is_some() {
             changed = self.page_choice_changed;
+            if changed {
+                self.page_custom = true;
+            }
         }
         match id {
             ids::GAME_BACK => return self.leave_screen_and_sync(),
+            ids::GAME_RESET => return self.reset_page(),
             ids::GAME_MAIN => return self.run_primary(false),
             ids::GAME_DROP => return self.open_menu(g, 0),
             x if (ids::SWAP..ids::SWAP + 40).contains(&x) => {
@@ -3340,14 +3365,30 @@ impl App {
         let p = &self.page;
         let g = &self.games[p.game];
         let mut checks: Vec<CheckItem> = match &p.doctor {
-            Some(d) => d
-                .checks
-                .iter()
-                .map(|c| CheckItem {
-                    ok: c.state == upscaler_core::session::CheckState::Ok,
-                    text: format!("{}: {}", c.label, c.detail).into(),
-                })
-                .collect(),
+            Some(d) => {
+                use upscaler_core::session::CheckState;
+                // What needs a look first; the checks that passed fold into one line.
+                let mut v: Vec<CheckItem> = d
+                    .checks
+                    .iter()
+                    .filter(|c| c.state != CheckState::Ok)
+                    .map(|c| CheckItem {
+                        ok: false,
+                        text: format!("{}: {}", c.label, c.detail).into(),
+                    })
+                    .collect();
+                let passed = d.checks.len() - v.len();
+                v.push(CheckItem {
+                    ok: true,
+                    text: match (v.is_empty(), passed) {
+                        (true, _) => format!("No problems found ({passed} checks)."),
+                        (false, 1) => "1 other check passed.".to_string(),
+                        (false, n) => format!("{n} other checks passed."),
+                    }
+                    .into(),
+                });
+                v
+            }
             None => vec![CheckItem {
                 ok: true,
                 text: "Checking this game...".into(),
@@ -3355,11 +3396,6 @@ impl App {
         };
         checks.truncate(10);
         let (files, files_note) = self.files_card();
-        let choice = p.choice(&self.opts);
-        let mut upscaler_note = choice.note.to_string();
-        if !p.show_fsr(&self.opts) {
-            upscaler_note.push_str(" FSR 4 settings are hidden: they only matter when FSR runs.");
-        }
         let swaps = self.swap_items();
         let (notice, notice_kind) = match &p.notice {
             Some((k, t)) => (t.as_str(), *k),
@@ -3381,6 +3417,18 @@ impl App {
                 Some(v) => format!("OptiScaler {v} installed").into(),
                 None => "OptiScaler not installed".into(),
             },
+            origin: {
+                let list = self.recipes();
+                let i = self.page_recipe.unwrap_or_else(|| self.default_recipe());
+                let name = list.get(i).map(|r| r.name.as_str()).unwrap_or("Standard");
+                match (self.page_custom, self.page_recipe.is_none()) {
+                    (true, _) => format!("Changed for this game, starting from {name}."),
+                    (false, true) => format!("From the default recipe, {name}."),
+                    (false, false) => format!("From the recipe {name}."),
+                }
+                .into()
+            },
+            can_reset: self.page_custom || self.page_recipe.is_some(),
             choices: self.choice_data(p, g.installed.as_deref(), None),
             primary: self.page_primary().into(),
             checks: ModelRc::new(VecModel::from(checks)),

@@ -81,6 +81,9 @@ export struct PageData {
     tags: [TagItem],
     subtitle: string,
     installed-label: string,
+    // Which recipe the choices come from, and whether they were changed for this game.
+    origin: string,
+    can-reset: bool,
     choices: ChoiceData,
     primary: string,
     checks: [CheckItem],

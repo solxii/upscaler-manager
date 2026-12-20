@@ -1,5 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-// Game page: one column of choices, one side column with the main action.
+// Game page: a header with the way back, the choices on the left (how it installs, then
+// the game's own upscaler files), and the side column: what needs a look, what Install
+// writes, and the main action.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
 import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData } from "types.slint";
@@ -12,7 +14,7 @@ component Card inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
     border-radius: 4px;
-    height: col.preferred-height + 32px;
+    height: col.preferred-height;
     accessible-role: groupbox;
     accessible-label: title;
     col := VerticalLayout {
@@ -37,6 +39,8 @@ export component GamePage inherits Rectangle {
     in property <[TagItem]> tags;
     in property <string> subtitle;
     in property <string> installed-label;
+    in property <string> origin;
+    in property <bool> can-reset;
     in property <ChoiceData> choices;
     // Side
     in property <string> primary;
@@ -65,6 +69,16 @@ export component GamePage inherits Rectangle {
                 padding-left: 48px;
                 padding-right: 48px;
                 spacing: 20px;
+                VerticalLayout {
+                    alignment: start;
+                    Btn {
+                        nav-id: Ids.game-back;
+                        text: "\u{2039} Games";
+                        kind: 2;
+                        group: 4;
+                        label: "Back to games";
+                    }
+                }
                 Cover {
                     width: Theme.s(62px);
                     height: Theme.s(86px);
@@ -145,13 +159,38 @@ export component GamePage inherits Rectangle {
                     x: 4px;
                     width: parent.width - 16px;
                     spacing: 8px;
-                    Btn {
-                        nav-id: Ids.game-back;
-                        text: "Back to games";
-                        kind: 2;
-                        group: 4;
-                        label: "Back to games";
-                        horizontal-stretch: 0;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        padding-bottom: 4px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+                            Text {
+                                text: "Install settings";
+                                font-family: Theme.sans;
+                                font-weight: 600;
+                                font-size: Theme.s(17px);
+                                color: Theme.text;
+                                accessible-role: text;
+                            }
+                            Text {
+                                text: root.origin;
+                                wrap: word-wrap;
+                                font-family: Theme.sans;
+                                font-size: Theme.s(13px);
+                                color: Theme.muted;
+                            }
+                        }
+                        if root.can-reset: VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                nav-id: Ids.game-reset;
+                                text: "Reset";
+                                description: "Back to the default recipe's choices";
+                                kind: 2;
+                                group: 4;
+                            }
+                        }
                     }
                     Choices {
                         c: root.choices;
@@ -162,8 +201,8 @@ export component GamePage inherits Rectangle {
                         text: "Upscaler files";
                         font-family: Theme.sans;
                         font-weight: 600;
-                        font-size: Theme.s(15px);
-                        color: Theme.text-2;
+                        font-size: Theme.s(17px);
+                        color: Theme.text;
                         accessible-role: text;
                     }
                     if root.swaps.length > 0: Text {
@@ -279,7 +318,7 @@ export component GamePage inherits Rectangle {
                     }
                 }
                 Card {
-                    title: "Files written";
+                    title: "Files Install writes";
                     Text {
                         text: root.files;
                         wrap: word-wrap;

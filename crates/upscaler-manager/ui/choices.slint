@@ -190,12 +190,14 @@ export component Choices inherits VerticalLayout {
         }
     }
     Rectangle {
-        height: Theme.s(54px);
+        height: max(Theme.s(54px), urow.preferred-height);
         background: Theme.surface;
         border-radius: 4px;
-        HorizontalLayout {
+        urow := HorizontalLayout {
             padding-left: 18px;
             padding-right: 10px;
+            padding-top: 9px;
+            padding-bottom: 9px;
             spacing: 16px;
             Text {
                 width: Theme.s(150px);
@@ -205,6 +207,10 @@ export component Choices inherits VerticalLayout {
                 color: Theme.muted;
                 vertical-alignment: center;
             }
+            VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
             Text {
                 text: root.c.upscaler;
                 font-family: Theme.sans;
@@ -215,6 +221,14 @@ export component Choices inherits VerticalLayout {
                 overflow: elide;
                 accessible-role: text;
                 accessible-label: "Upscaler: " + root.c.upscaler;
+            }
+            if root.c.upscaler-note != "": Text {
+                text: root.c.upscaler-note;
+                font-family: Theme.sans;
+                font-size: Theme.s(12px);
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
             }
             HorizontalLayout {
                 spacing: 4px;
@@ -253,13 +267,6 @@ export component Choices inherits VerticalLayout {
                 }
             }
         }
-    }
-    if root.c.upscaler-note != "": Text {
-        text: root.c.upscaler-note;
-        font-family: Theme.sans;
-        font-size: Theme.s(13px);
-        color: Theme.muted;
-        wrap: word-wrap;
     }
     if root.c.show-fsr: SetupRow {
         group: root.group;

@@ -37,6 +37,7 @@ pub mod ids {
     pub const SIDE_DROP: Id = 321;
     pub const SIDE_INI: Id = 322;
     pub const GAME_BACK: Id = 390;
+    pub const GAME_RESET: Id = 391;
     pub const VER_ROW: Id = 400;
     /// Channel chips: CHIP + 0..4 (All, Stable, Beta, Nightly).
     pub const CHIP: Id = 401;
@@ -396,6 +397,7 @@ mod tests {
             ("SIDE_DROP", ids::SIDE_DROP),
             ("SIDE_INI", ids::SIDE_INI),
             ("GAME_BACK", ids::GAME_BACK),
+            ("GAME_RESET", ids::GAME_RESET),
             ("VER_ROW", ids::VER_ROW),
             ("UP_PREV", ids::UP_PREV),
             ("UP_NEXT", ids::UP_NEXT),
