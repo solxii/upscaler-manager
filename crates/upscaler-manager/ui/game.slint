@@ -2,7 +2,7 @@
 // Game page: one column of choices, one side column with the main action.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { GameItem, TagItem, MenuItem, ChipItem, VersionItem, SourceItem, AdvItem, CheckItem } from "types.slint";
+import { GameItem, TagItem, MenuItem, ChipItem, VersionItem, SourceItem, AdvItem, CheckItem, SwapItem } from "types.slint";
 import { NavItem, MonoLabel, Cover, Tag, Btn, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
 
 // A 54px row: name on the left, value in the middle, hint or controls on the right.
@@ -123,6 +123,11 @@ export component GamePage inherits Rectangle {
     in property <[CheckItem]> checks;
     in property <string> files;
     in property <string> files-note;
+    in property <string> notice;
+    in property <int> notice-kind;
+    in property <string> upscaler-note;
+    in property <[SwapItem]> swaps;
+    in property <string> swaps-note;
 
     VerticalLayout {
         // Header
@@ -146,6 +151,8 @@ export component GamePage inherits Rectangle {
                     tint: root.game.bg;
                     ink: root.game.fg;
                     font: Theme.s(9px);
+                    source: root.game.cover;
+                    has-source: root.game.has-cover;
                     pad: 6px;
                     accessible-role: image;
                     accessible-label: "Cover for " + root.game.name;
@@ -405,8 +412,8 @@ export component GamePage inherits Rectangle {
                             }
                         }
                     }
-                    if !root.show-fsr: Text {
-                        text: "FSR 4 settings are hidden: they only matter when FSR runs.";
+                    if root.upscaler-note != "": Text {
+                        text: root.upscaler-note;
                         font-family: Theme.sans;
                         font-size: Theme.s(13px);
                         color: Theme.muted;
@@ -471,7 +478,7 @@ export component GamePage inherits Rectangle {
                         background: Theme.surface;
                         border-radius: 4px;
                         accessible-role: text;
-                        accessible-label: "FSR version: newest available";
+                        accessible-label: "FSR version: the newest the game and OptiScaler can use";
                         HorizontalLayout {
                             padding-left: 18px;
                             padding-right: 18px;
@@ -485,7 +492,7 @@ export component GamePage inherits Rectangle {
                                 vertical-alignment: center;
                             }
                             Text {
-                                text: "Newest available";
+                                text: "Newest it can use";
                                 font-family: Theme.sans;
                                 font-weight: 600;
                                 font-size: Theme.s(16px);
@@ -576,6 +583,67 @@ export component GamePage inherits Rectangle {
                             }
                         }
                     }
+                    // Upscaler files: swapping a game's own DLLs, and FSR 4 without OptiScaler.
+                    if root.swaps.length > 0: Text {
+                        text: "Upscaler files";
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.s(15px);
+                        color: Theme.text-2;
+                        accessible-role: text;
+                    }
+                    if root.swaps.length > 0: Text {
+                        text: root.swaps-note;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(13px);
+                        color: Theme.muted;
+                    }
+                    for w in root.swaps: Rectangle {
+                        height: Theme.s(58px);
+                        background: Theme.surface;
+                        border-radius: 4px;
+                        accessible-role: groupbox;
+                        accessible-label: w.title + ". " + w.detail;
+                        HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: w.title;
+                                    font-family: Theme.mono;
+                                    font-size: Theme.s(14px);
+                                    color: Theme.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: w.detail;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.s(12px);
+                                    color: Theme.muted;
+                                    overflow: elide;
+                                }
+                            }
+                            if w.a-id >= 0: Btn {
+                                nav-id: w.a-id;
+                                text: w.a-label;
+                                group: 4;
+                                y: (parent.height - self.height) / 2;
+                                horizontal-stretch: 0;
+                            }
+                            if w.b-id >= 0: Btn {
+                                nav-id: w.b-id;
+                                text: w.b-label;
+                                group: 4;
+                                y: (parent.height - self.height) / 2;
+                                horizontal-stretch: 0;
+                            }
+                        }
+                    }
                 }
             }
             // Side column
@@ -585,6 +653,25 @@ export component GamePage inherits Rectangle {
                 width: parent.side-w;
                 height: parent.height - 34px;
                 spacing: 14px;
+                // The cards scroll with the wheel when the window is short; the main button
+                // below always stays in view.
+                Flickable {
+                    content-height: sidecards.preferred-height;
+                    sidecards := VerticalLayout {
+                        width: parent.width;
+                        spacing: 14px;
+                        alignment: start;
+                if root.notice != "": Card {
+                    title: root.notice-kind == 2 ? "Something went wrong" : root.notice-kind == 1 ? "Done" : "Working";
+                    Text {
+                        text: root.notice;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(14px);
+                        color: root.notice-kind == 2 ? Theme.tag-fg(3) : Theme.text-2;
+                        accessible-role: text;
+                    }
+                }
                 Card {
                     title: "Doctor";
                     for c in root.checks: HorizontalLayout {
@@ -632,7 +719,8 @@ export component GamePage inherits Rectangle {
                         color: Theme.muted;
                     }
                 }
-                Rectangle { }
+                    }
+                }
                 Rectangle {
                     height: Theme.s(58px);
                     SplitButton {

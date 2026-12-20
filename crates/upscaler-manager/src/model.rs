@@ -1,6 +1,8 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-//! Plain data the UI works with. The core crate will fill these in later; for now
-//! `sample.rs` does.
+//! Plain data the UI works with, built from the core's `GameSummary` (see `glue.rs`).
+
+use upscaler_core::models::version_order::{self, Version};
+use upscaler_core::session::Channel;
 
 /// Status shown on a game. Worked out from the game, never stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,32 +55,37 @@ impl Status {
     }
 }
 
-#[derive(Debug, Clone)]
+/// One game as the screens show it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Game {
+    /// The core's game id (`steam:1091500`).
+    pub id: String,
     pub name: String,
     /// Title on the placeholder cover.
     pub short: String,
     pub bg: u32,
     pub fg: u32,
+    /// "Steam", "Epic", "GOG" and so on; the store filter works on this.
     pub store: String,
-    /// "Steam · Proton 10.0"
+    /// The heading line: the store and where the game sits.
     pub runtime: String,
     /// Upscalers found in the game, for the list column.
     pub has_list: String,
     /// The same as tags: (colour kind, text).
     pub has: Vec<(i32, String)>,
+    /// The OptiScaler version this app installed (or found).
     pub installed: Option<String>,
-    /// FSR 4 source shown in the list.
+    /// Where FSR 4 comes from, for the list column.
     pub fsr_from: String,
     pub anti_cheat: bool,
     pub has_upscaler: bool,
+    pub launchable: bool,
 }
 
-/// The version the device recipe wants.
-pub const RECIPE_VERSION: &str = "0.9.5";
-
 impl Game {
-    pub fn status(&self) -> Status {
+    /// `target` is the newest stable OptiScaler the last release check knows about. A
+    /// nightly or a version that does not read as a number is never called out of date.
+    pub fn status(&self, target: Option<&str>) -> Status {
         if self.anti_cheat {
             Status::AntiCheat
         } else if !self.has_upscaler {
@@ -86,47 +93,90 @@ impl Game {
         } else {
             match &self.installed {
                 None => Status::Ready,
-                Some(v) if v != RECIPE_VERSION => Status::Update,
+                Some(v)
+                    if version_order::base_version(Some(v)) > Version::new(0, 0)
+                        && version_order::is_newer(target, Some(v)) =>
+                {
+                    Status::Update
+                }
                 Some(_) => Status::Installed,
             }
         }
     }
 
-    /// Short store name used by the store filter: Steam, Heroic or Lutris.
-    pub fn store_group(&self) -> &str {
-        self.store.split(" · ").next().unwrap_or("")
+    /// The game can take an install: it ships something to upscale and no anti-cheat.
+    pub fn can_install(&self) -> bool {
+        self.has_upscaler && !self.anti_cheat
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Channel {
-    Stable,
-    Beta,
-    Nightly,
+pub fn channel_label(c: Channel) -> &'static str {
+    match c {
+        Channel::Stable => "Stable",
+        Channel::Beta => "Beta",
+        Channel::Nightly => "Nightly",
+    }
 }
 
-impl Channel {
-    pub fn label(self) -> &'static str {
-        match self {
-            Channel::Stable => "Stable",
-            Channel::Beta => "Beta",
-            Channel::Nightly => "Nightly",
+/// Theme colour kind: stable green, beta amber, nightly blue.
+pub fn channel_kind(c: Channel) -> i32 {
+    match c {
+        Channel::Stable => 1,
+        Channel::Beta => 2,
+        Channel::Nightly => 5,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(installed: Option<&str>, anti: bool, upscaler: bool) -> Game {
+        Game {
+            id: "steam:1".into(),
+            name: "A".into(),
+            short: "A".into(),
+            bg: 0,
+            fg: 0,
+            store: "Steam".into(),
+            runtime: "Steam".into(),
+            has_list: String::new(),
+            has: Vec::new(),
+            installed: installed.map(Into::into),
+            fsr_from: String::new(),
+            anti_cheat: anti,
+            has_upscaler: upscaler,
+            launchable: true,
         }
     }
-    /// Theme colour kind: stable green, beta amber, nightly blue.
-    pub fn kind(self) -> i32 {
-        match self {
-            Channel::Stable => 1,
-            Channel::Beta => 2,
-            Channel::Nightly => 5,
-        }
-    }
-}
 
-#[derive(Debug, Clone)]
-pub struct Version {
-    pub channel: Channel,
-    pub name: &'static str,
-    pub note: &'static str,
-    pub date: &'static str,
+    #[test]
+    fn status_follows_the_game_and_the_newest_stable() {
+        assert_eq!(game(None, false, true).status(Some("0.9.5")), Status::Ready);
+        assert_eq!(
+            game(Some("0.9.4"), false, true).status(Some("0.9.5")),
+            Status::Update
+        );
+        assert_eq!(
+            game(Some("0.9.5"), false, true).status(Some("0.9.5")),
+            Status::Installed
+        );
+        // Newer than the newest stable (a beta) is not an update.
+        assert_eq!(
+            game(Some("0.9.6-pre1"), false, true).status(Some("0.9.5")),
+            Status::Installed
+        );
+        // A nightly (not a number) is never nagged about.
+        assert_eq!(
+            game(Some("a41c9e2"), false, true).status(Some("0.9.5")),
+            Status::Installed
+        );
+        // Nothing known about releases: never claims an update.
+        assert_eq!(
+            game(Some("0.9.4"), false, true).status(None),
+            Status::Installed
+        );
+        assert_eq!(game(None, true, true).status(None), Status::AntiCheat);
+        assert_eq!(game(None, false, false).status(None), Status::NoUpscaler);
+    }
 }

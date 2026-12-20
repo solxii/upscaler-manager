@@ -18,6 +18,8 @@ export struct GameItem {
     action: string,
     checked: bool,
     selected: bool,
+    cover: image,
+    has-cover: bool,
 }
 
 export struct LabelValue { label: string, value: string }
@@ -37,6 +39,13 @@ export struct CheckItem { ok: bool, text: string }
 export struct ChoiceItem { id: int, label: string, on: bool }
 
 export struct NetItem { id: int, host: string, purpose: string, when: string, automatic: bool, on: bool }
+
+// One line of the "Upscaler files" card: a swappable DLL, or FSR 4 without OptiScaler.
+// a and b are the two buttons (Update / Undo); an id of -1 hides one.
+export struct SwapItem { title: string, detail: string, a-id: int, a-label: string, b-id: int, b-label: string }
+
+// One thing the app keeps on disk, with a Remove button when it can be removed.
+export struct StorageItem { id: int, label: string, size: string, note: string, can-delete: bool, armed: bool }
 
 export struct DeviceInfo { name: string, gpu: string, battery: string }
 
@@ -66,4 +75,11 @@ export struct PageData {
     checks: [CheckItem],
     files: string,
     files-note: string,
+    // What the last action did, or what it is doing now. kind: 0 working, 1 done, 2 problem.
+    notice: string,
+    notice-kind: int,
+    busy: bool,
+    upscaler-note: string,
+    swaps: [SwapItem],
+    swaps-note: string,
 }

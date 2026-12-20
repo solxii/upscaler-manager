@@ -2,8 +2,8 @@
 // Settings: look, network list with switches for everything automatic, updates, about.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { ChoiceItem, NetItem } from "types.slint";
-import { NavItem, MonoLabel, Btn, RevealFlick, Nav } from "widgets.slint";
+import { ChoiceItem, NetItem, StorageItem } from "types.slint";
+import { NavItem, MonoLabel, Btn, RevealFlick, SearchField, Nav } from "widgets.slint";
 
 component Section inherits VerticalLayout {
     in property <string> title;
@@ -82,6 +82,16 @@ export component SettingsPage inherits Rectangle {
     in property <string> update-text;
     in property <string> controllers;
     in property <string> version;
+    in property <bool> pad-on;
+    in property <[ChoiceItem]> overlay-keys;
+    in property <bool> update-available;
+    in property <string> update-apply-label;
+    in property <[StorageItem]> storage;
+    in property <string> storage-note;
+    in property <string> import-note;
+    in property <string> import-result;
+    in property <bool> can-browse;
+    in-out property <string> import-path;
 
     RevealFlick {
         group: 5;
@@ -223,17 +233,195 @@ export component SettingsPage inherits Rectangle {
                             horizontal-stretch: 0;
                             y: (parent.height - self.height) / 2;
                         }
+                        if root.update-available: Btn {
+                            nav-id: Ids.set-update-apply;
+                            text: root.update-apply-label;
+                            kind: 1;
+                            group: 5;
+                            horizontal-stretch: 0;
+                            y: (parent.height - self.height) / 2;
+                        }
                     }
                 }
             }
             Section {
-                title: "Controllers";
+                title: "Controllers and overlay";
                 Text {
                     text: root.controllers;
                     wrap: word-wrap;
                     font-family: Theme.sans;
                     font-size: Theme.s(14px);
                     color: Theme.text-2;
+                }
+                Panel {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            padding: 14px;
+                            padding-left: 18px;
+                            spacing: 16px;
+                            Text {
+                                text: "Move around with a controller";
+                                font-family: Theme.sans;
+                                font-size: Theme.s(15px);
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { }
+                            Switch {
+                                nav-id: Ids.set-pad;
+                                group: 5;
+                                on: root.pad-on;
+                                label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        Choice {
+                            title: "Overlay key";
+                            choices: root.overlay-keys;
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Files you import";
+                Text {
+                    text: root.import-note;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                }
+                Panel {
+                    VerticalLayout {
+                        padding: 14px;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SearchField {
+                                nav-id: Ids.set-path;
+                                label: "Path of the file or folder to import";
+                                placeholder: "Path of a file or folder, then pick what it is";
+                                text <=> root.import-path;
+                                horizontal-stretch: 1;
+                                min-width: 160px;
+                            }
+                            if root.can-browse: Btn {
+                                nav-id: Ids.set-browse;
+                                text: "Browse";
+                                group: 5;
+                                horizontal-stretch: 0;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Btn {
+                                nav-id: Ids.set-import-amd;
+                                text: "AMD driver files";
+                                group: 5;
+                            }
+                            Btn {
+                                nav-id: Ids.set-import-nukem;
+                                text: "Nukem's DLL";
+                                group: 5;
+                            }
+                            Btn {
+                                nav-id: Ids.set-import-custom;
+                                text: "Custom FSR 4 DLLs";
+                                group: 5;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Btn {
+                                nav-id: Ids.set-import-swap;
+                                text: "DLLs to swap in";
+                                group: 5;
+                            }
+                            Btn {
+                                nav-id: Ids.set-import-ini;
+                                text: "OptiScaler.ini profile";
+                                group: 5;
+                            }
+                        }
+                        if root.import-result != "": Text {
+                            text: root.import-result;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.s(14px);
+                            color: Theme.text-2;
+                            accessible-role: text;
+                        }
+                    }
+                }
+            }
+            Section {
+                title: "Storage";
+                Text {
+                    text: root.storage-note;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                }
+                Panel {
+                    VerticalLayout {
+                        for st[i] in root.storage: VerticalLayout {
+                            if i > 0: Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                            HorizontalLayout {
+                                padding: 12px;
+                                padding-left: 18px;
+                                spacing: 12px;
+                                accessible-role: text;
+                                accessible-label: st.label + ", " + st.size + ". " + st.note;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: st.label;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.text;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: st.note;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(12px);
+                                        color: Theme.muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                Text {
+                                    text: st.size;
+                                    font-family: Theme.mono;
+                                    font-size: Theme.s(13px);
+                                    color: Theme.text-2;
+                                    vertical-alignment: center;
+                                }
+                                if st.can-delete: Btn {
+                                    nav-id: st.id;
+                                    text: st.armed ? "Press again" : "Remove";
+                                    group: 5;
+                                    kind: st.armed ? 1 : 0;
+                                    horizontal-stretch: 0;
+                                    y: (parent.height - self.height) / 2;
+                                    label: (st.armed ? "Confirm removing " : "Remove ") + st.label;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Section {

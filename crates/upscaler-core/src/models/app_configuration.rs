@@ -212,6 +212,13 @@ pub struct AppConfiguration {
     /// Labels of custom OptiScaler versions; each is a folder under Cache/OptiScaler/.
     pub custom_opti_scaler_versions: Vec<String>,
     pub network: NetworkConfig,
+    /// The look the Rust app shows: "system" (or empty), "light" or "dark". New in the Rust
+    /// app; the C# app ignores it. Only written when changed from the default.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub theme: String,
+    /// Text size in the Rust app: "small", "default" (or empty) or "large".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text_size: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_migrated_app_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -272,6 +279,8 @@ impl Default for AppConfiguration {
             scan_exclusions: Vec::new(),
             custom_opti_scaler_versions: Vec::new(),
             network: NetworkConfig::default(),
+            theme: String::new(),
+            text_size: String::new(),
             last_migrated_app_version: None,
             last_seen_app_version: None,
             last_api_check_time: None,

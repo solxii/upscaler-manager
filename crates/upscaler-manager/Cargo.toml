@@ -8,6 +8,11 @@ repository.workspace = true
 rust-version.workspace = true
 build = "build.rs"
 
+# Release zips and the self-updater expect this file name (the C# app's).
+[[bin]]
+name = "UpscalerManager"
+path = "src/main.rs"
+
 [dependencies]
 upscaler-core = { path = "../upscaler-core" }
 serde.workspace = true
@@ -19,6 +24,9 @@ slint = { version = "1.19", default-features = false, features = [
     "renderer-femtovg",
     "renderer-software",
 ] }
+
+# Decodes cover art (JPEG and PNG only) on a worker thread, so the window never waits for it.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 # Only for the developer screenshot mode (cargo build --features screenshots).
 png = { version = "0.17", optional = true }

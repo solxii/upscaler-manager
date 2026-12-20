@@ -16,11 +16,12 @@ export component Gallery inherits Rectangle {
     in property <bool> menu-open;
     in property <bool> update-ready;
     in property <bool> empty;
+    in property <string> empty-text;
 
     VerticalLayout {
         if root.empty: Rectangle {
             Text {
-                text: "No games match. Try another section or clear the search.";
+                text: root.empty-text;
                 font-family: Theme.sans;
                 font-size: Theme.s(18px);
                 color: Theme.muted;
@@ -171,6 +172,8 @@ export component Gallery inherits Rectangle {
                     tint: root.hero.bg;
                     ink: root.hero.fg;
                     font: Theme.s(30px);
+                    source: root.hero.cover;
+                    has-source: root.hero.has-cover;
                     pad: 22px;
                     accessible-role: image;
                     accessible-label: "Cover for " + root.hero.name;
@@ -201,12 +204,25 @@ export component Gallery inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            RevealFlick {
+            strip := RevealFlick {
                 group: 1;
                 height: Theme.s(172px) + Theme.s(34px) + 14px;
                 content-width: root.games.length * 142px + 12px;
                 content-height: self.height;
                 interactive: false;
+                // The mouse wheel moves the strip sideways. The tiles sit above this and
+                // pass the wheel on to it.
+                TouchArea {
+                    x: 0;
+                    y: 0;
+                    width: max(strip.content-width, strip.width);
+                    height: strip.height;
+                    scroll-event(e) => {
+                        let d = e.delta-y != 0px ? e.delta-y : e.delta-x;
+                        strip.content-x = clamp(strip.content-x + d, min(0px, strip.width - strip.content-width), 0px);
+                        accept
+                    }
+                }
                 for g[i] in root.games: Rectangle {
                     x: 6px + i * 142px;
                     y: 6px;
@@ -225,6 +241,8 @@ export component Gallery inherits Rectangle {
                             title: g.short;
                             tint: g.bg;
                             ink: g.fg;
+                            source: g.cover;
+                            has-source: g.has-cover;
                         }
                         Rectangle {
                             x: parent.width - self.width - 8px;

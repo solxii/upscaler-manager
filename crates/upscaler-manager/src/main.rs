@@ -8,12 +8,18 @@
 
 mod app;
 mod cli;
+#[cfg(feature = "screenshots")]
+mod fixture;
+mod glue;
 mod input;
 mod model;
 mod nav;
-mod sample;
+mod page;
+mod pick;
 #[cfg(feature = "screenshots")]
 mod screenshots;
+mod selfupdate;
+mod worker;
 
 slint::include_modules!();
 
@@ -30,8 +36,8 @@ fn main() {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Upscaler Manager {}\n\nOptions:\n  --software   use the software renderer\n  -h, --help   show this text",
-            env!("CARGO_PKG_VERSION")
+            "Upscaler Manager {}\n\nOptions:\n  --software   use the software renderer\n  -h, --help   show this text\n\nRun with a command (scan, info, doctor, install, ...) for the command line; `UpscalerManager help` lists them.",
+            app::app_version()
         );
         return;
     }
@@ -39,6 +45,22 @@ fn main() {
         // SAFETY: nothing else is running yet, so no other thread reads the environment.
         unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
     }
+
+    // The picture mode never sees the real home folder: it gets a made-up one.
+    #[cfg(feature = "screenshots")]
+    let fake_home = args.iter().any(|a| a == "--screenshots").then(|| {
+        let home = std::env::temp_dir().join(format!("um-screenshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        if let Err(e) = fixture::enter_fake_home(&home) {
+            eprintln!("cannot build the fixture: {e}");
+            std::process::exit(1);
+        }
+        home
+    });
+
+    // Everything the app logs goes to a file: it is usually started from a launcher or Steam's
+    // Gaming Mode, where nobody sees the terminal.
+    upscaler_core::logfile::install(false);
 
     let ui = match std::panic::catch_unwind(AppWindow::new) {
         Ok(Ok(ui)) => ui,
@@ -52,6 +74,7 @@ fn main() {
     state.attach_gamepad(input::start());
     app::install(state);
     wire(&ui);
+    keep_desktop_entry(&args);
 
     #[cfg(feature = "screenshots")]
     if let Some(i) = args.iter().position(|a| a == "--screenshots") {
@@ -59,13 +82,39 @@ fn main() {
             .get(i + 1)
             .cloned()
             .unwrap_or_else(|| "screenshots".into());
+        app::with_app(|a| a.start());
         screenshots::run(&ui, std::path::PathBuf::from(dir));
+        if let Some(home) = fake_home {
+            let _ = std::fs::remove_dir_all(home);
+        }
         return;
     }
+
+    app::with_app(|a| a.start());
 
     if let Err(e) = ui.run() {
         retry_in_software(&e.to_string());
     }
+}
+
+/// Makes sure the app has a launcher entry and icon (Linux). Only for a binary that was
+/// unpacked from a release: a build under `target/` would leave an entry pointing at a
+/// build folder, and the screenshot mode must not touch the real home folder at all.
+fn keep_desktop_entry(args: &[String]) {
+    if args.iter().any(|a| a == "--screenshots") || !cfg!(target_os = "linux") {
+        return;
+    }
+    let from_build_tree = std::env::current_exe()
+        .map(|exe| exe.components().any(|c| c.as_os_str() == "target"))
+        .unwrap_or(true);
+    if from_build_tree {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("ui:desktop-entry".into())
+        .spawn(|| {
+            upscaler_core::desktop::ensure_installed();
+        });
 }
 
 fn wire(ui: &AppWindow) {
