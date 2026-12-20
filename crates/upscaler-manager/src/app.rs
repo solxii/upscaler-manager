@@ -85,6 +85,12 @@ fn command_from_pad(a: GamepadAction) -> Command {
         GamepadAction::Cancel => Command::Back,
         GamepadAction::NextSection => Command::NextSection,
         GamepadAction::PrevSection => Command::PrevSection,
+        GamepadAction::West => Command::QuickInstall,
+        GamepadAction::North => Command::Play,
+        GamepadAction::PrevFilter => Command::FilterPrev,
+        GamepadAction::NextFilter => Command::FilterNext,
+        GamepadAction::View => Command::ChangeView,
+        GamepadAction::Menu => Command::OpenSettings,
     }
 }
 

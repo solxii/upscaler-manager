@@ -15,6 +15,10 @@ pub mod evdev {
     pub const BTN_EAST: u16 = 0x131; // B / circle
     pub const BTN_TL: u16 = 0x136; // left shoulder
     pub const BTN_TR: u16 = 0x137; // right shoulder
+    pub const BTN_NORTH: u16 = 0x133; // Y / triangle
+    pub const BTN_WEST: u16 = 0x134; // X / square
+    pub const BTN_TL2: u16 = 0x138; // left trigger (digital)
+    pub const BTN_TR2: u16 = 0x139; // right trigger (digital)
     pub const BTN_SELECT: u16 = 0x13a;
     pub const BTN_START: u16 = 0x13b;
 
@@ -188,10 +192,16 @@ impl EvdevGamepadDecoder {
     pub fn button_action(code: u16) -> Option<GamepadAction> {
         use evdev::*;
         match code {
-            BTN_SOUTH | BTN_START => Some(GamepadAction::Accept),
-            BTN_EAST | BTN_SELECT => Some(GamepadAction::Cancel),
+            BTN_SOUTH => Some(GamepadAction::Accept),
+            BTN_EAST => Some(GamepadAction::Cancel),
+            BTN_SELECT => Some(GamepadAction::View),
+            BTN_START => Some(GamepadAction::Menu),
             BTN_TR => Some(GamepadAction::NextSection),
             BTN_TL => Some(GamepadAction::PrevSection),
+            BTN_WEST => Some(GamepadAction::West),
+            BTN_NORTH => Some(GamepadAction::North),
+            BTN_TL2 => Some(GamepadAction::PrevFilter),
+            BTN_TR2 => Some(GamepadAction::NextFilter),
             _ => None,
         }
     }
@@ -360,10 +370,14 @@ mod tests {
         for (code, expected) in [
             (BTN_SOUTH, Accept),
             (BTN_EAST, Cancel),
-            (BTN_START, Accept),
-            (BTN_SELECT, Cancel),
+            (BTN_START, Menu),
+            (BTN_SELECT, View),
             (BTN_TR, NextSection),
             (BTN_TL, PrevSection),
+            (BTN_WEST, West),
+            (BTN_NORTH, North),
+            (BTN_TL2, PrevFilter),
+            (BTN_TR2, NextFilter),
         ] {
             assert_eq!(EvdevGamepadDecoder::button_action(code), Some(expected));
         }

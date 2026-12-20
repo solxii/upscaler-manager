@@ -17,6 +17,18 @@ pub enum GamepadAction {
     NextSection,
     /// Focus the previous control in tab order (left shoulder).
     PrevSection,
+    /// Left face button (X on Xbox and Steam Deck, square on PlayStation).
+    West,
+    /// Top face button (Y on Xbox and Steam Deck, triangle on PlayStation).
+    North,
+    /// Left trigger, when the pad reports it as a button.
+    PrevFilter,
+    /// Right trigger, when the pad reports it as a button.
+    NextFilter,
+    /// The View / Select / Share button (two squares on Steam Deck and Xbox).
+    View,
+    /// The Menu / Start / Options button (three lines on Steam Deck and Xbox).
+    Menu,
 }
 
 /// A press or release of a logical action.
