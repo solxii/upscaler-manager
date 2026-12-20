@@ -14,6 +14,7 @@ pub mod gpu;
 pub mod hash;
 pub mod ini;
 pub mod input;
+pub mod install;
 pub mod log;
 pub mod models;
 pub mod net;
