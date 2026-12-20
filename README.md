@@ -35,7 +35,7 @@ On Windows run `UpscalerManager.exe`. When a new version is out, **Settings → 
 says so, and nothing is installed until you press the button. The update runs without a
 terminal, so it works in Steam Gaming Mode. Updates normally follow releases only. If you
 want to try changes early, **Settings → Updates** can also offer testing builds; they are
-marked as not recommended and may break.
+marked as not recommended, may break, and are made for Linux x64 only.
 
 ## What it does
 

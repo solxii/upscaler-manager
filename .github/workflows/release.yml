@@ -5,6 +5,7 @@ name: Release
 # v<next patch>-test.<run> (0.37.0 gives 0.37.1-test.215, which sorts above 0.37.0 and
 # below 0.37.1), which the in-app updater offers only on the Testing update
 # channel (Settings), marked as not recommended.
+# Testing builds are made for Linux x64 only, to keep them quick; releases for every platform.
 # A v* tag or a manual run also releases.
 on:
   push:
@@ -36,6 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       testing: ${{ steps.v.outputs.testing }}
+      targets: ${{ steps.v.outputs.targets }}
     steps:
       - uses: actions/checkout@v6
       - id: v
@@ -57,8 +59,10 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "testing=true" >> "$GITHUB_OUTPUT"
+            echo 'targets=[{"os":"ubuntu-22.04","rid":"linux-x64","target":"x86_64-unknown-linux-gnu"}]' >> "$GITHUB_OUTPUT"
           else
             echo "testing=false" >> "$GITHUB_OUTPUT"
+            echo 'targets=[{"os":"ubuntu-22.04","rid":"linux-x64","target":"x86_64-unknown-linux-gnu"},{"os":"windows-latest","rid":"win-x64","target":"x86_64-pc-windows-msvc"},{"os":"macos-latest","rid":"osx-arm64","target":"aarch64-apple-darwin"},{"os":"macos-latest","rid":"osx-x64","target":"x86_64-apple-darwin"}]' >> "$GITHUB_OUTPUT"
           fi
 
   omniloader:
@@ -96,11 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-22.04, rid: linux-x64, target: x86_64-unknown-linux-gnu }
-          - { os: windows-latest, rid: win-x64, target: x86_64-pc-windows-msvc }
-          - { os: macos-latest, rid: osx-arm64, target: aarch64-apple-darwin }
-          - { os: macos-latest, rid: osx-x64, target: x86_64-apple-darwin }
+        include: ${{ fromJSON(needs.gate.outputs.targets) }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -173,4 +173,4 @@ jobs:
           name: >-
             ${{ needs.gate.outputs.testing == 'true' && format('v{0} (testing)', needs.gate.outputs.version) || '' }}
           body: >-
-            ${{ needs.gate.outputs.testing == 'true' && format('Testing build from `{0}` at {1}. Not recommended: offered in the app only on the Testing update channel.', github.ref_name, github.sha) || '' }}
+            ${{ needs.gate.outputs.testing == 'true' && format('Testing build from `{0}` at {1}. Linux x64 only. Not recommended: offered in the app only on the Testing update channel.', github.ref_name, github.sha) || '' }}

@@ -138,6 +138,22 @@ fn newest_with_testing(releases: &[Release]) -> Option<(&Release, String)> {
         .map(|(_, r, tag)| (r, tag))
 }
 
+/// True for a testing build with no package for `rid`: testing builds are only made for
+/// some platforms, so on the others the Testing channel passes them over.
+pub fn is_untestable_here(release: &Release, rid: &str) -> bool {
+    let testing =
+        normalize_version(release.tag_name.as_deref()).is_some_and(|v| is_testing_version(&v));
+    testing
+        && select_asset_url(
+            release
+                .assets
+                .iter()
+                .map(|a| (a.name.as_str(), a.browser_download_url.as_str())),
+            rid,
+        )
+        .is_none()
+}
+
 /// True when `latest` is a testing build.
 pub fn is_testing_version(version: &str) -> bool {
     BuildVersion::parse(version).is_some_and(|v| !v.is_release)
@@ -440,7 +456,10 @@ impl AppUpdateService {
         match self.channel {
             UpdateChannel::Stable => Ok(Some(self.github.latest_release(&self.repo, &cancel)?)),
             UpdateChannel::Testing => {
-                let releases = self.github.releases(&self.repo, &cancel)?;
+                let mut releases = self.github.releases(&self.repo, &cancel)?;
+                // Testing builds are made for Linux x64 only; elsewhere they are skipped.
+                let rid = current_rid();
+                releases.retain(|r| !is_untestable_here(r, &rid));
                 Ok(newest_with_testing(&releases).map(|(r, _)| r.clone()))
             }
         }

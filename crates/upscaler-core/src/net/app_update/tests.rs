@@ -581,10 +581,16 @@ fn channel_server() -> TestServer {
         if req.target.contains("/releases/latest") {
             Reply::ok(r#"{"tag_name":"v0.0.5"}"#)
         } else {
-            Reply::ok(
-                r#"[{"tag_name":"v999.0.0-test.7","prerelease":true},
-                    {"tag_name":"v0.0.5","prerelease":false}]"#,
-            )
+            // The testing build carries a package for this platform, and an older one with
+            // none for any platform is passed over.
+            Reply::ok(format!(
+                r#"[{{"tag_name":"v999.0.0-test.8","prerelease":true,"assets":[]}},
+                    {{"tag_name":"v999.0.0-test.7","prerelease":true,"assets":[
+                      {{"name":"UpscalerManager-999.0.0-test.7-{rid}.zip",
+                        "browser_download_url":"https://example.invalid/a.zip"}}]}},
+                    {{"tag_name":"v0.0.5","prerelease":false}}]"#,
+                rid = current_rid()
+            ))
         }
     })
 }
@@ -653,4 +659,31 @@ fn testing_builds_are_the_next_patch_so_they_follow_the_release_they_come_after(
     assert!(!is_newer_build(Some("0.37.1-test.215"), Some("0.37.0")));
     assert!(is_newer_build(Some("0.37.1-test.215"), Some("0.37.1")));
     assert!(is_newer_build(Some("0.37.1-test.215"), Some("0.38.0")));
+}
+
+#[test]
+fn testing_builds_without_a_package_for_this_platform_are_passed_over() {
+    let with = |tag: &str, names: &[&str]| Release {
+        assets: names
+            .iter()
+            .map(|n| crate::net::github::Asset {
+                name: (*n).to_string(),
+                browser_download_url: format!("https://example.invalid/{n}"),
+                size: None,
+                digest: None,
+            })
+            .collect(),
+        ..release(tag, true, false)
+    };
+    let linux_only = with(
+        "v0.37.1-test.220",
+        &["UpscalerManager-0.37.1-test.220-linux-x64.zip"],
+    );
+    assert!(!is_untestable_here(&linux_only, "linux-x64"));
+    assert!(is_untestable_here(&linux_only, "win-x64"));
+    // A release always counts, whatever it carries.
+    assert!(!is_untestable_here(
+        &release("v0.37.1", false, false),
+        "win-x64"
+    ));
 }
