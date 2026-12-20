@@ -28,9 +28,9 @@ use crate::nav::{Dir, Id, Layout, ids};
 use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap_rows};
 use crate::worker::{post, spawn};
 use crate::{
-    AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, GameItem,
-    LabelValue, MenuItem, Nav, NetItem, PageData, Recipe, RecipeCard, RecipesData, SourceItem,
-    StorageItem, SwapItem, TagItem, Theme, VersionItem,
+    AdvItem, AppWindow, CheckItem, ChipItem, ChoiceData, ChoiceItem, DeviceInfo, DoctorData,
+    DoctorRow, GameItem, LabelValue, MenuItem, Nav, NetItem, PageData, Recipe, RecipeCard,
+    RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -282,7 +282,14 @@ pub struct App {
     target: Option<String>,
     opts: Options,
     device: Device,
-    device_lines: Vec<String>,
+    /// The device has been read (the Doctor's device checks can be shown).
+    device_known: bool,
+    /// Why the faster FSR 4.1.1 builds cannot be used here, or None when they can.
+    faster_refusal: Option<String>,
+    /// The Doctor's verdict on each installed game: (game id, worst state, what to say).
+    health: Vec<(String, u8, String)>,
+    /// The installed games are being checked.
+    health_busy: bool,
     cfg: AppConfiguration,
     checked: HashSet<usize>,
     /// Games with a change running, by id, and what it is.
@@ -293,6 +300,8 @@ pub struct App {
     search: String,
     store: usize,
     hide_anticheat: bool,
+    /// The filter bar's "Installed only"; not kept between runs.
+    installed_only: bool,
     hide_noup: bool,
     sort_by_name: bool,
     visible: Vec<usize>,
@@ -350,7 +359,10 @@ impl App {
                 gpu: "Looking...".into(),
                 ..Default::default()
             },
-            device_lines: Vec::new(),
+            device_known: false,
+            faster_refusal: None,
+            health: Vec::new(),
+            health_busy: false,
             checked: HashSet::new(),
             busy: HashMap::new(),
             screen: Screen::Home,
@@ -359,6 +371,7 @@ impl App {
             search: String::new(),
             store: 0,
             hide_anticheat: cfg.scan_sources.hide_anti_cheat_games,
+            installed_only: false,
             hide_noup: cfg.scan_sources.upscaler_filter == UpscalerFilterMode::HideWithoutUpscaler,
             sort_by_name: false,
             visible: Vec::new(),
@@ -534,6 +547,9 @@ impl App {
         } else if !self.visible.contains(&self.selected) {
             self.selected = self.visible[0];
         }
+        if self.screen == Screen::Home && self.section == 3 {
+            self.check_games();
+        }
         let n = self.games.len();
         self.status = match n {
             0 => "No games found. Check Settings if a launcher is missing.".into(),
@@ -554,27 +570,8 @@ impl App {
         self.device = device;
         self.opts = opts;
         self.apply_defaults();
-        let faster_line = match faster {
-            Some(why) => format!("The faster FSR 4.1.1 builds: {why}"),
-            None => "The faster FSR 4.1.1 builds can be used on this GPU (switch them on in the FSR 4 source list).".to_string(),
-        };
-        let mut lines = vec![
-            format!("{} \u{B7} {}", self.device.name, self.device.gpu_full),
-            match self.device.generation {
-                Some(g) => format!("AMD generation: {}", upscaler_core::gpu::describe(g)),
-                None => "Not an AMD GPU: FSR 4 from AMD driver files does not apply.".into(),
-            },
-            faster_line,
-        ];
-        lines.push(match self.opts.drivers.first() {
-            Some(d) => format!("AMD driver files imported: {}", d.label),
-            None => "No AMD driver files imported yet (Settings, Files you import).".into(),
-        });
-        lines.push(format!(
-            "Log file: {}",
-            upscaler_core::logfile::log_file().display()
-        ));
-        self.device_lines = lines;
+        self.faster_refusal = faster;
+        self.device_known = true;
         if self.page.adv.len() != self.opts.adv.len() {
             self.page = Page::new(self.page.game, &self.opts);
         }
@@ -791,13 +788,13 @@ impl App {
                 let g = &self.games[i];
                 let st = self.status_of(i);
                 let section_ok = match self.section {
-                    1 => g.installed.is_some(),
                     2 => st == Status::Update,
                     _ => true,
                 };
                 let store_ok = self.store == 0 || g.store == store;
                 section_ok
                     && store_ok
+                    && !(self.installed_only && g.installed.is_none())
                     && !(self.hide_anticheat && st == Status::AntiCheat)
                     && !(self.hide_noup && st == Status::NoUpscaler)
                     && (q.is_empty() || g.name.to_lowercase().contains(&q))
@@ -1034,7 +1031,6 @@ impl App {
             Screen::Home => {
                 l.top = vec![
                     ids::SEC_LIBRARY,
-                    ids::SEC_INSTALLED,
                     ids::SEC_UPDATES,
                     ids::SEC_RECIPES,
                     ids::SEC_DOCTOR,
@@ -1046,7 +1042,20 @@ impl App {
                 l.top_hint = ids::SEC_LIBRARY + self.section as Id;
                 if self.section == 3 {
                     l.top_hint = ids::SEC_DOCTOR;
-                    l.regions = vec![vec![vec![ids::DOCTOR_RUN]]];
+                    let mut rows = vec![vec![ids::DOCTOR_RUN]];
+                    let acts: Vec<Id> = self
+                        .doctor_device_rows()
+                        .iter()
+                        .filter(|r| r.action_id != 0)
+                        .map(|r| r.action_id as Id)
+                        .collect();
+                    rows.extend(acts.into_iter().map(|a| vec![a]));
+                    rows.extend(
+                        (0..self.health.len().min(DOCTOR_GAMES))
+                            .map(|i| vec![ids::DOCTOR_GAME + i as Id]),
+                    );
+                    rows.push(vec![ids::DOCTOR_LOGS]);
+                    l.regions = vec![rows];
                     return l;
                 }
                 if self.section == 4 {
@@ -1082,6 +1091,7 @@ impl App {
                         let filters = vec![
                             ids::SEARCH,
                             ids::FILTER_STORE,
+                            ids::FILTER_INSTALLED,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                         ];
@@ -1100,6 +1110,7 @@ impl App {
                         let mut main = vec![vec![
                             ids::SEARCH,
                             ids::FILTER_STORE,
+                            ids::FILTER_INSTALLED,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                             ids::UPDATE_ALL,
@@ -1119,6 +1130,7 @@ impl App {
                         let mut rows = vec![vec![
                             ids::SEARCH,
                             ids::FILTER_STORE,
+                            ids::FILTER_INSTALLED,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                             ids::LIST_SORT,
@@ -1414,21 +1426,25 @@ impl App {
 
     fn step_section(&mut self, d: i32) {
         if self.screen == Screen::Home && self.menu.is_none() {
-            // Tab order: Library, Installed, Updates, Recipes, Doctor.
-            const ORDER: [usize; 5] = [0, 1, 2, 4, 3];
+            // Tab order: Library, Updates, Recipes, Doctor.
+            const ORDER: [usize; 4] = [0, 2, 4, 3];
             let at = ORDER.iter().position(|&x| x == self.section).unwrap_or(0) as i32;
-            let n = ORDER[((at + d).rem_euclid(5)) as usize];
+            let n = ORDER[((at + d).rem_euclid(4)) as usize];
             self.set_section(n);
         }
     }
 
     fn set_section(&mut self, n: usize) {
-        if n != self.section {
+        let changed = n != self.section;
+        if changed {
             self.status.clear();
         }
         self.section = n;
         if n == 4 {
             self.load_recipe_page(false);
+        }
+        if n == 3 && changed {
+            self.check_games();
         }
         self.rebuild_visible();
         self.editing = false;
@@ -1555,6 +1571,13 @@ impl App {
 
 /// Storage rows the Settings page draws; the focus ids have room for 90.
 const STORAGE_ROWS: usize = 40;
+/// Installed games the Doctor lists.
+const DOCTOR_GAMES: usize = 60;
+/// A Doctor row's state: fine, worth knowing, worth a look, broken.
+const DR_OK: u8 = 0;
+const DR_NOTE: u8 = 1;
+const DR_WARN: u8 = 2;
+const DR_FAIL: u8 = 3;
 
 /// What a finished change tells the window.
 struct Outcome {
@@ -1799,6 +1822,199 @@ impl App {
             },
         );
         self.page.dirty = false;
+    }
+
+    /// Runs the Doctor on every installed game, in the background.
+    fn check_games(&mut self) {
+        let ids: Vec<String> = self
+            .games
+            .iter()
+            .filter(|g| g.installed.is_some())
+            .map(|g| g.id.clone())
+            .collect();
+        self.health_busy = true;
+        spawn(&self.session, move |s| {
+            use upscaler_core::session::CheckState;
+            let mut out: Vec<(String, u8, String)> = ids
+                .into_iter()
+                .filter_map(|id| {
+                    let r = s.doctor(&id).ok()?;
+                    let worst = r
+                        .checks
+                        .iter()
+                        .find(|c| c.state == CheckState::Fail)
+                        .or_else(|| r.checks.iter().find(|c| c.state == CheckState::Warn));
+                    let issues = r
+                        .checks
+                        .iter()
+                        .filter(|c| c.state != CheckState::Ok)
+                        .count();
+                    Some(match worst {
+                        None => (id, DR_OK, "Looks fine".to_string()),
+                        Some(c) => {
+                            let more = if issues > 1 {
+                                format!(" (+{} more)", issues - 1)
+                            } else {
+                                String::new()
+                            };
+                            let st = if c.state == CheckState::Fail {
+                                DR_FAIL
+                            } else {
+                                DR_WARN
+                            };
+                            (id, st, format!("{}: {}{more}", c.label, c.detail))
+                        }
+                    })
+                })
+                .collect();
+            // Problems first, then by name order the scan gave.
+            out.sort_by_key(|(_, st, _)| std::cmp::Reverse(*st));
+            post(move |a| a.games_checked(out));
+        });
+    }
+
+    fn games_checked(&mut self, health: Vec<(String, u8, String)>) {
+        self.health = health;
+        self.health_busy = false;
+        if self.screen == Screen::Home && self.section == 3 {
+            self.sync_focus_after_change();
+        }
+    }
+
+    /// What the Doctor says about this device, one row per thing that matters.
+    fn doctor_device_rows(&self) -> Vec<DoctorRow> {
+        use upscaler_core::gpu::RadeonGeneration as G;
+        let row = |state: u8, title: &str, detail: String| DoctorRow {
+            id: 0,
+            state: state as i32,
+            title: title.into(),
+            detail: detail.into(),
+            action: SharedString::new(),
+            action_id: 0,
+        };
+        let mut rows = Vec::new();
+        if !self.device_known {
+            rows.push(row(
+                DR_NOTE,
+                "This device",
+                "Still reading this device...".into(),
+            ));
+            return rows;
+        }
+        let d = &self.device;
+        let amd = d.generation.is_some_and(|g| g != G::NotRadeon);
+        let no_gpu = d.gpu_full.is_empty() || d.gpu_full.contains("No GPU");
+        rows.push(if no_gpu {
+            row(
+                DR_WARN,
+                "Graphics card",
+                "No graphics card was found. Upscalers still install, but the app cannot tell which ones suit this device.".into(),
+            )
+        } else {
+            let generation = match d.generation {
+                Some(g) if amd => format!(" \u{B7} {}", upscaler_core::gpu::describe(g)),
+                _ => String::new(),
+            };
+            row(DR_OK, "Graphics card", format!("{}{generation}", d.gpu_full))
+        });
+        rows.push(match d.generation {
+            Some(G::Rdna4) => row(
+                DR_OK,
+                "FSR 4",
+                "Runs natively on this GPU.".into(),
+            ),
+            _ if !amd && !no_gpu => row(
+                DR_NOTE,
+                "FSR 4",
+                "Needs an AMD Radeon GPU. OptiScaler still gives you XeSS, FSR 3 and, on NVIDIA, DLSS.".into(),
+            ),
+            _ if no_gpu => row(
+                DR_NOTE,
+                "FSR 4",
+                "Unknown until a graphics card is found. FSR 4 needs an AMD Radeon GPU.".into(),
+            ),
+            _ => match &self.faster_refusal {
+                None => row(
+                    DR_OK,
+                    "FSR 4",
+                    "The faster FSR 4.1.1 builds work on this GPU. Pick one in the FSR 4 source list of a game or recipe.".into(),
+                ),
+                Some(why) => row(DR_NOTE, "FSR 4", format!("The faster FSR 4.1.1 builds are off. {why}")),
+            },
+        });
+        if amd && Session::driver_files_needed() {
+            let mut r = match self.opts.drivers.first() {
+                Some(f) => row(DR_OK, "AMD driver files", format!("Imported: {}", f.label)),
+                None => row(
+                    DR_NOTE,
+                    "AMD driver files",
+                    "None imported. Only needed to use FSR 4 from AMD\u{2019}s own driver; OptiScaler\u{2019}s own FSR works without them.".into(),
+                ),
+            };
+            r.action = if self.opts.drivers.is_empty() {
+                "Import"
+            } else {
+                "Manage"
+            }
+            .into();
+            r.action_id = ids::DOCTOR_IMPORT as i32;
+            rows.push(r);
+        }
+        rows
+    }
+
+    fn doctor_data(&self) -> DoctorData {
+        let device = self.doctor_device_rows();
+        let games: Vec<DoctorRow> = self
+            .health
+            .iter()
+            .take(DOCTOR_GAMES)
+            .enumerate()
+            .filter_map(|(i, (id, st, text))| {
+                let g = self.games.iter().find(|g| &g.id == id)?;
+                Some(DoctorRow {
+                    id: (ids::DOCTOR_GAME + i as Id) as i32,
+                    state: *st as i32,
+                    title: g.name.as_str().into(),
+                    detail: text.as_str().into(),
+                    action: SharedString::new(),
+                    action_id: 0,
+                })
+            })
+            .collect();
+        let bad = |rows: &[DoctorRow]| rows.iter().filter(|r| r.state >= DR_WARN as i32).count();
+        let (dev_bad, game_bad) = (bad(&device), bad(&games));
+        let installed = self.games.iter().filter(|g| g.installed.is_some()).count();
+        let (verdict, tone) = if self.health_busy && self.health.is_empty() && installed > 0 {
+            ("Checking your games...".to_string(), DR_NOTE)
+        } else {
+            match dev_bad + game_bad {
+                0 if installed == 0 => (
+                    "Nothing to check yet: no game has upscalers installed by this app."
+                        .to_string(),
+                    DR_OK,
+                ),
+                0 => ("Everything looks fine.".to_string(), DR_OK),
+                1 => ("One thing needs a look.".to_string(), DR_WARN),
+                n => (format!("{n} things need a look."), DR_WARN),
+            }
+        };
+        let games_note = match installed {
+            0 => "Games you install upscalers into are checked here.".to_string(),
+            1 => "1 installed game. Open it to see every check and what to do.".to_string(),
+            n => format!("{n} installed games. Open one to see every check and what to do."),
+        };
+        DoctorData {
+            verdict: verdict.into(),
+            tone: tone as i32,
+            device: ModelRc::new(VecModel::from(device)),
+            games: ModelRc::new(VecModel::from(games)),
+            games_note: games_note.into(),
+            log: upscaler_core::logfile::log_file()
+                .display()
+                .to_string()
+                .into(),
+        }
     }
 
     fn doctor(&mut self, gi: usize) {
@@ -2096,6 +2312,11 @@ impl App {
                 self.rebuild_visible();
                 self.sync_focus_after_change();
             }
+            ids::FILTER_INSTALLED => {
+                self.installed_only = !self.installed_only;
+                self.rebuild_visible();
+                self.sync_focus_after_change();
+            }
             ids::FILTER_NOUP => {
                 self.hide_noup = !self.hide_noup;
                 self.change(Change::HideNoUpscaler(self.hide_noup));
@@ -2133,9 +2354,26 @@ impl App {
                 self.update_games(list);
             }
             ids::DOCTOR_RUN => {
-                self.status = "Checking this device and scanning again...".into();
+                self.status = "Checking this device and your games again...".into();
                 self.load_device_and_options();
                 self.start_scan();
+            }
+            ids::DOCTOR_IMPORT => {
+                self.open_settings();
+                self.focus = ids::SET_IMPORT;
+                self.note_focus();
+                self.sync();
+            }
+            ids::DOCTOR_LOGS => self.activate_settings(ids::SET_LOGS),
+            x if (ids::DOCTOR_GAME..ids::DOCTOR_GAME + DOCTOR_GAMES as Id).contains(&x) => {
+                let pos = (x - ids::DOCTOR_GAME) as usize;
+                if let Some(gi) = self
+                    .health
+                    .get(pos)
+                    .and_then(|(id, _, _)| self.games.iter().position(|g| &g.id == id))
+                {
+                    self.open_game(gi);
+                }
             }
             x if (ids::SIDE_FIELD..ids::SIDE_FIELD + 5).contains(&x) => self.open_game(sel),
             x if (ids::TILE..ids::TILE + 1000).contains(&x) => {
@@ -2869,7 +3107,7 @@ impl App {
     /// since the core has no per-device recipe logic (see `Page`/`default_request`).
     fn recipe_texts(&self) -> (String, String) {
         let line = recipe_line(&self.opts, self.target.as_deref());
-        let detail = "What Install writes when nothing is changed for the game. Recipes are in Settings; Customise changes this game only.".to_string();
+        let detail = "What Install writes when nothing is changed for the game. Recipes are in the Recipes section; Customise changes this game only.".to_string();
         (line, detail)
     }
 
@@ -3390,6 +3628,7 @@ impl App {
         ui.set_store_label(stores[self.store.min(stores.len() - 1)].as_str().into());
         ui.set_hide_anticheat(self.hide_anticheat);
         ui.set_hide_noup(self.hide_noup);
+        ui.set_installed_only(self.installed_only);
         let upd = self
             .visible
             .iter()
@@ -3431,7 +3670,14 @@ impl App {
         } else {
             format!("Clear selection ({})", picked.len()).into()
         });
-        ui.set_update_label(format!("{verb} selected ({})", installs + updates).into());
+        ui.set_update_label(
+            if installs + updates == 0 {
+                "Tick games to install or update".to_string()
+            } else {
+                format!("{verb} selected ({})", installs + updates)
+            }
+            .into(),
+        );
         ui.set_update_enabled(installs + updates > 0);
 
         if self.screen == Screen::Game && self.page.game < self.games.len() {
@@ -3538,16 +3784,9 @@ impl App {
                 }
             }
         }
-        ui.set_doctor_lines(ModelRc::new(VecModel::from(
-            self.device_lines
-                .iter()
-                .map(|s| SharedString::from(s.as_str()))
-                .collect::<Vec<_>>(),
-        )));
-        ui.set_doctor_summary(
-            "What the app found about this device. Per-game checks are on each game\u{2019}s page."
-                .into(),
-        );
+        if self.screen == Screen::Home && self.section == 3 {
+            ui.set_doctor(self.doctor_data());
+        }
     }
 
     fn storage_items(&self) -> Vec<StorageItem> {
@@ -3662,10 +3901,7 @@ impl App {
     /// True while the scan, the release check and the page loads are still running.
     #[cfg(feature = "screenshots")]
     pub fn debug_ready(&self) -> bool {
-        !self.scanning
-            && !self.games.is_empty()
-            && self.target.is_some()
-            && !self.device_lines.is_empty()
+        !self.scanning && !self.games.is_empty() && self.target.is_some() && self.device_known
     }
 }
 

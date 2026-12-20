@@ -11,7 +11,7 @@ pub type Id = i32;
 pub mod ids {
     use super::Id;
     pub const SEC_LIBRARY: Id = 1;
-    pub const SEC_INSTALLED: Id = 2;
+    // 2 was the Installed tab, now the filter bar's "Installed only".
     pub const SEC_UPDATES: Id = 3;
     pub const SEC_DOCTOR: Id = 4;
     pub const VIEW_GALLERY: Id = 5;
@@ -27,6 +27,7 @@ pub mod ids {
     pub const FILTER_ANTICHEAT: Id = 202;
     pub const FILTER_NOUP: Id = 203;
     pub const UPDATE_ALL: Id = 204;
+    pub const FILTER_INSTALLED: Id = 205;
     pub const LIST_SORT: Id = 210;
     pub const LIST_SELECTED: Id = 211;
     pub const LIST_UPDATE: Id = 212;
@@ -87,6 +88,10 @@ pub mod ids {
     /// Upscaler files buttons on the game page: SWAP + 2 * row (+ 1 for the second button).
     pub const SWAP: Id = 900;
     pub const DOCTOR_RUN: Id = 700;
+    pub const DOCTOR_IMPORT: Id = 701;
+    pub const DOCTOR_LOGS: Id = 702;
+    /// Installed games on the Doctor page: DOCTOR_GAME + 0..60.
+    pub const DOCTOR_GAME: Id = 720;
     /// Gallery and grid tiles: TILE + position in the shown list.
     pub const TILE: Id = 1000;
     /// List rows: LIST_ROW + 4 * position + column (0 tick, 1 open, 2 action, 3 more).
@@ -368,7 +373,6 @@ mod tests {
         }
         let expect: &[(&str, Id)] = &[
             ("SEC_LIBRARY", ids::SEC_LIBRARY),
-            ("SEC_INSTALLED", ids::SEC_INSTALLED),
             ("SEC_UPDATES", ids::SEC_UPDATES),
             ("SEC_DOCTOR", ids::SEC_DOCTOR),
             ("SEC_RECIPES", ids::SEC_RECIPES),
@@ -382,6 +386,7 @@ mod tests {
             ("SEARCH", ids::SEARCH),
             ("FILTER_STORE", ids::FILTER_STORE),
             ("FILTER_ANTICHEAT", ids::FILTER_ANTICHEAT),
+            ("FILTER_INSTALLED", ids::FILTER_INSTALLED),
             ("FILTER_NOUP", ids::FILTER_NOUP),
             ("UPDATE_ALL", ids::UPDATE_ALL),
             ("LIST_SORT", ids::LIST_SORT),
@@ -421,6 +426,9 @@ mod tests {
             ("SET_PATH", ids::SET_PATH),
             ("SET_BROWSE", ids::SET_BROWSE),
             ("DOCTOR_RUN", ids::DOCTOR_RUN),
+            ("DOCTOR_IMPORT", ids::DOCTOR_IMPORT),
+            ("DOCTOR_LOGS", ids::DOCTOR_LOGS),
+            ("DOCTOR_GAME", ids::DOCTOR_GAME),
         ];
         for (name, val) in expect {
             assert_eq!(found.get(*name), Some(val), "{name}");

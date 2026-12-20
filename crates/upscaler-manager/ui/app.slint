@@ -12,7 +12,7 @@ import { GamePage } from "game.slint";
 import { SettingsPage, DoctorPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Nav }
@@ -31,7 +31,7 @@ export component AppWindow inherits Window {
     in property <int> screen: 0;
     // 0 gallery, 1 grid, 2 list
     in property <int> view: 0;
-    // 0 library, 1 installed, 2 updates, 3 doctor
+    // 0 library, 2 updates, 3 doctor, 4 recipes (1 was Installed, now a filter)
     in property <int> section: 0;
     in property <DeviceInfo> device;
     in property <int> update-count;
@@ -57,6 +57,7 @@ export component AppWindow inherits Window {
     in property <string> store-label;
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
+    in property <bool> installed-only;
     in property <string> update-all-label;
     in property <bool> update-all-enabled;
     // List
@@ -89,8 +90,7 @@ export component AppWindow inherits Window {
     in-out property <string> import-path;
     in property <string> controllers;
     in property <string> version;
-    in property <[string]> doctor-lines;
-    in property <string> doctor-summary;
+    in property <DoctorData> doctor;
     callback grid-columns(int);
 
     // Follows the system colour scheme; "unknown" counts as dark.
@@ -131,8 +131,7 @@ export component AppWindow inherits Window {
                     name <=> root.recipe-name;
                 }
                 if root.screen == 0 && root.section == 3: DoctorPage {
-                    lines: root.doctor-lines;
-                    summary: root.doctor-summary;
+                    d: root.doctor;
                 }
                 if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
                     games: root.games;
@@ -151,6 +150,7 @@ export component AppWindow inherits Window {
                     store-label: root.store-label;
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
+                    installed-only: root.installed-only;
                 }
                 if root.screen == 0 && root.section < 3 && root.view == 1: Grid {
                     games: root.games;
@@ -168,6 +168,7 @@ export component AppWindow inherits Window {
                     store-label: root.store-label;
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
+                    installed-only: root.installed-only;
                     update-all-label: root.update-all-label;
                     update-all-enabled: root.update-all-enabled;
                     cols-changed(n) => {
@@ -188,6 +189,7 @@ export component AppWindow inherits Window {
                     store-label: root.store-label;
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
+                    installed-only: root.installed-only;
                 }
                 if root.screen == 1: GamePage {
                     game: root.page.game;

@@ -22,6 +22,7 @@ export component Grid inherits Rectangle {
     in property <string> store-label;
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
+    in property <bool> installed-only;
     in property <string> update-all-label;
     in property <bool> update-all-enabled;
     out property <int> cols: max(1, floor((tiles.width - 56px + 16px) / (150px + 16px)));
@@ -48,6 +49,7 @@ export component Grid inherits Rectangle {
                 store-label: root.store-label;
                 hide-anticheat: root.hide-anticheat;
                 hide-noup: root.hide-noup;
+                installed-only: root.installed-only;
                 Rectangle { }
                 Btn {
                     nav-id: Ids.update-all;

@@ -23,6 +23,7 @@ export component Gallery inherits Rectangle {
     in property <string> store-label;
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
+    in property <bool> installed-only;
     // Cover height: what the window leaves after the strip and the paddings.
     property <length> cover-h: clamp(root.height - Theme.s(206px) - 150px, Theme.s(300px), Theme.s(620px));
 
@@ -183,7 +184,7 @@ export component Gallery inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 Text {
-                    text: "All games";
+                    text: root.installed-only ? "Installed games" : "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
                     font-size: Theme.s(18px);
@@ -207,6 +208,7 @@ export component Gallery inherits Rectangle {
                     store-label: root.store-label;
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
+                    installed-only: root.installed-only;
                 }
             }
             strip := RevealFlick {

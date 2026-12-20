@@ -143,13 +143,6 @@ export component TopBar inherits Rectangle {
             }
             SectionTab {
                 y: (parent.height - self.height) / 2;
-                nav-id: Ids.sec-installed;
-                text: "Installed";
-                side: root.medium ? Theme.s(12px) : Theme.s(8px);
-                active: root.section == 1;
-            }
-            SectionTab {
-                y: (parent.height - self.height) / 2;
                 nav-id: Ids.sec-updates;
                 text: "Updates";
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);

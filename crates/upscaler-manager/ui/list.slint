@@ -36,6 +36,7 @@ export component ListView inherits Rectangle {
     in property <string> store-label;
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
+    in property <bool> installed-only;
     property <length> row-h: Theme.s(56px);
     property <length> w-check: 44px;
     property <length> w-store: Theme.s(130px);
@@ -56,6 +57,7 @@ export component ListView inherits Rectangle {
             store-label: root.store-label;
             hide-anticheat: root.hide-anticheat;
             hide-noup: root.hide-noup;
+            installed-only: root.installed-only;
             Btn {
                 nav-id: Ids.list-sort;
                 text: root.sort-label;
