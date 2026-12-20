@@ -15,6 +15,7 @@ pub mod hash;
 pub mod ini;
 pub mod input;
 pub mod log;
+pub mod manage;
 pub mod models;
 pub mod net;
 pub mod paths;

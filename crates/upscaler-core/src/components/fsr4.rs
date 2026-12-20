@@ -1,10 +1,9 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 //! Replaces Components/Fsr4Backend.cs, Fsr4Int8Build.cs and Fsr4Models.cs.
 
-use super::amd_driver_files::AmdDriverApi;
 use crate::gpu::{RadeonGeneration, describe};
 use crate::ini::{IniKeyChange, ini_documents_key};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Which upscaler backend / DLL set to install alongside OptiScaler ("what files").
 /// Decoupled from whether FSR 4 is *selected* - FSR 4 availability flags are always
@@ -248,17 +247,7 @@ fn gpu_support_value(model: Fsr4ModelChoice, generation: RadeonGeneration) -> &'
     }
 }
 
-/// An AMD driver file to place next to OptiScaler.
-///
-/// Stand-in: the real record belongs to the AMD driver library (Services/AmdDriverLibrary.cs),
-/// which another module owns. Same four fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AmdDriverFile {
-    pub api: AmdDriverApi,
-    pub version: String,
-    pub path: PathBuf,
-    pub signed: bool,
-}
+pub use crate::manage::amd_driver_library::AmdDriverFile;
 
 /// The FSR 4 choices of one install.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
