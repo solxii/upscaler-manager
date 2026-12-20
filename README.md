@@ -90,7 +90,7 @@ the options. Whatever is already there is backed up to a per-game store first, s
 **Community FSR 4 builds.** The app can offer FSR 4 builds made by the community, picked
 for your GPU where they are made per GPU: the
 [FSR 4 shader overrides](https://github.com/zgauthier2000/fsr4-shader-performance-overrides)
-and [OptiScaler-Extras](https://github.com/Agustinm28/OptiScaler-Extras). They appear
+and [OptiScaler-Extras](https://github.com/Optiscaler-Client/Optiscaler-Extras). They appear
 under *FSR 4 from* once their source is switched on under *Settings → Network*. They are
 third-party files, not AMD's, and the app says which source each one comes from.
 
@@ -146,9 +146,9 @@ builds:
 
 - **DLSS Swapper archive** (on by default) — a mirror rather than the publisher, so it
   is labelled as one on every row and checked against the hashes its index publishes.
-- **OptiScaler-Extras** (off by default) — community FSR 4 builds from
-  [`Agustinm28/OptiScaler-Extras`](https://github.com/Agustinm28/OptiScaler-Extras).
-- **FSR 4 shader overrides** (on by default) — community builds from
+- **OptiScaler-Extras** (on by default) — community FSR 4 builds from
+  [`Optiscaler-Client/Optiscaler-Extras`](https://github.com/Optiscaler-Client/Optiscaler-Extras).
+- **FSR 4 shader overrides** (off by default) — community builds from
   [`zgauthier2000/fsr4-shader-performance-overrides`](https://github.com/zgauthier2000/fsr4-shader-performance-overrides),
   made from AMD's FSR 4 DLL (MIT, in AMD's SDK) and released under the GPL. Checked
   against the SHA-256 GitHub publishes before they replace anything.

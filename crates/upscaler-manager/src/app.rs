@@ -1916,34 +1916,36 @@ impl App {
                 None if self.cfg.source_fsr4_shader_overrides => row(
                     DR_OK,
                     "FSR 4",
-                    "Community FSR 4.1.2 builds work on this GPU, and Lite ones for more speed. Pick one in the FSR 4 source list of a game or recipe; they need no AMD driver files.".into(),
+                    "Community FSR 4 builds work on this GPU. Pick one in the FSR 4 source list of a game or recipe; they need no AMD driver files.".into(),
                 ),
                 None => row(
                     DR_NOTE,
                     "FSR 4",
-                    "Community FSR 4.1.2 builds, full and Lite, are made for this GPU and need no AMD driver files. Switch them on under Network (\u{201C}Offer the community FSR 4.1.2 builds\u{201D}) to see them in the FSR 4 source list.".into(),
+                    "Community FSR 4 builds are made for this GPU and need no AMD driver files. Switch them on under Network to see them in the FSR 4 source list.".into(),
                 ),
-                Some(why) => row(DR_NOTE, "FSR 4", format!("The community FSR 4.1.2 builds are off. {why}")),
+                Some(why) => row(DR_NOTE, "FSR 4", format!("Community FSR 4 builds are off. {why}")),
             },
         });
         // AMD's driver files are optional: only shown once some are imported, with their
         // versions, so an old import is noticed and replaced.
         if amd && !self.opts.drivers.is_empty() {
-            let list = self
-                .opts
-                .drivers
-                .iter()
-                .map(|d| match d.fsr_versions.first() {
-                    Some(f) => format!("driver {} (FSR {f})", d.version),
-                    None => format!("driver {}", d.version),
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            // One entry per version: the DX12 and Vulkan files of one driver carry the same.
+            let mut list: Vec<String> = Vec::new();
+            for d in &self.opts.drivers {
+                let item = match d.fsr_versions.first() {
+                    Some(f) => format!("FSR {f} (driver files {})", d.version),
+                    None => format!("driver files {}", d.version),
+                };
+                if !list.contains(&item) {
+                    list.push(item);
+                }
+            }
             rows.push(row(
                 DR_OK,
                 "AMD driver files",
                 format!(
-                    "Imported: {list}. For a newer FSR 4 from AMD, import the files of a newer driver."
+                    "Imported: {}. To update, import the files of a newer AMD driver.",
+                    list.join(", ")
                 ),
             ));
         }
