@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 
 /// Must match the window app-id / WM_CLASS for the compositor to pair them.
 pub const APP_ID: &str = "UpscalerManager";
-pub const ICON_NAME: &str = "upscaler-manager";
+/// Stable prefix of every icon name this app has installed.
+pub const ICON_BASE: &str = "upscaler-manager";
 
 /// What the app was called before. Its entry and icons are removed when the new ones are
 /// written, otherwise a stale, broken launcher lingers in the menu.
@@ -44,6 +45,63 @@ static ICONS: [(u32, &[u8]); 7] = [
     (128, include_bytes!("../../../assets/icons/icon-128.png")),
     (256, include_bytes!("../../../assets/icons/icon-256.png")),
 ];
+
+/// The icon name written into the entry: the base plus the first 8 hex digits of a SHA-256 over
+/// the embedded icons. Desktops cache icons by name (KDE keeps its own cache that no tool
+/// here can refresh), so a changed picture must come with a changed name.
+pub fn icon_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| icon_name_for(&ICONS))
+}
+
+fn icon_name_for(icons: &[(u32, &[u8])]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for (size, bytes) in icons {
+        hash.update(size.to_le_bytes());
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    let digest = hash.finalize();
+    let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{ICON_BASE}-{hex}")
+}
+
+/// True for `upscaler-manager.png` and `upscaler-manager-<8 hex>.png`, the names this app has
+/// ever installed. Nothing else is ours to touch.
+fn is_own_icon_file(file: &str) -> bool {
+    let Some(stem) = file.strip_suffix(".png") else {
+        return false;
+    };
+    if stem == ICON_BASE {
+        return true;
+    }
+    stem.strip_prefix(ICON_BASE)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|hex| {
+            hex.len() == 8 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+/// Every icon file of this app under `data_home`, whatever version, current included.
+fn own_icon_files(data_home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for size in ICON_SIZES {
+        let dir = data_home.join(format!("icons/hicolor/{size}x{size}/apps"));
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut found: Vec<PathBuf> = rd
+            .flatten()
+            .filter(|e| {
+                e.file_name().to_str().is_some_and(is_own_icon_file)
+                    && e.file_type().is_ok_and(|t| t.is_file())
+            })
+            .map(|e| e.path())
+            .collect();
+        found.sort();
+        out.extend(found);
+    }
+    out
+}
 
 /// `$XDG_DATA_HOME`, else `~/.local/share`; `None` when neither can be known.
 pub fn data_home() -> Option<PathBuf> {
@@ -85,7 +143,7 @@ pub fn entry_text(exe: &Path) -> String {
         "GenericName=Upscaler manager",
         "Comment=Manage the upscalers in your games \u{2014} swap DLSS, FSR and XeSS DLLs, or install OptiScaler",
         &format!("Exec={quoted}"),
-        &format!("Icon={ICON_NAME}"),
+        &format!("Icon={}", icon_name()),
         "Terminal=false",
         "Categories=Utility;Game;",
         "Keywords=upscaler;DLSS;FSR;XeSS;OptiScaler;frame generation;",
@@ -101,11 +159,16 @@ pub struct DesktopChange {
     pub entry_written: bool,
     pub icons_written: usize,
     pub previous_entry_removed: bool,
+    /// Icons of an older version of the picture that were taken out.
+    pub old_icons_removed: usize,
 }
 
 impl DesktopChange {
     pub fn changed(&self) -> bool {
-        self.entry_written || self.icons_written > 0 || self.previous_entry_removed
+        self.entry_written
+            || self.icons_written > 0
+            || self.previous_entry_removed
+            || self.old_icons_removed > 0
     }
 }
 
@@ -115,7 +178,7 @@ pub fn install_into(data_home: &Path, exe: &Path) -> io::Result<DesktopChange> {
     let mut change = DesktopChange::default();
 
     for (size, bytes) in ICONS {
-        let dest = icon_path(data_home, size, ICON_NAME);
+        let dest = icon_path(data_home, size, icon_name());
         if fs::read(&dest).is_ok_and(|have| have == bytes) {
             continue;
         }
@@ -124,6 +187,18 @@ pub fn install_into(data_home: &Path, exe: &Path) -> io::Result<DesktopChange> {
         }
         fs::write(&dest, bytes)?;
         change.icons_written += 1;
+    }
+
+    // Older names (the unversioned one and earlier hashes) would only keep a stale picture
+    // around; the entry no longer points at them.
+    let current: Vec<PathBuf> = ICON_SIZES
+        .iter()
+        .map(|&s| icon_path(data_home, s, icon_name()))
+        .collect();
+    for old in own_icon_files(data_home) {
+        if !current.contains(&old) && fs::remove_file(&old).is_ok() {
+            change.old_icons_removed += 1;
+        }
     }
 
     let dest = entry_path(data_home);
@@ -170,7 +245,7 @@ pub fn ensure_installed() -> Option<DesktopChange> {
     let data_home = data_home()?;
     match install_into(&data_home, &exe) {
         Ok(change) => {
-            if change.icons_written > 0 {
+            if change.icons_written > 0 || change.old_icons_removed > 0 {
                 refresh_icon_cache(&data_home);
             }
             Some(change)
@@ -204,6 +279,17 @@ fn refresh_icon_cache(data_home: &Path) {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
+        // KDE keeps its own menu and service cache; whichever rebuild tool exists is used.
+        for tool in ["kbuildsycoca6", "kbuildsycoca5"] {
+            let ran = std::process::Command::new(tool)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok();
+            if ran {
+                break;
+            }
+        }
     });
     crate::log!("[Desktop] Icons changed; asked the desktop to refresh its icon cache.");
 }
@@ -308,11 +394,13 @@ pub fn desktop_traces_in(data_home: &Path) -> Vec<Trace> {
             .join(format!("{PREVIOUS_APP_ID}.desktop")),
     );
     for size in ICON_SIZES {
-        add(TraceKind::Icon, icon_path(data_home, size, ICON_NAME));
         add(
             TraceKind::Icon,
             icon_path(data_home, size, PREVIOUS_ICON_NAME),
         );
+    }
+    for path in own_icon_files(data_home) {
+        add(TraceKind::Icon, path);
     }
     out
 }
@@ -468,7 +556,7 @@ mod tests {
     fn the_entry_points_at_the_running_binary_and_quotes_it() {
         let text = entry_text(Path::new("/opt/my apps/\"um\"/upscaler-manager"));
         assert!(text.contains("Exec=\"/opt/my apps/\\\"um\\\"/upscaler-manager\"\n"));
-        assert!(text.contains("Icon=upscaler-manager\n"));
+        assert!(text.contains(&format!("Icon={}\n", icon_name())));
         assert!(text.contains("StartupWMClass=UpscalerManager\n"));
         assert!(text.ends_with('\n'));
     }
@@ -483,7 +571,7 @@ mod tests {
         assert!(first.entry_written);
         assert_eq!(first.icons_written, 7);
         for size in ICON_SIZES {
-            let png = fs::read(icon_path(&home, size, ICON_NAME)).unwrap();
+            let png = fs::read(icon_path(&home, size, icon_name())).unwrap();
             assert_eq!(&png[..4], b"\x89PNG");
         }
         assert!(
@@ -492,6 +580,63 @@ mod tests {
                 .contains(exe.to_str().unwrap())
         );
         assert!(!install_into(&home, &exe).unwrap().changed());
+    }
+
+    #[test]
+    fn the_icon_name_follows_the_icon_bytes() {
+        let name = icon_name();
+        let hex = name.strip_prefix("upscaler-manager-").unwrap();
+        assert_eq!(hex.len(), 8);
+        assert!(
+            hex.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+        assert_eq!(name, icon_name_for(&ICONS));
+        let mut other = ICONS;
+        other[0].1 = b"different";
+        assert_ne!(name, icon_name_for(&other));
+    }
+
+    #[test]
+    fn older_versions_of_the_icon_are_replaced_and_other_files_left_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("share");
+        let old = icon_path(&home, 48, ICON_BASE);
+        let hashed = icon_path(&home, 48, "upscaler-manager-deadbeef");
+        let extra = icon_path(&home, 48, "upscaler-manager-extra");
+        let other = icon_path(&home, 48, "other");
+        for p in [&old, &hashed, &extra, &other] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "old").unwrap();
+        }
+        let change = install_into(&home, &exe(d.path())).unwrap();
+        assert_eq!(change.old_icons_removed, 2);
+        assert!(!old.exists() && !hashed.exists());
+        assert!(extra.is_file() && other.is_file());
+        assert!(icon_path(&home, 48, icon_name()).is_file());
+        assert!(!install_into(&home, &exe(d.path())).unwrap().changed());
+    }
+
+    #[test]
+    fn the_traces_list_current_and_older_icons_but_not_lookalikes() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("share");
+        install_into(&home, &exe(d.path())).unwrap();
+        let old = icon_path(&home, 32, ICON_BASE);
+        let hashed = icon_path(&home, 32, "upscaler-manager-deadbeef");
+        let extra = icon_path(&home, 32, "upscaler-manager-extra");
+        for p in [&old, &hashed, &extra] {
+            fs::write(p, "x").unwrap();
+        }
+        let icons: Vec<PathBuf> = desktop_traces_in(&home)
+            .into_iter()
+            .filter(|t| t.kind == TraceKind::Icon)
+            .map(|t| t.path)
+            .collect();
+        assert_eq!(icons.len(), 9);
+        assert!(icons.contains(&old) && icons.contains(&hashed));
+        assert!(icons.contains(&icon_path(&home, 32, icon_name())));
+        assert!(!icons.contains(&extra));
     }
 
     #[test]
@@ -537,7 +682,7 @@ mod tests {
         assert!(report.failed.is_empty(), "{:?}", report.failed);
         assert_eq!(report.removed.len(), 8); // entry + 7 icons
         assert!(!entry_path(&home).exists());
-        assert!(!icon_path(&home, 16, ICON_NAME).exists());
+        assert!(!icon_path(&home, 16, icon_name()).exists());
         assert!(other.is_file() && other_entry.is_file());
         // Data untouched without being asked.
         assert!(root.join("config.json").is_file() && root.join("Cache/a").is_file());
