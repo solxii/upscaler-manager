@@ -23,7 +23,7 @@
 # The whole script is wrapped in main() so it is fully parsed before it runs,
 # which makes it safe for the update to overwrite this very file mid-run.
 
-REPO="filobus97/optiscaler-manager"
+REPO="solxii/upscaler-manager"
 
 # Fallback only. The app binary is discovered from the payload rather than assumed,
 # so that renaming the application does not strand users: the updater shipped with the

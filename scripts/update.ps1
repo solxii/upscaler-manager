@@ -30,7 +30,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Repo = 'filobus97/optiscaler-manager'
+$Repo = 'solxii/upscaler-manager'
 
 # Fallback only. The executable is discovered from the payload rather than assumed, so
 # renaming the application does not strand users: the updater shipped with the *old*
