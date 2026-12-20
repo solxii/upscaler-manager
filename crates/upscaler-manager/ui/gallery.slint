@@ -24,6 +24,8 @@ export component Gallery inherits Rectangle {
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
     in property <bool> installed-only;
+    in property <bool> updates-only;
+    in property <string> updates-label;
     // Cover height: what the window leaves after the strip and the paddings.
     // Hero change: `arrive` runs 0 to 1 each time a different game is shown. `prev` is the
     // game that was shown before, kept so its cover can fade out under the new one.
@@ -253,7 +255,7 @@ export component Gallery inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 Text {
-                    text: root.installed-only ? "Installed games" : "All games";
+                    text: root.updates-only ? "Games with an update" : root.installed-only ? "Installed games" : "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
                     font-size: Theme.s(18px);
@@ -278,6 +280,8 @@ export component Gallery inherits Rectangle {
                     hide-anticheat: root.hide-anticheat;
                     hide-noup: root.hide-noup;
                     installed-only: root.installed-only;
+                    updates-only: root.updates-only;
+                    updates-label: root.updates-label;
                 }
             }
             // The strip is a carousel: the chosen game sits in the middle (or as near as the

@@ -75,7 +75,6 @@ component ViewTab inherits NavItem {
 export component TopBar inherits Rectangle {
     in property <int> view;
     in property <int> section;
-    in property <int> update-count;
     in property <DeviceInfo> device;
     in property <bool> show-hints: true;
     // The window's width, given by the window so the bar can choose what fits without
@@ -138,9 +137,9 @@ export component TopBar inherits Rectangle {
         Rectangle {
             horizontal-stretch: 0;
             width: secrow.preferred-width;
-            property <bool> any: root.section == 0 || root.section == 2 || root.section == 4;
-            property <length> px: root.section == 2 ? sec-upd.x : root.section == 4 ? sec-rec.x : sec-lib.x;
-            property <length> pw: root.section == 2 ? sec-upd.width : root.section == 4 ? sec-rec.width : sec-lib.width;
+            property <bool> any: root.section == 0 || root.section == 4;
+            property <length> px: root.section == 4 ? sec-rec.x : sec-lib.x;
+            property <length> pw: root.section == 4 ? sec-rec.width : sec-lib.width;
             Rectangle {
                 x: parent.px;
                 width: parent.pw;
@@ -173,14 +172,6 @@ export component TopBar inherits Rectangle {
                 text: "Library";
                 side: root.medium ? Theme.s(12px) : Theme.s(8px);
                 active: root.section == 0;
-            }
-            sec-upd := SectionTab {
-                y: (parent.height - self.height) / 2;
-                nav-id: Ids.sec-updates;
-                text: "Updates";
-                side: root.medium ? Theme.s(12px) : Theme.s(8px);
-                active: root.section == 2;
-                count: root.update-count > 0 ? root.update-count : "";
             }
             sec-rec := SectionTab {
                 y: (parent.height - self.height) / 2;

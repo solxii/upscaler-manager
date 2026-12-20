@@ -321,6 +321,8 @@ pub struct App {
     hide_anticheat: bool,
     /// The filter bar's "Installed only"; not kept between runs.
     installed_only: bool,
+    /// The filter bar's "Updates only"; not kept between runs.
+    updates_only: bool,
     hide_noup: bool,
     sort_by_name: bool,
     visible: Vec<usize>,
@@ -397,6 +399,7 @@ impl App {
             store: 0,
             hide_anticheat: cfg.scan_sources.hide_anti_cheat_games,
             installed_only: false,
+            updates_only: false,
             hide_noup: cfg.scan_sources.upscaler_filter == UpscalerFilterMode::HideWithoutUpscaler,
             sort_by_name: false,
             visible: Vec::new(),
@@ -823,13 +826,9 @@ impl App {
             .filter(|&i| {
                 let g = &self.games[i];
                 let st = self.status_of(i);
-                let section_ok = match self.section {
-                    2 => st == Status::Update,
-                    _ => true,
-                };
                 let store_ok = self.store == 0 || g.store == store;
-                section_ok
-                    && store_ok
+                store_ok
+                    && !(self.updates_only && st != Status::Update)
                     && !(self.installed_only && g.installed.is_none())
                     && !(self.hide_anticheat && st == Status::AntiCheat)
                     && !(self.hide_noup && st == Status::NoUpscaler)
@@ -1080,7 +1079,6 @@ impl App {
             Screen::Home => {
                 l.top = vec![
                     ids::SEC_LIBRARY,
-                    ids::SEC_UPDATES,
                     ids::SEC_RECIPES,
                     ids::VIEW_GALLERY,
                     ids::VIEW_GRID,
@@ -1122,6 +1120,7 @@ impl App {
                             ids::SEARCH,
                             ids::FILTER_STORE,
                             ids::FILTER_INSTALLED,
+                            ids::FILTER_UPDATES,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                         ];
@@ -1141,6 +1140,7 @@ impl App {
                             ids::SEARCH,
                             ids::FILTER_STORE,
                             ids::FILTER_INSTALLED,
+                            ids::FILTER_UPDATES,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                             ids::UPDATE_ALL,
@@ -1161,6 +1161,7 @@ impl App {
                             ids::SEARCH,
                             ids::FILTER_STORE,
                             ids::FILTER_INSTALLED,
+                            ids::FILTER_UPDATES,
                             ids::FILTER_ANTICHEAT,
                             ids::FILTER_NOUP,
                             ids::LIST_SORT,
@@ -1473,10 +1474,10 @@ impl App {
 
     fn step_section(&mut self, d: i32) {
         if self.screen == Screen::Home && self.menu.is_none() {
-            // Tab order: Library, Updates, Recipes.
-            const ORDER: [usize; 3] = [0, 2, 4];
+            // Tab order: Library, Recipes.
+            const ORDER: [usize; 2] = [0, 4];
             let at = ORDER.iter().position(|&x| x == self.section).unwrap_or(0) as i32;
-            let n = ORDER[((at + d).rem_euclid(3)) as usize];
+            let n = ORDER[((at + d).rem_euclid(2)) as usize];
             self.set_section(n);
         }
     }
@@ -2507,9 +2508,7 @@ impl App {
         let sel = self.selected;
         match id {
             ids::SEC_RECIPES => self.set_section(4),
-            ids::SEC_LIBRARY | ids::SEC_UPDATES => {
-                self.set_section((id - ids::SEC_LIBRARY) as usize)
-            }
+            ids::SEC_LIBRARY => self.set_section(0),
             ids::VIEW_GALLERY => self.set_view(View::Gallery),
             ids::VIEW_GRID => self.set_view(View::Grid),
             ids::VIEW_LIST => self.set_view(View::List),
@@ -2531,6 +2530,11 @@ impl App {
             }
             ids::FILTER_INSTALLED => {
                 self.installed_only = !self.installed_only;
+                self.rebuild_visible();
+                self.sync_focus_after_change();
+            }
+            ids::FILTER_UPDATES => {
+                self.updates_only = !self.updates_only;
                 self.rebuild_visible();
                 self.sync_focus_after_change();
             }
@@ -3745,7 +3749,16 @@ impl App {
             View::List => 2,
         });
         ui.set_section(self.section as i32);
-        ui.set_update_count(self.update_count() as i32);
+        let n = self.update_count();
+        ui.set_updates_label(
+            if n > 0 {
+                format!("Updates ({n})")
+            } else {
+                "Updates only".to_string()
+            }
+            .into(),
+        );
+        ui.set_updates_only(self.updates_only);
         ui.set_status(self.status.as_str().into());
         ui.set_device(DeviceInfo {
             name: self.device.name.as_str().into(),
@@ -3796,7 +3809,7 @@ impl App {
             } else if total == 0 {
                 "No games found. Check Settings if a launcher is missing."
             } else {
-                "No games match. Try another section or clear the search."
+                "No games match. Clear the search or a filter."
             }
             .into(),
         );

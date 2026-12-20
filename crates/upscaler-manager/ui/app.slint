@@ -32,10 +32,11 @@ export component AppWindow inherits Window {
     in property <int> screen: 0;
     // 0 gallery, 1 grid, 2 list
     in property <int> view: 0;
-    // 0 library, 2 updates, 3 doctor, 4 recipes (1 was Installed, now a filter)
+    // 0 library, 4 recipes (1 was Installed and 2 Updates, now filters)
     in property <int> section: 0;
     in property <DeviceInfo> device;
-    in property <int> update-count;
+    in property <string> updates-label;
+    in property <bool> updates-only;
     in property <string> status;
     in property <[GameItem]> games;
     in property <GameItem> hero;
@@ -144,7 +145,6 @@ export component AppWindow inherits Window {
                 avail: root.width;
                 view: root.view;
                 section: root.section;
-                update-count: root.update-count;
                 device: root.device;
                 show-hints: true;
             }
@@ -157,7 +157,7 @@ export component AppWindow inherits Window {
                         data: root.recipes;
                         name <=> root.recipe-name;
                     }
-                    if root.screen == 0 && root.section < 3 && root.view == 0: Gallery {
+                    if root.screen == 0 && root.section != 4 && root.view == 0: Gallery {
                         games: root.games;
                         hero: root.hero;
                         tags: root.hero-tags;
@@ -175,8 +175,10 @@ export component AppWindow inherits Window {
                         hide-anticheat: root.hide-anticheat;
                         hide-noup: root.hide-noup;
                         installed-only: root.installed-only;
+                        updates-only: root.updates-only;
+                        updates-label: root.updates-label;
                     }
-                    if root.screen == 0 && root.section < 3 && root.view == 1: Grid {
+                    if root.screen == 0 && root.section != 4 && root.view == 1: Grid {
                         games: root.games;
                         sel: root.hero;
                         tags: root.hero-tags;
@@ -193,13 +195,15 @@ export component AppWindow inherits Window {
                         hide-anticheat: root.hide-anticheat;
                         hide-noup: root.hide-noup;
                         installed-only: root.installed-only;
+                        updates-only: root.updates-only;
+                        updates-label: root.updates-label;
                         update-all-label: root.update-all-label;
                         update-all-enabled: root.update-all-enabled;
                         cols-changed(n) => {
                             root.grid-columns(n);
                         }
                     }
-                    if root.screen == 0 && root.section < 3 && root.view == 2: ListView {
+                    if root.screen == 0 && root.section != 4 && root.view == 2: ListView {
                         games: root.games;
                         search-placeholder: root.search-placeholder;
                         search <=> root.search;
@@ -214,6 +218,8 @@ export component AppWindow inherits Window {
                         hide-anticheat: root.hide-anticheat;
                         hide-noup: root.hide-noup;
                         installed-only: root.installed-only;
+                        updates-only: root.updates-only;
+                        updates-label: root.updates-label;
                     }
                 }
                 if root.screen == 1: Appear {
@@ -270,8 +276,8 @@ export component AppWindow inherits Window {
             Footer {
                 avail: root.width;
                 screen: root.screen;
-                games: root.screen != 0 || root.section < 3;
-                filters: root.screen == 1 || (root.screen == 0 && root.section < 3 && root.view != 0);
+                games: root.screen != 0 || root.section != 4;
+                filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0);
                 status: root.status;
             }
         }

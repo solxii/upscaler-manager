@@ -207,7 +207,7 @@ impl Session {
                 .map(str::to_string),
         ) && version_order::is_newer(Some(&latest), Some(installed))
         {
-            // The Updates section already says so; the install itself is fine.
+            // The "Updates" filter in the library already says so; the install itself is fine.
             checks.push(note(
                 "OptiScaler version",
                 format!(

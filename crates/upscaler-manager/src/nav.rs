@@ -11,8 +11,7 @@ pub type Id = i32;
 pub mod ids {
     use super::Id;
     pub const SEC_LIBRARY: Id = 1;
-    // 2 was the Installed tab, now the filter bar's "Installed only".
-    pub const SEC_UPDATES: Id = 3;
+    // 2 was the Installed tab and 3 the Updates tab; both are now filters in the filter bar.
     // 4 was the Doctor tab; device checks are in Settings, game checks on each game.
     pub const VIEW_GALLERY: Id = 5;
     pub const VIEW_GRID: Id = 6;
@@ -28,6 +27,7 @@ pub mod ids {
     pub const FILTER_NOUP: Id = 203;
     pub const UPDATE_ALL: Id = 204;
     pub const FILTER_INSTALLED: Id = 205;
+    pub const FILTER_UPDATES: Id = 206;
     pub const LIST_SORT: Id = 210;
     pub const LIST_SELECTED: Id = 211;
     pub const LIST_UPDATE: Id = 212;
@@ -378,7 +378,6 @@ mod tests {
         }
         let expect: &[(&str, Id)] = &[
             ("SEC_LIBRARY", ids::SEC_LIBRARY),
-            ("SEC_UPDATES", ids::SEC_UPDATES),
             ("SEC_RECIPES", ids::SEC_RECIPES),
             ("VIEW_GALLERY", ids::VIEW_GALLERY),
             ("VIEW_GRID", ids::VIEW_GRID),
@@ -391,6 +390,7 @@ mod tests {
             ("FILTER_STORE", ids::FILTER_STORE),
             ("FILTER_ANTICHEAT", ids::FILTER_ANTICHEAT),
             ("FILTER_INSTALLED", ids::FILTER_INSTALLED),
+            ("FILTER_UPDATES", ids::FILTER_UPDATES),
             ("FILTER_NOUP", ids::FILTER_NOUP),
             ("UPDATE_ALL", ids::UPDATE_ALL),
             ("LIST_SORT", ids::LIST_SORT),
