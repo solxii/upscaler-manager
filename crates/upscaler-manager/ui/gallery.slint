@@ -92,7 +92,9 @@ export component Gallery inherits Rectangle {
             spacing: 40px;
             Rectangle {
               horizontal-stretch: 1;
-              VerticalLayout {
+              // The text never runs under the filter row: the hero is at least as tall as it.
+              min-height: hero-text.preferred-height;
+              hero-text := VerticalLayout {
                 width: parent.width;
                 height: parent.height;
                 alignment: center;
