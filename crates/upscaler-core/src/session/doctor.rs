@@ -2,7 +2,8 @@
 //! "Doctor": every check the app can make on one game, as one list of
 //! `{label, state, detail}`.
 //!
-//! Nothing here changes anything or touches the network. The checks are the ones the C# app
+//! Nothing here changes the game or touches the network (the one write is copying an
+//! earlier version's in-game backup record into the app's own store). The checks are the ones the C# app
 //! and the install module carry, gathered: the folder and executable, a running game, the
 //! install record and any install that never finished, the recorded files against what is
 //! on disk, the originals the backup store should hold, OptiScaler.ini and the injected DLL,
@@ -31,6 +32,7 @@ impl Session {
         let game = self.game(query)?;
         let mut checks = Vec::new();
         let ok = |label: &str, detail: String| Check::new(label, CheckState::Ok, detail);
+        let note = |label: &str, detail: String| Check::new(label, CheckState::Note, detail);
         let warn = |label: &str, detail: String| Check::new(label, CheckState::Warn, detail);
         let fail = |label: &str, detail: String| Check::new(label, CheckState::Fail, detail);
 
@@ -48,9 +50,10 @@ impl Session {
             ));
         }
         if game.executable_path.is_empty() {
-            checks.push(warn(
+            // Most launchers do not name one; installs go by the game's folder.
+            checks.push(note(
                 "Game executable",
-                "No executable was found for this game.".into(),
+                "The launcher does not name one, so the game's folder is used.".into(),
             ));
         } else if Path::new(&game.executable_path).is_file() {
             checks.push(ok("Game executable", game.executable_path.clone()));
@@ -71,6 +74,19 @@ impl Session {
 
         // The install record.
         let store = self.installer.store();
+        // A record kept in the game's own folder by an earlier version of this app: move it
+        // into the store (copies, never deletes, and does nothing when one is there already)
+        // so every check below sees one kind of record.
+        for dir in [Path::new(&game.executable_path).parent(), Some(folder)]
+            .into_iter()
+            .flatten()
+            .filter(|d| !d.as_os_str().is_empty())
+        {
+            let legacy = dir.join("OptiScalerBackup").join("manifest.json");
+            if legacy.is_file() && store.load_manifest(dir).is_none() {
+                let _ = store.migrate_from_legacy(&legacy);
+            }
+        }
         let found: Option<(PathBuf, crate::models::InstallationManifest)> = {
             let mut keys = Vec::new();
             if let Some(dir) = Path::new(&game.executable_path)
@@ -114,8 +130,8 @@ impl Session {
             }
             None if game.is_optiscaler_installed => checks.push(warn(
                 "OptiScaler install",
-                "OptiScaler files are in the game, but this app has no record of installing \
-                 them, so it cannot restore the game's own files."
+                "OptiScaler was installed without this app, so Remove can't restore the game's \
+                 original files. Reinstall here to let the app track it."
                     .into(),
             )),
             None => checks.push(ok("OptiScaler install", "Not installed.".into())),
@@ -191,7 +207,8 @@ impl Session {
                 .map(str::to_string),
         ) && version_order::is_newer(Some(&latest), Some(installed))
         {
-            checks.push(warn(
+            // The Updates section already says so; the install itself is fine.
+            checks.push(note(
                 "OptiScaler version",
                 format!(
                     "{installed} is installed; {latest} is available. Updates are never automatic."

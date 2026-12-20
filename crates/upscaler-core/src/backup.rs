@@ -108,7 +108,12 @@ impl MigrationOutcome {
 #[derive(Debug, Clone)]
 pub struct BackupStore {
     root: PathBuf,
+    /// Real install folder -> its record's folder, rebuilt when the store gains or loses a
+    /// folder, so games without a record cost one lookup each, not a read of every record.
+    by_real: std::sync::Arc<std::sync::Mutex<Option<RealIndex>>>,
 }
+
+type RealIndex = (Option<std::time::SystemTime>, Vec<(PathBuf, PathBuf)>);
 
 impl BackupStore {
     /// The store under the app-data `Backups` folder (created if missing).
@@ -119,11 +124,55 @@ impl BackupStore {
     /// A store under any folder (created if missing).
     pub fn with_root(root: PathBuf) -> Result<Self, BackupError> {
         fs::create_dir_all(&root).map_err(io_err(&root))?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            by_real: Default::default(),
+        })
     }
 
+    /// The store folder for a game folder. The folder named by the path as given wins; when it
+    /// holds no record, a record written under another spelling of the same real folder
+    /// (a symlinked Steam library, `~/.steam/steam` against `~/.local/share/Steam`) is used,
+    /// so one install is never split in two.
     pub fn backup_root(&self, game_dir: &Path) -> PathBuf {
-        self.root.join(compute_game_slug(game_dir))
+        let direct = self.root.join(compute_game_slug(game_dir));
+        if direct.join(MANIFEST_FILE_NAME).is_file() {
+            return direct;
+        }
+        self.root_by_real_path(game_dir).unwrap_or(direct)
+    }
+
+    fn root_by_real_path(&self, game_dir: &Path) -> Option<PathBuf> {
+        let real = fs::canonicalize(game_dir).ok()?;
+        let by_real = self.root.join(compute_game_slug(&real));
+        if by_real.join(MANIFEST_FILE_NAME).is_file() {
+            return Some(by_real);
+        }
+        let stamp = fs::metadata(&self.root).and_then(|m| m.modified()).ok();
+        let mut cache = self.by_real.lock().ok()?;
+        if cache
+            .as_ref()
+            .is_none_or(|(s, _)| *s != stamp || stamp.is_none())
+        {
+            let index = fs::read_dir(&self.root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let dir = e.path();
+                    let bytes = fs::read(dir.join(MANIFEST_FILE_NAME)).ok()?;
+                    let m: InstallationManifest = json::from_slice(&bytes).ok()?;
+                    let installed = m.installed_game_directory.filter(|d| !d.is_empty())?;
+                    Some((fs::canonicalize(installed).ok()?, dir))
+                })
+                .collect();
+            *cache = Some((stamp, index));
+        }
+        let (_, index) = cache.as_ref()?;
+        index
+            .iter()
+            .find(|(r, d)| *r == real && d.join(MANIFEST_FILE_NAME).is_file())
+            .map(|(_, d)| d.clone())
     }
 
     pub fn files_dir(&self, game_dir: &Path) -> PathBuf {
@@ -818,6 +867,33 @@ mod tests {
         assert_eq!(
             found,
             vec!["OptiScaler.ini", "optiscaler.DLL", "libxess.dll"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_written_under_another_spelling_of_the_folder_is_found() {
+        let (tmp, store, game) = setup();
+        // The library is reached by a symlink, as ~/.steam/steam is.
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(tmp.path().join("Games"), &link).unwrap();
+        let via_link = link.join("Some Game").join("bin");
+        let m = InstallationManifest {
+            operation_status: "committed".into(),
+            installed_game_directory: Some(game.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        store.save_manifest(&game, &m).unwrap();
+        assert_ne!(compute_game_slug(&game), compute_game_slug(&via_link));
+        assert!(store.load_manifest(&via_link).is_some());
+        assert_eq!(store.backup_root(&via_link), store.backup_root(&game));
+        // A folder with no record anywhere still gets its own.
+        let other = tmp.path().join("Games").join("Other");
+        fs::create_dir_all(&other).unwrap();
+        assert!(store.load_manifest(&other).is_none());
+        assert_eq!(
+            store.backup_root(&other),
+            tmp.path().join("Backups").join(compute_game_slug(&other))
         );
     }
 

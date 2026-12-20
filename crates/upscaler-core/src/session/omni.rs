@@ -8,7 +8,7 @@ use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4_shader_overrides as faster;
 use crate::components::omniloader::{self, OmniBuildKind};
 use crate::components::walk;
-use crate::components::{FasterFsr4Kind, amd_driver_files};
+use crate::components::{FasterFsr4Kind, amd_driver_files, extras_builds};
 use crate::gpu;
 use crate::install::OmniBuildInput;
 use crate::manage::AmdDriverFile;
@@ -57,7 +57,7 @@ impl Session {
         match split_id(id) {
             ("optiscaler", _) => "OptiScaler's own FSR".into(),
             ("faster", v) => format!("Community {}", FasterFsr4Kind::from_id(v).describe()),
-            ("extras", v) => format!("OptiScaler Client extras {v}"),
+            ("extras", v) => extras_builds::describe(v).label,
             ("custom", f) => format!("Your {f}"),
             ("driver", v) => self
                 .amd
@@ -88,9 +88,9 @@ impl Session {
                     FasterFsr4Kind::Exact => "AMD's picture, faster than AMD's own file.",
                     FasterFsr4Kind::Lossy => "Faster again; close to AMD's picture, not the same.",
                     FasterFsr4Kind::LiteExact => {
-                        "AMD's smaller FSR 4.1.2 Lite, for GPUs too slow for full FSR 4."
+                        "AMD's smaller Lite model, for GPUs too slow for full FSR 4."
                     }
-                    FasterFsr4Kind::LiteLossy => "FSR 4.1.2 Lite retrained: the most speed.",
+                    FasterFsr4Kind::LiteLossy => "Lite retrained: the most speed.",
                 };
                 options.push(OmniBuildOption {
                     label: self.omni_label(&id),
@@ -104,12 +104,28 @@ impl Session {
             }
         }
         if settings.source_opti_scaler_extras {
-            for (version, pre) in self.int8_releases() {
+            // The community source carries the same 4.1.2 files, so they are listed once.
+            let community =
+                settings.source_fsr4_shader_overrides && self.faster_fsr4_refusal().is_none();
+            let releases = self.int8_releases();
+            let tags: Vec<String> = releases.iter().map(|(v, _)| v.clone()).collect();
+            for version in extras_builds::offered(&tags, generation, community) {
+                let pre = releases.iter().any(|(v, p)| *p && *v == version);
+                let note = self
+                    .components()
+                    .extras_available_releases()
+                    .iter()
+                    .find(|r| r.version == version)
+                    .and_then(|r| r.note.clone());
                 let id = format!("extras:{version}");
                 options.push(OmniBuildOption {
                     label: self.omni_label(&id),
                     id,
-                    note: pre.then(|| "Pre-release.".to_string()),
+                    note: match (note, pre) {
+                        (Some(n), true) => Some(format!("{n}. Pre-release.")),
+                        (None, true) => Some("Pre-release.".to_string()),
+                        (n, false) => n,
+                    },
                 });
             }
         }

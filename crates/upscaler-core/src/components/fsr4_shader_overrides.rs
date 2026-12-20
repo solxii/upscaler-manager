@@ -69,13 +69,13 @@ impl FasterFsr4Kind {
         matches!(self, Self::Lossy | Self::LiteLossy)
     }
 
-    /// "FSR 4.1.2 Lite, lossy" and the like.
+    /// "FSR 4 Lite, lossy" and the like.
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Exact => "FSR 4.1.2, exact",
-            Self::Lossy => "FSR 4.1.2, lossy",
-            Self::LiteExact => "FSR 4.1.2 Lite, exact",
-            Self::LiteLossy => "FSR 4.1.2 Lite, lossy",
+            Self::Exact => "FSR 4, exact",
+            Self::Lossy => "FSR 4, lossy",
+            Self::LiteExact => "FSR 4 Lite, exact",
+            Self::LiteLossy => "FSR 4 Lite, lossy",
         }
     }
 }
@@ -83,6 +83,10 @@ impl FasterFsr4Kind {
 pub const REPO_OWNER: &str = "zgauthier2000";
 pub const REPO_NAME: &str = "fsr4-shader-performance-overrides";
 pub const DLL_NAME: &str = "amd_fidelityfx_upscaler_dx12.dll";
+
+/// The version the community builds carry, which the Extras releases of that version
+/// duplicate. Used to avoid listing the same files twice, never shown.
+pub const COMMUNITY_VERSION: &str = "4.1.2";
 
 /// The only AMD build the rewritten shaders are matched to. Any other version has different
 /// shaders, and the replacement would not be the same upscaler. The 4.1.2 builds keep this

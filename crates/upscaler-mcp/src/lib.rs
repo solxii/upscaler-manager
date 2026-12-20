@@ -380,7 +380,13 @@ impl UpscalerServer {
             let bad = d
                 .checks
                 .iter()
-                .filter(|c| c.state != upscaler_core::session::CheckState::Ok)
+                .filter(|c| {
+                    matches!(
+                        c.state,
+                        upscaler_core::session::CheckState::Warn
+                            | upscaler_core::session::CheckState::Fail
+                    )
+                })
                 .count();
             format!(
                 "{}: {} ({} check(s) need attention).",

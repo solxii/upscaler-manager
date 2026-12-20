@@ -1511,7 +1511,7 @@ impl App {
             self.page.chan = CHANNELS[(cur + d).rem_euclid(4) as usize];
             self.page.ver_open = true;
             self.sync();
-        } else if self.screen == Screen::Home && self.view != View::Gallery && self.menu.is_none() {
+        } else if self.screen == Screen::Home && self.menu.is_none() {
             let n = self.stores().len() as i32;
             self.store = ((self.store as i32 + d).rem_euclid(n)) as usize;
             self.rebuild_visible();
@@ -2010,10 +2010,13 @@ impl App {
     fn doctor_done(&mut self, id: &str, report: DoctorReport, announce: bool) {
         let name = report.game.name.clone();
         if announce {
-            let first = report
-                .checks
-                .iter()
-                .find(|c| c.state != upscaler_core::session::CheckState::Ok);
+            let first = report.checks.iter().find(|c| {
+                matches!(
+                    c.state,
+                    upscaler_core::session::CheckState::Warn
+                        | upscaler_core::session::CheckState::Fail
+                )
+            });
             self.status = match first {
                 None => format!("Doctor: {name} looks fine."),
                 Some(c) => format!("Doctor: {}: {}", c.label, c.detail),
@@ -3543,16 +3546,31 @@ impl App {
                 let mut v: Vec<CheckItem> = d
                     .checks
                     .iter()
-                    .filter(|c| c.state != CheckState::Ok)
+                    .filter(|c| matches!(c.state, CheckState::Warn | CheckState::Fail))
                     .map(|c| CheckItem {
                         ok: false,
                         text: format!("{}: {}", c.label, c.detail).into(),
                     })
                     .collect();
-                let passed = d.checks.len() - v.len();
+                let problems = v.len();
+                // Notes are nothing to fix: shown after the problems, with a tick.
+                v.extend(
+                    d.checks
+                        .iter()
+                        .filter(|c| c.state == CheckState::Note)
+                        .map(|c| CheckItem {
+                            ok: true,
+                            text: format!("{}: {}", c.label, c.detail).into(),
+                        }),
+                );
+                let passed = d
+                    .checks
+                    .iter()
+                    .filter(|c| c.state == CheckState::Ok)
+                    .count();
                 v.push(CheckItem {
                     ok: true,
-                    text: match (v.is_empty(), passed) {
+                    text: match (problems == 0, passed) {
                         (true, _) => format!("No problems found ({passed} checks)."),
                         (false, 1) => "1 other check passed.".to_string(),
                         (false, n) => format!("{n} other checks passed."),

@@ -46,7 +46,7 @@ pub mod ids {
     pub const UP_PREV: Id = 421;
     pub const UP_NEXT: Id = 422;
     pub const SRC_ROW: Id = 430;
-    /// FSR 4 source items: SOURCE + 0..16.
+    /// FSR 4 source items: SOURCE + 0..19.
     pub const SOURCE: Id = 431;
     pub const ADV_ROW: Id = 450;
     /// Advanced rows: ADV + 0..

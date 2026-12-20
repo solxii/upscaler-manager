@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod channels;
 pub mod definition;
 pub mod detected;
+pub mod extras_builds;
 pub mod fidelityfx_files;
 pub mod fidelityfx_layout;
 pub mod fidelityfx_version;

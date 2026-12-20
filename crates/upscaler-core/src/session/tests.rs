@@ -290,6 +290,64 @@ fn the_faster_build_is_refused_on_gpus_it_cannot_serve() {
 }
 
 #[test]
+fn a_game_with_no_named_executable_is_not_a_warning() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("quake");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut g = game("Quake", "2310", &dir);
+    g.executable_path = String::new();
+    let s = Session::with_options(options(vec![g], None));
+    s.scan_games(&mut |_| {});
+    let doctor = s.doctor("quake").unwrap();
+    assert!(
+        doctor
+            .checks
+            .iter()
+            .all(|c| !matches!(c.state, CheckState::Warn | CheckState::Fail)),
+        "{:?}",
+        doctor.checks
+    );
+    assert!(
+        doctor
+            .checks
+            .iter()
+            .any(|c| c.label == "Game executable" && c.state == CheckState::Note)
+    );
+}
+
+#[test]
+fn an_earlier_versions_in_game_record_counts_as_a_record() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("quake");
+    let legacy = dir.join("OptiScalerBackup");
+    std::fs::create_dir_all(&legacy).unwrap();
+    for f in ["OptiScaler.dll", "OptiScaler.ini", "dxgi.dll"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    std::fs::write(legacy.join("dxgi.dll"), "orig").unwrap();
+    std::fs::write(
+        legacy.join("manifest.json"),
+        format!(
+            r#"{{"ManifestVersion":1,"OperationStatus":"committed","OptiscalerVersion":"0.9.0","InjectionMethod":"dxgi.dll","IncludesOptiScaler":true,"BackedUpFiles":["dxgi.dll"],"InstalledGameDirectory":{}}}"#,
+            serde_json::to_string(&dir.to_string_lossy()).unwrap()
+        ),
+    )
+    .unwrap();
+    let s = Session::with_options(options(vec![game("Quake", "2310", &dir)], None));
+    s.scan_games(&mut |_| {});
+    let doctor = s.doctor("quake").unwrap();
+    let install = doctor
+        .checks
+        .iter()
+        .find(|c| c.label == "OptiScaler install")
+        .unwrap();
+    assert_eq!(install.state, CheckState::Ok, "{install:?}");
+    assert!(install.detail.contains("0.9.0"), "{install:?}");
+}
+
+#[test]
 fn install_then_uninstall_round_trip() {
     let _scope = ScopedAppData::new();
     let server = opti_server();
