@@ -48,7 +48,7 @@ struct Fsr4Env {
 impl Fsr4Env {
     fn new() -> Self {
         let env = Env::new();
-        let exe_dir = env.game_dir.join("bin/x64");
+        let exe_dir = env.game_dir.join("bin").join("x64");
         fs::create_dir_all(&exe_dir).unwrap();
         let sources = env.tmp.path().join("sources");
         fs::create_dir_all(&sources).unwrap();

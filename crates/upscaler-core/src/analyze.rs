@@ -1461,6 +1461,7 @@ mod tests {
     // ── Cache ───────────────────────────────────────────────────────────────────────
 
     #[test]
+    #[cfg(unix)] // sets a folder's write time through a plain open, which Windows refuses
     fn an_unchanged_folder_is_served_from_the_cache_and_a_forced_scan_is_not() {
         let d = TestDir::new();
         d.place("nvngx_dlss.dll", Some("3.7.0.0"));

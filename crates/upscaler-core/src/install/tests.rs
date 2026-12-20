@@ -396,7 +396,7 @@ fn an_override_outside_the_game_is_refused() {
 #[test]
 fn the_unreal_layout_is_installed_beside_the_shipping_exe() {
     let fx = Fx::new();
-    let ue = fx.game_dir.join("MyGame/Binaries/Win64");
+    let ue = fx.game_dir.join("MyGame").join("Binaries").join("Win64");
     put(&ue.join("MyGame-Win64-Shipping.exe"), b"exe");
     let mut game = fx.game();
     game.executable_path = String::new();

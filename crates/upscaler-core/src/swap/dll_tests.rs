@@ -192,7 +192,10 @@ fn a_swap_keeps_the_original_byte_for_byte_at_the_legacy_path() {
     assert_ne!(fs::read(&target).unwrap(), before);
     // The first copy keeps the pre-multi-copy path so an older build could still revert it.
     let copy = &swapped.copies[0];
-    assert_eq!(copy.backup_relative, "swaps/nvngx_dlss.dll");
+    assert_eq!(
+        copy.backup_relative.replace('\\', "/"),
+        "swaps/nvngx_dlss.dll"
+    );
     assert_eq!(copy.directory, swapped.installed_in_directory);
     assert_eq!(copy.original_sha256, swapped.original_sha256);
     assert_eq!(copy.installed_sha256, swapped.installed_sha256);
@@ -334,7 +337,10 @@ fn a_record_written_before_multi_copy_support_still_reverts() {
     let loaded = svc.load_manifest(&env.game).unwrap();
     let file = &loaded.files[0];
     assert_eq!(file.copies.len(), 1);
-    assert_eq!(file.copies[0].backup_relative, "swaps/nvngx_dlss.dll");
+    assert_eq!(
+        file.copies[0].backup_relative.replace('\\', "/"),
+        "swaps/nvngx_dlss.dll"
+    );
     assert_eq!(standing_of(Some(file)), SwapStanding::Intact);
 
     svc.revert(&env.game, file, false).unwrap();

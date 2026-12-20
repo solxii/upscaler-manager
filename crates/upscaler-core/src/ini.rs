@@ -720,7 +720,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(ini_path(&d), "[A]\r\nx=1\r\n[B]\r\ny=2").unwrap();
         set(&d, "A", "x", "5");
-        let out = read_lf(&d);
+        let out = fs::read_to_string(ini_path(&d)).unwrap();
         assert_eq!(out, ["[A]", "x=5", "[B]", "y=2", ""].join(NEWLINE));
     }
 
@@ -739,7 +739,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(ini_path(&d), "").unwrap();
         set(&d, "A", "x", "1");
-        assert_eq!(read_lf(&d), "[A]\nx=1\n".replace('\n', NEWLINE));
+        assert_eq!(
+            fs::read_to_string(ini_path(&d)).unwrap(),
+            "[A]\nx=1\n".replace('\n', NEWLINE)
+        );
     }
 
     #[test]
