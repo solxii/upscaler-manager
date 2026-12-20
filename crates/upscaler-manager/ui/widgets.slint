@@ -3,7 +3,7 @@
 import { Theme, Motion } from "theme.slint";
 import { MenuItem } from "types.slint";
 
-// Shared focus state. `focus-id` is the one control that has the cobalt ring.
+// Shared focus state. `focus-id` is the one control that shows the focus marker (Theme.focus).
 // Rust owns it so mouse, keyboard and controller all move the same marker.
 export global Nav {
     in-out property <int> focus-id: 0;
@@ -57,7 +57,7 @@ export component NavItem inherits Rectangle {
     in property <bool> checked;
     in property <bool> clickable: true;
     in property <int> group: 0;
-    in property <length> ring-width: 2px;
+    in property <length> ring-width: Theme.focus-width;
     in property <length> ring-gap: 2px;
     in property <length> ring-radius: 4px;
     // How far the control grows while it holds the focus marker (1.0 stays put).
@@ -108,7 +108,7 @@ export component NavItem inherits Rectangle {
         width: root.width + 2 * (root.ring-gap + root.ring-width);
         height: root.height + 2 * (root.ring-gap + root.ring-width);
         border-width: root.ring-width;
-        border-color: Theme.cobalt;
+        border-color: Theme.focus;
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
         opacity: root.lit ? 1 : 0;
         animate opacity {
@@ -141,9 +141,10 @@ export component RevealFlick inherits Flickable {
     in property <int> group;
     in property <int> seq: Nav.reveal-seq;
     in property <length> margin: 24px;
+    // Glides to the focused control and stops: no overshoot on a surface the eye follows.
     animate content-x, content-y {
-        duration: Motion.spatial-default;
-        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+        duration: Motion.glide;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     changed seq => {
         if Nav.reveal-group != root.group {
@@ -286,9 +287,9 @@ export component Cover inherits Rectangle {
     border-radius: lift ? 8px : 4px;
     background: tint;
     clip: true;
-    drop-shadow-color: #000000;
-    drop-shadow-blur: lift ? 18px : 0px;
-    drop-shadow-offset-y: lift ? 6px : 0px;
+    drop-shadow-color: Theme.focus-glow;
+    drop-shadow-blur: lift ? 24px : 0px;
+    drop-shadow-offset-y: lift ? 4px : 0px;
     animate border-radius, drop-shadow-blur, drop-shadow-offset-y {
         duration: Motion.spatial-fast;
         easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
@@ -309,6 +310,27 @@ export component Cover inherits Rectangle {
         font-weight: 600;
         font-size: root.font;
         color: root.ink;
+    }
+    // The focus line sits inside the edge of the picture, so nothing can clip it. A dark
+    // hairline under it keeps it visible on a pale picture too.
+    Rectangle {
+        border-width: 3px;
+        border-color: #0E0F1366;
+        border-radius: root.border-radius;
+        opacity: root.lift ? 1 : 0;
+        animate opacity {
+            duration: Motion.effect;
+            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        }
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-width: Theme.focus-width;
+            border-color: Theme.focus;
+            border-radius: root.border-radius - 1px;
+        }
     }
 }
 
@@ -342,8 +364,17 @@ export component Btn inherits NavItem {
     height: Theme.s(34px);
     width: t.preferred-width + 2 * pad;
     focus-scale: 1.04;
+    // Focus: a lighter fill, brighter text and a thin focus-coloured border (the primary button
+    // keeps its orange and gets a lighter orange and an outer line with a gap instead).
+    ring-width: root.kind == 1 ? Theme.focus-width : 0px;
     ring-radius: root.lit ? 8px : 4px;
     border-radius: root.lit ? 8px : 4px;
+    drop-shadow-color: Theme.focus-glow;
+    drop-shadow-blur: root.lit ? 14px : 0px;
+    animate drop-shadow-blur {
+        duration: Motion.spatial-fast;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+    }
     animate border-radius {
         duration: Motion.spatial-fast;
         easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
@@ -352,10 +383,11 @@ export component Btn inherits NavItem {
         duration: Motion.effect;
         easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
     }
-    border-width: root.disabled || kind == 1 || kind == 2 ? 0px : 1px;
-    border-color: kind == 3 ? Theme.bad : on ? Theme.cobalt : Theme.border-2;
+    border-width: root.disabled ? 0px : root.lit && kind != 1 ? 1.5px : kind == 1 || kind == 2 ? 0px : 1px;
+    border-color: root.lit && kind != 1 ? Theme.focus : kind == 3 ? Theme.bad : on ? Theme.chosen : Theme.control-border;
     background: root.disabled ? (kind == 2 ? transparent : Theme.surface-2)
-        : kind == 1 ? (self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : kind == 1 ? (root.lit ? Theme.rust.brighter(0.25) : self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : root.lit ? Theme.raised
         : on ? Theme.selected
         : self.hovered ? Theme.surface-2
         : kind == 2 ? transparent : Theme.surface;
@@ -367,9 +399,14 @@ export component Btn inherits NavItem {
         font-size: root.font;
         color: root.disabled ? Theme.faint
             : root.kind == 1 ? Theme.on-accent
+            : root.lit ? Theme.text
             : root.kind == 2 ? Theme.cobalt
             : root.kind == 3 ? Theme.bad
             : Theme.text;
+        animate color {
+            duration: Motion.effect;
+            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        }
     }
 }
 
@@ -403,7 +440,7 @@ export component SplitButton inherits Rectangle {
         ring-gap: 2px;
         pressed => { root.main-pressed(); }
         Rectangle {
-            background: main.hovered ? #FFFFFF22 : transparent;
+            background: main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
         }
         HorizontalLayout {
             alignment: center;
@@ -572,9 +609,14 @@ export component SearchField inherits NavItem {
     clickable: false;
     height: Theme.s(38px);
     border-radius: 4px;
-    border-width: 1px;
-    border-color: self.focused ? Theme.cobalt : Theme.border;
+    ring-width: 0px;
+    border-width: self.lit || self.typing ? 2px : 1px;
+    border-color: self.lit || self.typing ? Theme.focus : Theme.control-border;
     background: Theme.surface;
+    animate border-color {
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
     accessible-role: text-input;
     accessible-value: ti.text;
     changed typing => {
@@ -604,6 +646,8 @@ export component SearchField inherits NavItem {
         font-size: Theme.s(14px);
         color: Theme.text;
         single-line: true;
+        selection-background-color: Theme.focus;
+        selection-foreground-color: Theme.bg;
         accessible-role: none;
         edited => {
             Nav.search-edited(self.text);

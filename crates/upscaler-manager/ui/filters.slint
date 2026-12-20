@@ -16,6 +16,7 @@ export component FilterBar inherits HorizontalLayout {
     spacing: 10px;
     SearchField {
         nav-id: Ids.search;
+        group: 12;
         label: "Search games";
         placeholder: root.search-placeholder;
         text <=> root.search;
@@ -26,12 +27,14 @@ export component FilterBar inherits HorizontalLayout {
     }
     Btn {
         nav-id: Ids.filter-store;
+        group: 12;
         text: root.store-label;
         description: "Choose which stores to show";
         y: (parent.height - self.height) / 2;
     }
     Btn {
         nav-id: Ids.filter-installed;
+        group: 12;
         text: "Installed only";
         on: root.installed-only;
         checkable: true;
@@ -40,6 +43,7 @@ export component FilterBar inherits HorizontalLayout {
     }
     Btn {
         nav-id: Ids.filter-updates;
+        group: 12;
         text: root.updates-label;
         on: root.updates-only;
         checkable: true;
@@ -48,6 +52,7 @@ export component FilterBar inherits HorizontalLayout {
     }
     Btn {
         nav-id: Ids.filter-anticheat;
+        group: 12;
         text: "Hide anti-cheat";
         on: root.hide-anticheat;
         checkable: true;
@@ -56,6 +61,7 @@ export component FilterBar inherits HorizontalLayout {
     }
     Btn {
         nav-id: Ids.filter-noup;
+        group: 12;
         text: "Hide no upscaler";
         on: root.hide-noup;
         checkable: true;

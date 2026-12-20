@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Grid view: cover tiles with a side panel for the selected game.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, Recipe } from "types.slint";
@@ -27,8 +27,12 @@ export component Grid inherits Rectangle {
     in property <string> updates-label;
     in property <string> update-all-label;
     in property <bool> update-all-enabled;
-    out property <int> cols: max(1, floor((tiles.width - 56px + 16px) / (150px + 16px)));
-    out property <length> tile-w: (tiles.width - 56px - (cols - 1) * 16px) / cols;
+    // Headroom inside the scroll area, all round: a focused card grows, lifts and glows
+    // beyond its box, and the area clips at its edge. `edge` is that room (plus the usual
+    // 28px margin as padding outside the area).
+    property <length> edge: Theme.focus-pad;
+    out property <int> cols: max(1, floor((tiles.width - 2 * edge + 16px) / (150px + 16px)));
+    out property <length> tile-w: (tiles.width - 2 * edge - (cols - 1) * 16px) / cols;
     property <length> row-h: tile-w * 1.5 + Theme.s(52px) + 16px;
     callback cols-changed(int);
     // Reported on start too: Up and Down move by one row of tiles.
@@ -41,34 +45,48 @@ export component Grid inherits Rectangle {
 
     HorizontalLayout {
         VerticalLayout {
-            padding-top: 18px;
-            padding-left: 28px;
-            padding-right: 28px;
-            spacing: 16px;
-            FilterBar {
-                search-placeholder: root.search-placeholder;
-                search <=> root.search;
-                store-label: root.store-label;
-                hide-anticheat: root.hide-anticheat;
-                hide-noup: root.hide-noup;
-                installed-only: root.installed-only;
-                updates-only: root.updates-only;
-                updates-label: root.updates-label;
-                Rectangle { }
-                Btn {
-                    nav-id: Ids.update-all;
-                    text: root.update-all-label;
-                    disabled: !root.update-all-enabled;
-                    y: (parent.height - self.height) / 2;
-                    pad: 14px;
+            padding-top: 12px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 4px;
+            // The filter row scrolls sideways when the window is narrower than it, so the row
+            // never pushes the side panel out of the window.
+            filter-strip := RevealFlick {
+                group: 12;
+                margin: 40px;
+                height: Theme.s(38px) + 12px;
+                content-width: fb.width + 2 * root.edge;
+                fb := FilterBar {
+                    x: root.edge;
+                    y: 6px;
+                    width: max(filter-strip.width - 2 * root.edge, self.preferred-width);
+                    height: Theme.s(38px);
+                    search-placeholder: root.search-placeholder;
+                    search <=> root.search;
+                    store-label: root.store-label;
+                    hide-anticheat: root.hide-anticheat;
+                    hide-noup: root.hide-noup;
+                    installed-only: root.installed-only;
+                    updates-only: root.updates-only;
+                    updates-label: root.updates-label;
+                    Rectangle { }
+                    Btn {
+                        nav-id: Ids.update-all;
+                        group: 12;
+                        text: root.update-all-label;
+                        disabled: !root.update-all-enabled;
+                        y: (parent.height - self.height) / 2;
+                        pad: 14px;
+                    }
                 }
             }
             tiles := RevealFlick {
                 group: 2;
-                content-height: ceil(root.games.length / root.cols) * root.row-h + 12px;
+                margin: 40px;
+                content-height: ceil(root.games.length / root.cols) * root.row-h - 16px + 2 * root.edge;
                 for g[i] in root.games: Rectangle {
-                    x: 6px + mod(i, root.cols) * (root.tile-w + 16px);
-                    y: 6px + floor(i / root.cols) * root.row-h;
+                    x: root.edge + mod(i, root.cols) * (root.tile-w + 16px);
+                    y: root.edge + floor(i / root.cols) * root.row-h;
                     width: root.tile-w;
                     height: root.row-h - 16px;
                     ti := NavItem {
@@ -80,7 +98,7 @@ export component Grid inherits Rectangle {
                         y: 0;
                         width: parent.width;
                         height: root.tile-w * 1.5;
-                        ring-width: 3px;
+                        ring-width: 0px;
                         ring-gap: 0px;
                         Cover {
                             lift: ti.lit;
@@ -107,8 +125,12 @@ export component Grid inherits Rectangle {
                         text: g.name;
                         font-family: Theme.sans;
                         font-size: Theme.s(13px);
-                        color: Theme.text;
+                        color: ti.lit ? Theme.text : Theme.text-2;
                         overflow: elide;
+                        animate color {
+                            duration: Motion.effect;
+                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                        }
                     }
                     Text {
                         y: root.tile-w * 1.5 + 7px + Theme.s(20px);
@@ -124,7 +146,7 @@ export component Grid inherits Rectangle {
         }
         // Side panel
         Rectangle {
-            width: clamp(340px, root.width * 0.28, 400px);
+            width: clamp(300px, root.width * 0.28, 400px);
             background: Theme.panel;
             Rectangle {
                 width: 1px;

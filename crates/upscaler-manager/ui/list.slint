@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // List view: a table with one row per game and a split action button.
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, MenuItem } from "types.slint";
@@ -137,11 +137,28 @@ export component ListView inherits Rectangle {
                         y: i * root.row-h;
                         height: root.row-h;
                         width: parent.width;
-                        background: g.checked ? Theme.inset : transparent;
+                        // Focus on any control in the row: a raised row and a 3px accent bar
+                        // on its left edge (no outline round the whole row).
+                        property <bool> row-lit: Nav.ring && Nav.focus-id >= 2000 + i * 4 && Nav.focus-id <= 2003 + i * 4;
+                        background: self.row-lit ? Theme.raised : g.checked ? Theme.inset : transparent;
+                        animate background {
+                            duration: Motion.effect;
+                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                        }
                         Rectangle {
                             y: parent.height - 1px;
                             height: 1px;
                             background: Theme.border;
+                        }
+                        Rectangle {
+                            width: 3px;
+                            x: 0;
+                            background: Theme.rust;
+                            opacity: parent.row-lit ? 1 : 0;
+                            animate opacity {
+                                duration: Motion.effect;
+                                easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                            }
                         }
                         HorizontalLayout {
                             Rectangle {
@@ -178,8 +195,8 @@ export component ListView inherits Rectangle {
                                 horizontal-stretch: 1;
                                 min-width: 220px;
                                 height: parent.height;
-                                ring-gap: -2px;
-                                background: self.hovered ? Theme.surface-2 : transparent;
+                                ring-width: 0px;
+                                background: self.hovered && !self.lit ? Theme.surface-2 : transparent;
                                 HorizontalLayout {
                                     padding-left: 14px;
                                     spacing: 12px;

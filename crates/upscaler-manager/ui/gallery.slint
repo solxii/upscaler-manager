@@ -36,8 +36,8 @@ export component Gallery inherits Rectangle {
         easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
     }
     animate settle {
-        duration: root.jump ? 0ms : Motion.spatial-default;
-        easing: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+        duration: root.jump ? 0ms : Motion.glide;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     property <bool> jump: false;
     property <GameItem> prev: root.hero;
@@ -61,7 +61,7 @@ export component Gallery inherits Rectangle {
     property <length> tile-h: Theme.s(176px);
     property <length> tile-w: self.tile-h * 2 / 3;
     property <length> pitch: self.tile-w + 16px;
-    property <length> lead: 24px;
+    property <length> lead: Theme.focus-pad;
     property <length> edge: 16px;
     // The chosen cover rises this much as it grows.
     property <length> lift-px: 6px;
@@ -358,7 +358,7 @@ export component Gallery inherits Rectangle {
                             ring-radius: self.lit ? 8px : 4px;
                             label: g.name + ", " + g.badge;
                             group: 1;
-                            ring-width: 3px;
+                            ring-width: 0px;
                             ring-gap: 0px;
                             width: root.tile-w;
                             height: root.tile-h;

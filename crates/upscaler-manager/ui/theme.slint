@@ -10,6 +10,7 @@ import "../fonts/IBMPlexMono-SemiBold.ttf";
 //   spatial-fast    cubic-bezier(0.42, 1.67, 0.21, 0.90)  small overshoot, for focus scale and tabs
 //   spatial-default cubic-bezier(0.38, 1.21, 0.22, 1.00)  gentler overshoot, for strips and slides
 //   effect          cubic-bezier(0.34, 0.80, 0.34, 1.00)  no overshoot, for colour and opacity
+//   glide           cubic-bezier(0.2, 0.00, 0.00, 1.00)   no overshoot, 260ms: scrolling to a focused control, hero text
 //   decelerate      cubic-bezier(0.05, 0.70, 0.10, 1.00)  fast start, long soft landing, no overshoot:
 //                   things that arrive (pages, dialogs, menus) and the gallery strip
 // Set `reduce` to true to turn every animation into an instant change.
@@ -55,6 +56,22 @@ export global Theme {
     out property <color> faint: dark ? #6E7280 : #8A8E9A;
     out property <color> border: dark ? #2A2D35 : #DDD8CC;
     out property <color> border-2: dark ? #3A3E48 : #C4BEAE;
+    // Focus language (keyboard and controller). One near-white (cream) line in the dark theme and
+    // one near-black line in the light theme: at least 3:1 against every surface it sits on
+    // (dark: 15:1 on bg, 11:1 on surface; light: 14:1 on bg, 12:1 on white). No hue, so it never
+    // reads as a selection or a link. `raised` is the fill a focused control or row lifts to;
+    // `focus-glow` the soft halo round a focused cover or button; `focus-width` the line.
+    out property <color> focus: dark ? #ECE8DC : #1B1D23;
+    out property <color> focus-glow: dark ? #F4F1EA38 : #0E0F1344;
+    out property <color> raised: dark ? #30343E : #E0DACA;
+    out property <length> focus-width: 2px;
+    // Room kept round a scrolling grid of cards so a focused card (scale, lift, glow, line) is
+    // never clipped by the edge of its scroll area.
+    out property <length> focus-pad: 24px;
+    // Outline of inputs and secondary buttons: 3:1 or more against bg and surface (WCAG 1.4.11).
+    out property <color> control-border: dark ? #6B6F7D : #857F70;
+    // The line round a chosen option or an "on" toggle: the accent, never the focus look.
+    out property <color> chosen: rust;
     out property <color> on-accent: dark ? #0E0F13 : #FFFFFF;
     out property <color> good: dark ? #5FD39A : #1E8A5A;
     out property <color> warn: dark ? #FFC46B : #9A6200;
