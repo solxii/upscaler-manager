@@ -3744,9 +3744,9 @@ impl App {
         let n = self.update_count();
         ui.set_updates_label(
             if n > 0 {
-                format!("Update available ({n})")
+                format!("Updates ({n})")
             } else {
-                "Update available only".to_string()
+                "Updates only".to_string()
             }
             .into(),
         );
