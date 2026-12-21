@@ -211,6 +211,10 @@ pub struct AppConfiguration {
     /// New in the Rust app; only written when it is not Stable.
     #[serde(skip_serializing_if = "UpdateChannel::is_stable")]
     pub update_channel: UpdateChannel,
+    /// The app update version the person chose to stop being told about. A newer version
+    /// shows again. New in the Rust app; only written when set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dismissed_app_update: Option<String>,
     /// List component releases (OptiScaler, fakenvapi, ...) from GitHub on its own.
     /// When off, the lists come from the local caches until the user asks. New in the
     /// Rust app, on by default.
@@ -315,6 +319,7 @@ impl Default for AppConfiguration {
             swap_repository_downloads: true,
             check_app_updates: true,
             update_channel: UpdateChannel::Stable,
+            dismissed_app_update: None,
             check_component_releases: true,
             download_cover_art: true,
             source_opti_scaler_extras: true,

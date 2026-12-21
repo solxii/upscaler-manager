@@ -305,7 +305,9 @@ pub fn enter_fake_home(home: &Path, welcome: bool) -> std::io::Result<()> {
     fs::write(
         upscaler_core::paths::config_file(),
         format!(
-            r#"{{"CheckAppUpdates":false,"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
+            r#"{{"CheckAppUpdates":{},"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
+            // The made-up update (see `app_update`) never touches the network.
+            app_update().is_some(),
             !welcome
         ),
     )
@@ -404,4 +406,22 @@ pub fn slow_job(
         std::thread::sleep(std::time::Duration::from_millis(900));
     }
     Ok(())
+}
+
+/// `--fixture-update`: pretends a newer testing build exists (`--fixture-update-stable` a
+/// newer release), so the top bar dot, its menu and the Settings text can be shown without
+/// the network.
+pub fn app_update() -> Option<upscaler_core::session::AppUpdateInfo> {
+    let stable = std::env::args().any(|a| a == "--fixture-update-stable");
+    if !stable && !std::env::args().any(|a| a == "--fixture-update") {
+        return None;
+    }
+    Some(upscaler_core::session::AppUpdateInfo {
+        current_version: crate::app::app_version().into(),
+        latest_version: Some(if stable { "0.99.0" } else { "0.99.0-test.7" }.into()),
+        update_available: true,
+        latest_is_testing: !stable,
+        releases_url: String::new(),
+        in_place_update: true,
+    })
 }

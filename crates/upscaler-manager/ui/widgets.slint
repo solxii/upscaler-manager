@@ -834,6 +834,7 @@ export component Layer inherits Rectangle {
 export component ActionMenu inherits Rectangle {
     in property <[MenuItem]> items;
     in property <bool> open: true;
+    in property <string> label: "Main action";
     out property <bool> alive: root.open || root.t > 0;
     property <[MenuItem]> shown;
     property <float> t: 0;
@@ -878,7 +879,7 @@ export component ActionMenu inherits Rectangle {
     border-color: Theme.border-2;
     border-radius: Theme.radius;
     accessible-role: list;
-    accessible-label: "Main action";
+    accessible-label: root.label;
     col := VerticalLayout {
         padding: 6px;
         spacing: 2px;

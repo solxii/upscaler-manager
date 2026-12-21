@@ -106,6 +106,10 @@ pub mod ids {
     /// The small yes-or-no dialog.
     pub const CONFIRM_CANCEL: Id = 740;
     pub const CONFIRM_GO: Id = 741;
+    /// The top bar menu that offers an app update: Update, Hide this notice, Settings.
+    pub const APP_MENU_UPDATE: Id = 750;
+    pub const APP_MENU_HIDE: Id = 751;
+    pub const APP_MENU_SETTINGS: Id = 752;
     /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
     pub const BULK_PICK: Id = 730;
     /// Overlay key choices: SET_KEY + 0..9.
@@ -461,6 +465,9 @@ mod tests {
             ("BULK_STOP", ids::BULK_STOP),
             ("CONFIRM_CANCEL", ids::CONFIRM_CANCEL),
             ("CONFIRM_GO", ids::CONFIRM_GO),
+            ("APP_MENU_UPDATE", ids::APP_MENU_UPDATE),
+            ("APP_MENU_HIDE", ids::APP_MENU_HIDE),
+            ("APP_MENU_SETTINGS", ids::APP_MENU_SETTINGS),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
             ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),
