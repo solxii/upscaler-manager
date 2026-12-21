@@ -58,9 +58,12 @@ pub mod ids {
     pub const UP_PREV: Id = 421;
     pub const UP_NEXT: Id = 422;
     pub const SRC_ROW: Id = 430;
-    /// FSR 4 source items: SOURCE + 0..19.
-    pub const SOURCE: Id = 431;
+    /// "Several builds, switchable in-game", under the FSR 4 list.
+    pub const OMNI_TOGGLE: Id = 423;
+    // 431 to 449 were the FSR 4 source items; they moved to SOURCE so the list can be longer.
     pub const ADV_ROW: Id = 450;
+    /// FSR 4 source items, single or several: SOURCE + 0..40.
+    pub const SOURCE: Id = 950;
     /// Advanced rows: ADV + 0..
     pub const ADV: Id = 460;
     pub const GAME_MAIN: Id = 500;
@@ -435,6 +438,7 @@ mod tests {
             ("UP_PREV", ids::UP_PREV),
             ("UP_NEXT", ids::UP_NEXT),
             ("SRC_ROW", ids::SRC_ROW),
+            ("OMNI_TOGGLE", ids::OMNI_TOGGLE),
             ("ADV_ROW", ids::ADV_ROW),
             ("GAME_MAIN", ids::GAME_MAIN),
             ("GAME_DROP", ids::GAME_DROP),

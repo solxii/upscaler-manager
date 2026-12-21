@@ -466,3 +466,80 @@ fn settings_changes_are_kept() {
         Some("proxy.invalid")
     );
 }
+
+/// Every FSR 4 build is named as its source names it, and listed under that source.
+#[test]
+fn fsr_4_builds_are_named_by_their_sources_and_grouped_by_source() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game("Doom", "379720", &tmp.path().join("doom"));
+    let mut o = options(vec![g], None);
+    let mut c = config();
+    c.check_component_releases = false;
+    c.source_fsr4_shader_overrides = true;
+    o.config = Some(c);
+    let root = crate::paths::root();
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("fsr4_overrides_releases.json"),
+        r#"[{"tag_name":"dll-2026-11-22","assets":[
+{"name":"fsr4.1.2-cyboman-rx7000-2026-11-22.7z","browser_download_url":"https://example.invalid/a"}]}]"#,
+    )
+    .unwrap();
+    let cache = crate::models::ExtrasReleasesCache {
+        releases: ["FSR_4.1.1b", "FSR_4.0.0"]
+            .iter()
+            .map(|t| crate::models::ExtrasReleaseEntry {
+                version: (*t).into(),
+                note: Some("The release's own words".into()),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    fs::write(
+        root.join("extras_cache.json"),
+        serde_json::to_vec(&cache).unwrap(),
+    )
+    .unwrap();
+    let s = Session::with_options(o);
+    s.scan_games(&mut |_| {});
+    let listed: Vec<(String, String, String)> = s
+        .omni_build_options()
+        .into_iter()
+        .map(|b| (b.id, b.label, b.group))
+        .collect();
+    let want =
+        |id: &str, label: &str, group: &str| (id.to_string(), label.to_string(), group.to_string());
+    let repo = "fsr4-shader-performance-overrides";
+    assert_eq!(
+        listed,
+        [
+            want(
+                "optiscaler",
+                "OptiScaler\u{2019}s own",
+                "OptiScaler\u{2019}s own"
+            ),
+            // The project's folders in its archive, the version from the archive's name.
+            want("faster:exact", "4.1.2-exact", repo),
+            want("faster:lossy", "4.1.2-lossy", repo),
+            want("faster:lite-exact", "4.1.2l-exact", repo),
+            want("faster:lite-lossy", "4.1.2l-lossy", repo),
+            // The release tags, as published.
+            want("extras:FSR_4.1.1b", "FSR_4.1.1b", "OptiScaler-Extras"),
+            want("extras:FSR_4.0.0", "FSR_4.0.0", "OptiScaler-Extras"),
+        ]
+    );
+    let all = s.omni_build_options();
+    assert_eq!(
+        all[1].note.as_deref(),
+        Some("fsr4.1.2-cyboman-rx7000-2026-11-22.7z")
+    );
+    assert_eq!(all[5].note.as_deref(), Some("The release's own words"));
+    // What the preview lists is exactly what was chosen, named the same way.
+    let lines = s.omni_preview_lines(&["extras:FSR_4.0.0".into(), "faster:lossy".into()]);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains("(FSR_4.0.0 \u{B7} OptiScaler-Extras \u{2014} runs first)"));
+    assert!(lines[1].contains("(4.1.2-lossy \u{B7} fsr4-shader-performance-overrides)"));
+    assert!(lines[1].contains("4.1.2-lossy"));
+}

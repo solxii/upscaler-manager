@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-//! The FSR builds that can go into a game besides OptiScaler's own: the faster FSR 4.1.1
-//! builds, community INT8 builds, imported DLLs and AMD driver files. Used by the
+//! The FSR builds that can go into a game besides OptiScaler's own: the shader overrides
+//! project's builds, community INT8 builds, imported DLLs and AMD driver files. Used by the
 //! omniloader install and by FSR 4 without OptiScaler.
 
 use super::types::*;
@@ -9,7 +9,6 @@ use crate::components::fsr4_shader_overrides as faster;
 use crate::components::omniloader::{self, OmniBuildKind};
 use crate::components::walk;
 use crate::components::{FasterFsr4Kind, amd_driver_files, extras_builds};
-use crate::gpu;
 use crate::install::OmniBuildInput;
 use crate::manage::AmdDriverFile;
 use crate::net::download::Transfer;
@@ -45,6 +44,15 @@ impl Session {
             .collect()
     }
 
+    /// "FSR 4.1.2 (2.4.0.4370)": what an imported driver file says it is, under the
+    /// "Your AMD driver files" heading.
+    pub fn amd_driver_name(&self, file: &AmdDriverFile) -> String {
+        match self.amd_driver_fsr_versions(file).first() {
+            Some(fsr) => format!("FSR {fsr} ({})", file.version),
+            None => file.version.clone(),
+        }
+    }
+
     /// "AMD driver FSR 4.1.2 (2.4.0.4370)": the FSR version where the file says, and always
     /// the file's own.
     pub fn amd_driver_label(&self, file: &AmdDriverFile) -> String {
@@ -54,21 +62,62 @@ impl Session {
         }
     }
 
+    /// A build's name as its source publishes it: the release tag for an OptiScaler-Extras
+    /// build, the archive's folder (with the archive's FSR version) for the shader
+    /// overrides, the file's own name for an imported DLL. Nothing is added to it.
     pub(super) fn omni_label(&self, id: &str) -> String {
         match split_id(id) {
-            ("optiscaler", _) => "OptiScaler's own FSR".into(),
-            ("faster", v) => format!("Community {}", FasterFsr4Kind::from_id(v).describe()),
-            ("extras", v) => extras_builds::describe(v).label,
-            ("custom", f) => format!("Your {f}"),
+            ("optiscaler", _) => OPTISCALER_OWN.into(),
+            ("faster", v) => self.faster_build_name(FasterFsr4Kind::from_id(v)),
+            ("extras", v) => v.to_string(),
+            ("custom", f) => f.to_string(),
             ("driver", v) => self
                 .amd
                 .list()
                 .iter()
                 .find(|f| f.api == amd_driver_files::AmdDriverApi::Dx12 && f.version == v)
-                .map(|f| self.amd_driver_label(f))
-                .unwrap_or_else(|| format!("AMD driver {v}")),
+                .map(|f| self.amd_driver_name(f))
+                .unwrap_or_else(|| v.to_string()),
             _ => id.to_string(),
         }
+    }
+
+    /// "4.1.2-lossy · fsr4-shader-performance-overrides": a build's name and its source.
+    pub(super) fn omni_name_with_source(&self, id: &str) -> String {
+        let (name, group) = (self.omni_label(id), Self::omni_group(id));
+        if name == group || group.is_empty() {
+            name
+        } else {
+            format!("{name} \u{B7} {group}")
+        }
+    }
+
+    /// Where a build comes from: the three kinds the picker groups by, and the source's
+    /// own name for a third-party one.
+    pub(super) fn omni_group(id: &str) -> &'static str {
+        match split_id(id).0 {
+            "optiscaler" => OPTISCALER_OWN,
+            "faster" => faster::REPO_NAME,
+            "extras" => extras_builds::REPO_NAME,
+            "custom" => IMPORTED_DLLS,
+            "driver" => AMD_DRIVER_FILES,
+            _ => "",
+        }
+    }
+
+    /// The archive the shader overrides' build comes from, in the listing kept on disk.
+    fn faster_asset_name(&self) -> Option<String> {
+        let releases = self.components().fsr4_overrides_kept_releases();
+        crate::manage::ComponentManager::pick_fsr4_override(
+            &releases,
+            self.gpu_generation(),
+            FasterFsr4Kind::Exact,
+        )
+        .map(|(_, a)| a.name.clone())
+    }
+
+    fn faster_build_name(&self, kind: FasterFsr4Kind) -> String {
+        faster::build_name(kind, self.faster_asset_name().as_deref())
     }
 
     /// Every build the omniloader could load on this machine, from every source switched
@@ -76,32 +125,22 @@ impl Session {
     /// extras release, and the imported upscalers and driver files.
     pub fn omni_build_options(&self) -> Vec<OmniBuildOption> {
         let settings = self.settings();
-        let mut options = vec![OmniBuildOption {
-            id: "optiscaler".into(),
-            label: self.omni_label("optiscaler"),
-            note: Some("The upscaler the OptiScaler release ships.".into()),
-        }];
+        let option = |id: String, note: Option<String>| OmniBuildOption {
+            label: self.omni_label(&id),
+            group: Self::omni_group(&id).to_string(),
+            note,
+            id,
+        };
+        let mut options = vec![option("optiscaler".into(), None)];
         let generation = self.gpu_generation();
         if settings.source_fsr4_shader_overrides && self.faster_fsr4_refusal().is_none() {
+            // Ask for the listing once, so the builds can be named after the archive.
+            self.components()
+                .fsr4_overrides_releases(false, &CancelToken::new());
+            // The archive's own file name is all the project says about a build.
+            let archive = self.faster_asset_name();
             for kind in FasterFsr4Kind::ALL {
-                let id = format!("faster:{}", kind.id());
-                let what = match kind {
-                    FasterFsr4Kind::Exact => "AMD's picture, faster than AMD's own file.",
-                    FasterFsr4Kind::Lossy => "Faster again; close to AMD's picture, not the same.",
-                    FasterFsr4Kind::LiteExact => {
-                        "AMD's smaller Lite model, for GPUs too slow for full FSR 4."
-                    }
-                    FasterFsr4Kind::LiteLossy => "Lite retrained: the most speed.",
-                };
-                options.push(OmniBuildOption {
-                    label: self.omni_label(&id),
-                    note: Some(format!(
-                        "{what} Community build for {}, listed as {}.",
-                        gpu::describe(generation),
-                        faster::overlay_label(generation, kind)
-                    )),
-                    id,
-                });
+                options.push(option(format!("faster:{}", kind.id()), archive.clone()));
             }
         }
         if settings.source_opti_scaler_extras {
@@ -118,16 +157,14 @@ impl Session {
                     .iter()
                     .find(|r| r.version == version)
                     .and_then(|r| r.note.clone());
-                let id = format!("extras:{version}");
-                options.push(OmniBuildOption {
-                    label: self.omni_label(&id),
-                    id,
-                    note: match (note, pre) {
+                options.push(option(
+                    format!("extras:{version}"),
+                    match (note, pre) {
                         (Some(n), true) => Some(format!("{n}. Pre-release.")),
                         (None, true) => Some("Pre-release.".to_string()),
                         (n, false) => n,
                     },
-                });
+                ));
             }
         }
         for custom in self.custom.list() {
@@ -137,12 +174,7 @@ impl Session {
                     != Some(amd_driver_files::AmdDriverApi::Vulkan)
                 && omniloader::classify(&path) != OmniBuildKind::NotUpscaler
             {
-                let id = format!("custom:{}", custom.name);
-                options.push(OmniBuildOption {
-                    label: self.omni_label(&id),
-                    id,
-                    note: Some("Imported in Settings.".into()),
-                });
+                options.push(option(format!("custom:{}", custom.name), None));
             }
         }
         // Each imported DirectX 12 driver file is a build of its own: AMD's FSR 4.1.2 and
@@ -153,14 +185,7 @@ impl Session {
             .into_iter()
             .filter(|f| f.api == amd_driver_files::AmdDriverApi::Dx12)
         {
-            options.push(OmniBuildOption {
-                id: format!("driver:{}", driver.version),
-                label: self.amd_driver_label(&driver),
-                note: Some(
-                    "Your imported amdxcffx64.dll. It picks the FSR 4 model for this GPU itself."
-                        .into(),
-                ),
-            });
+            options.push(option(format!("driver:{}", driver.version), None));
         }
         options
     }
@@ -213,12 +238,17 @@ impl Session {
                 (self.omni_label(id), kind)
             })
             .collect();
+        let shown: Vec<String> = ids
+            .iter()
+            .map(|id| self.omni_name_with_source(id))
+            .collect();
         let names = omniloader::file_names_for_builds(&builds);
         let mut lines: Vec<String> = builds
             .iter()
             .zip(&names)
+            .zip(&shown)
             .enumerate()
-            .map(|(i, ((label, kind), name))| {
+            .map(|(i, (((_, kind), name), label))| {
                 format!(
                     "{}/{name}  ({label}{}{})",
                     omniloader::BUILDS_FOLDER,

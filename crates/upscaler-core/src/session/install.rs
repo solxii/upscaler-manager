@@ -28,7 +28,7 @@ fn backend_name(kind: BackendKind) -> &'static str {
         BackendKind::Default => "OptiScaler's own",
         BackendKind::Int8 => "INT8 community build",
         BackendKind::Custom => "your imported DLLs",
-        BackendKind::Faster => "faster FSR 4.1.1",
+        BackendKind::Faster => "community shader overrides",
         BackendKind::Omniloader => "omniloader",
     }
 }

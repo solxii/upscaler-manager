@@ -32,6 +32,7 @@ export struct ChipItem { id: int, label: string, on: bool }
 
 export struct VersionItem { id: int, chan: string, kind: int, name: string, note: string, date: string, picked: bool }
 
+// One line of the FSR 4 list. id -1 is a heading (the source's name, in `label`).
 export struct SourceItem { id: int, label: string, sub: string, picked: bool }
 
 export struct AdvItem { id: int, group: string, label: string, value: string }
@@ -70,6 +71,9 @@ export struct ChoiceData {
     show-fsr: bool,
     src-name: string,
     src-open: bool,
+    // The omniloader is there: show the "several builds" switch under the list.
+    omni-available: bool,
+    omni-on: bool,
     sources: [SourceItem],
     adv-open: bool,
     adv-summary: string,

@@ -26,7 +26,7 @@ use crate::errors::{explain_error, is_missing_version};
 use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
-use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap_rows};
+use crate::page::{AdvKind, CHANNELS, Options, Page, SwapAction, swap_rows};
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
@@ -773,13 +773,21 @@ fn read_device_and_options(s: &Session) {
         &builds,
         drivers,
         profiles,
-        s.is_backend_available(upscaler_core::session::BackendKind::Omniloader),
+        s.is_backend_available(upscaler_core::session::BackendKind::Omniloader)
+            || fixture_has_omniloader(),
         Session::driver_files_needed(),
         gpu.as_ref(),
         s.nukem_fg_cached(),
     );
     opts.fsr4_build = fsr4_build;
     post(move |a| a.device_ready(device, opts, faster));
+}
+
+/// The picture mode shows the several-builds switch even where the omniloader DLL was not
+/// built into this copy of the app.
+fn fixture_has_omniloader() -> bool {
+    cfg!(feature = "screenshots")
+        && std::env::args().any(|a| a == "--fixture" || a == "--screenshots")
 }
 
 fn make_session() -> Session {
@@ -843,6 +851,7 @@ impl App {
             .as_deref()
             .and_then(|k| o.sources.iter().position(|s| s.kind.key() == k))
             .unwrap_or(o.auto_source);
+        o.default_omni = o.omni_default(r.fsr4_source.as_deref(), r.fsr4_builds.as_deref());
         o.default_version = match r.opti_scaler_version.as_deref() {
             None | Some("" | "auto" | "stable") => None,
             Some("beta") => self.latest_beta.clone(),
@@ -1439,7 +1448,12 @@ impl App {
         if p.show_fsr(&self.opts) {
             rows.push(vec![ids::SRC_ROW]);
             if p.src_open {
-                rows.extend((0..self.opts.sources.len()).map(|i| vec![ids::SOURCE + i as Id]));
+                rows.extend(
+                    (0..p.shown_sources(&self.opts).len()).map(|i| vec![ids::SOURCE + i as Id]),
+                );
+                if self.opts.omni_available {
+                    rows.push(vec![ids::OMNI_TOGGLE]);
+                }
             }
         }
         rows.push(vec![ids::ADV_ROW]);
@@ -3651,9 +3665,18 @@ impl App {
                     changed = true;
                 }
             }
-            x if (ids::SOURCE..ids::SOURCE + 16).contains(&x) => {
+            ids::OMNI_TOGGLE if self.opts.omni_available => {
+                self.page.toggle_omni(&self.opts);
+                self.page.dirty = true;
+                changed = true;
+            }
+            x if (ids::SOURCE..ids::SOURCE + crate::page::SOURCE_IDS).contains(&x) => {
                 let i = (x - ids::SOURCE) as usize;
-                if i < self.opts.sources.len() {
+                if self.page.omni {
+                    // Several builds: a tick on or off, the list stays open.
+                    changed = self.page.toggle_pick(i, &self.opts);
+                    self.page.dirty |= changed;
+                } else if i < self.opts.sources.len() {
                     self.page.src = i;
                     self.page.src_open = false;
                     self.page.dirty = true;
@@ -3995,9 +4018,15 @@ impl App {
         let p = self.rpage.clone();
         let o = self.opts.clone();
         self.edit_recipe(move |r, _| {
-            r.fsr4_source = (p.src != o.auto_source)
-                .then(|| o.sources.get(p.src).map(|s| s.kind.key()))
-                .flatten();
+            r.fsr4_builds = None;
+            if p.omni && o.omni_available && !p.picks.is_empty() {
+                r.fsr4_source = Some(crate::page::OMNI_KEY.to_string());
+                r.fsr4_builds = Some(o.multi_ids(&p.picks));
+            } else {
+                r.fsr4_source = (p.src != o.auto_source)
+                    .then(|| o.sources.get(p.src).map(|s| s.kind.key()))
+                    .flatten();
+            }
             r.upscaler = (p.up != 0)
                 .then(|| o.upscalers.get(p.up).map(|c| c.id.to_string()))
                 .flatten();
@@ -4529,19 +4558,29 @@ impl App {
                     }
                 }),
         );
-        let sources: Vec<SourceItem> = self
-            .opts
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(i, s)| SourceItem {
+        let mut sources: Vec<SourceItem> = Vec::new();
+        let mut group = "";
+        for (i, s) in p.shown_sources(&self.opts).iter().enumerate() {
+            if s.group != group {
+                group = &s.group;
+                sources.push(SourceItem {
+                    id: -1,
+                    label: s.group.as_str().into(),
+                    sub: "".into(),
+                    picked: false,
+                });
+            }
+            sources.push(SourceItem {
                 id: ids::SOURCE + i as Id,
                 label: s.label.as_str().into(),
                 sub: s.sub.as_str().into(),
-                picked: i == p.src,
-            })
-            .collect();
-        let src = self.opts.sources.get(p.src);
+                picked: if p.omni {
+                    p.picks.contains(&i)
+                } else {
+                    i == p.src
+                },
+            });
+        }
         let adv: Vec<AdvItem> = p
             .shown_adv(&self.opts)
             .iter()
@@ -4571,11 +4610,10 @@ impl App {
             versions: ModelRc::new(VecModel::from(versions)),
             upscaler: choice.label.into(),
             show_fsr: p.show_fsr(&self.opts),
-            src_name: src
-                .map(|s| format!("{} \u{B7} {}", s.label, s.sub))
-                .unwrap_or_default()
-                .into(),
+            src_name: p.source_name(&self.opts).into(),
             src_open: p.src_open,
+            omni_available: self.opts.omni_available,
+            omni_on: p.omni,
             sources: ModelRc::new(VecModel::from(sources)),
             adv_open: p.adv_open,
             adv_summary: self.adv_summary(p).into(),
@@ -5080,12 +5118,7 @@ impl App {
         // Grid
         let sel_game = self.games.get(self.selected);
         ui.set_recipe_line(recipe_line.as_str().into());
-        let default_source = self
-            .opts
-            .sources
-            .get(self.opts.default_source)
-            .map(|s| format!("{} \u{B7} {}", s.label, s.sub))
-            .unwrap_or_default();
+        let default_source = source_label(&self.opts);
         let rows = [
             (
                 "OptiScaler",
@@ -5473,18 +5506,16 @@ fn rgb(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-/// "OptiScaler's own FSR" or "AMD driver 25.9.1 (imported)": one FSR 4 source.
-fn source_label(o: &Options, i: usize) -> String {
-    o.sources
-        .get(i)
-        .map(|s| {
-            if matches!(s.kind, SourceKind::OptiScaler) {
-                "OptiScaler\u{2019}s own FSR".to_string()
-            } else {
-                format!("{} ({})", s.label, s.sub)
-            }
-        })
-        .unwrap_or_default()
+/// What a quick install takes FSR 4 from, named as the source names it.
+fn source_label(o: &Options) -> String {
+    match &o.default_omni {
+        Some(picks) => o.picks_summary(picks),
+        None => o
+            .sources
+            .get(o.default_source)
+            .map(|s| s.full())
+            .unwrap_or_default(),
+    }
 }
 
 /// The name of ini profile `i` as `Options::default_profile` counts them.
@@ -5507,7 +5538,7 @@ fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
     {
         parts.push(c.label.to_string());
     }
-    parts.push(format!("FSR 4 from {}", source_label(o, o.default_source)));
+    parts.push(format!("FSR 4 from {}", source_label(o)));
     parts.push(profile_label(o, o.default_profile));
     parts.join(" \u{B7} ")
 }

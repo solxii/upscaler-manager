@@ -288,26 +288,94 @@ export component Choices inherits VerticalLayout {
         scol := VerticalLayout {
             padding: 6px;
             spacing: 2px;
-            for s in root.c.sources: PickerRow {
-                nav-id: s.id;
-                group: root.group;
-                label: s.label + ", " + s.sub;
-                picked: s.picked;
-                Text {
-                    horizontal-stretch: 1;
+            // The sources are headings with the builds each one publishes under them.
+            for s in root.c.sources: VerticalLayout {
+                if s.id < 0: Text {
                     text: s.label;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-l;
-                    color: s.picked ? Theme.text : Theme.text-2;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                Text {
-                    text: s.sub;
                     font-family: Theme.mono;
+                    font-weight: 600;
                     font-size: Theme.text-s;
                     color: Theme.muted;
-                    vertical-alignment: center;
+                    height: Theme.s(28px);
+                    vertical-alignment: bottom;
+                    overflow: elide;
+                }
+                if s.id >= 0: PickerRow {
+                    nav-id: s.id;
+                    group: root.group;
+                    label: s.label + (s.sub != "" ? ", " + s.sub : "");
+                    picked: s.picked;
+                    boxed: root.c.omni-on;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: s.label;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: s.picked ? Theme.text : Theme.text-2;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: s.sub;
+                        font-family: Theme.mono;
+                        font-size: Theme.text-s;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            if root.c.omni-available: NavItem {
+                nav-id: Ids.omni-toggle;
+                group: root.group;
+                label: "Several builds, switchable in-game, experimental";
+                checkable: true;
+                checked: root.c.omni-on;
+                height: Theme.control-s;
+                border-radius: Theme.radius;
+                ring-gap: 0px;
+                as-row: true;
+                marked: root.c.omni-on;
+                background: self.hovered ? Theme.surface-2 : transparent;
+                HorizontalLayout {
+                    padding-left: Theme.space-3;
+                    padding-right: Theme.space-3;
+                    spacing: Theme.space-3;
+                    Text {
+                        text: "Several builds, switchable in-game";
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "experimental";
+                        font-family: Theme.mono;
+                        font-size: Theme.text-s;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: Theme.s(40px);
+                        height: Theme.s(22px);
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-pill;
+                        background: root.c.omni-on ? Theme.rust : Theme.surface-2;
+                        border-width: root.c.omni-on ? 0px : 1.5px;
+                        border-color: Theme.control-border;
+                        Rectangle {
+                            width: Theme.s(16px);
+                            height: self.width;
+                            border-radius: Theme.radius-pill;
+                            y: (parent.height - self.height) / 2;
+                            x: root.c.omni-on ? parent.width - self.width - 3px : 4px;
+                            background: root.c.omni-on ? Theme.on-accent : Theme.muted;
+                        }
+                    }
                 }
             }
         }

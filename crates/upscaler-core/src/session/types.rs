@@ -394,6 +394,18 @@ pub enum FasterKind {
     LiteLossy,
 }
 
+impl FasterKind {
+    /// The build a `faster:<id>` build id names.
+    pub fn from_id(id: &str) -> Self {
+        match FasterFsr4Kind::from_id(id) {
+            FasterFsr4Kind::Exact => Self::Exact,
+            FasterFsr4Kind::Lossy => Self::Lossy,
+            FasterFsr4Kind::LiteExact => Self::LiteExact,
+            FasterFsr4Kind::LiteLossy => Self::LiteLossy,
+        }
+    }
+}
+
 impl From<FasterKind> for FasterFsr4Kind {
     fn from(k: FasterKind) -> Self {
         match k {
@@ -597,13 +609,23 @@ pub struct Fsr4GameFile {
     pub version: String,
 }
 
+/// The three headings that are not a third party's name.
+pub const OPTISCALER_OWN: &str = "OptiScaler\u{2019}s own";
+pub const AMD_DRIVER_FILES: &str = "Your AMD driver files";
+pub const IMPORTED_DLLS: &str = "Your imported DLLs";
+
 /// One build the omniloader, or the FSR 4 swap, could use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OmniBuildOption {
-    /// `optiscaler`, `faster:exact|lossy|lite-exact|lite-lossy`, `extras:<version>`, `custom:<file>`,
+    /// `optiscaler`, `faster:exact|lossy|lite-exact|lite-lossy`, `extras:<tag>`, `custom:<file>`,
     /// `driver:<version>`.
     pub id: String,
+    /// The build's name as its source publishes it.
     pub label: String,
+    /// Where it comes from: "OptiScaler's own", "Your AMD driver files", "Your imported
+    /// DLLs", or the third-party source's own name.
+    pub group: String,
+    /// What the source itself says about the build (a release note, the archive's name).
     pub note: Option<String>,
 }
 

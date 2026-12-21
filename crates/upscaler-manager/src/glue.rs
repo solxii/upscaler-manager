@@ -106,11 +106,14 @@ pub fn game_from_core(g: &CoreGame) -> Game {
     let fsr_from = if !s.optiscaler_installed {
         "\u{2014}".to_string()
     } else if let Some(v) = &g.custom_fsr4_dll_version {
-        format!("Your DLL {v}")
+        format!("{v} \u{B7} {}", upscaler_core::session::IMPORTED_DLLS)
     } else if let Some(v) = &g.fsr4_extra_version {
-        format!("INT8 build {v}")
+        format!(
+            "{v} \u{B7} {}",
+            upscaler_core::components::extras_builds::REPO_NAME
+        )
     } else {
-        "OptiScaler\u{2019}s own".to_string()
+        upscaler_core::session::OPTISCALER_OWN.to_string()
     };
     let (bg, fg) = cover_colours(&s.name);
     Game {
@@ -251,6 +254,28 @@ pub fn machine_model() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_names_fsr_4_files_as_their_source_does() {
+        let mut g = CoreGame {
+            is_optiscaler_installed: true,
+            ..Default::default()
+        };
+        assert_eq!(game_from_core(&g).fsr_from, "OptiScaler\u{2019}s own");
+        g.fsr4_extra_version = Some("FSR_4.1.1b".into());
+        assert_eq!(
+            game_from_core(&g).fsr_from,
+            "FSR_4.1.1b \u{B7} OptiScaler-Extras"
+        );
+        g.fsr4_extra_version = None;
+        g.custom_fsr4_dll_version = Some("4.1.2".into());
+        assert_eq!(
+            game_from_core(&g).fsr_from,
+            "4.1.2 \u{B7} Your imported DLLs"
+        );
+        g.is_optiscaler_installed = false;
+        assert_eq!(game_from_core(&g).fsr_from, "\u{2014}");
+    }
 
     #[test]
     fn cover_titles_are_short_and_upper_case() {

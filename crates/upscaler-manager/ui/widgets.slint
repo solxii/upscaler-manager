@@ -1033,6 +1033,8 @@ export component Card inherits Rectangle {
 // marks the current one. Callers set `nav-id`, `group`, `label` and may change `height`.
 export component PickerRow inherits NavItem {
     in property <bool> picked;
+    // One of several that can be ticked together: a box with a tick, not a bare tick.
+    in property <bool> boxed;
     checkable: true;
     checked: root.picked;
     height: Theme.control-s;
@@ -1047,7 +1049,21 @@ export component PickerRow inherits NavItem {
         spacing: Theme.space-2;
         Rectangle {
             width: 22px;
-            if root.picked: CheckMark {
+            if root.boxed: Rectangle {
+                width: 16px;
+                height: 16px;
+                x: 1px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                border-width: root.picked ? 0px : 1.5px;
+                border-color: Theme.control-border;
+                background: root.picked ? Theme.rust : transparent;
+                if root.picked: CheckMark {
+                    size: 12px;
+                    tint: Theme.on-accent;
+                }
+            }
+            if !root.boxed && root.picked: CheckMark {
                 size: 12px;
             }
         }
