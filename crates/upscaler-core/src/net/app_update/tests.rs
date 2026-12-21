@@ -606,6 +606,13 @@ fn the_stable_channel_reads_only_the_latest_release() {
 }
 
 #[test]
+fn the_stable_channel_never_offers_a_testing_build() {
+    let server = TestServer::start(|_| Reply::ok(r#"{"tag_name":"v999.0.0-test.3"}"#));
+    let check = service(&server).check();
+    assert!(!check.update_available && !check.latest_is_testing);
+}
+
+#[test]
 fn the_testing_channel_offers_and_flags_a_testing_build() {
     let server = channel_server();
     let check = service(&server)

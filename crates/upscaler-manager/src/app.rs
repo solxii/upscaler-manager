@@ -40,6 +40,39 @@ pub fn app_version() -> &'static str {
     option_env!("UPSCALER_MANAGER_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
+/// How often the app asks again while it stays open.
+const APP_UPDATE_RECHECK: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+/// The update the top bar points at: one is on offer, it is not being installed now and
+/// the person has not hidden that exact version. A newer version shows again.
+fn update_to_show<'a>(
+    info: Option<&'a AppUpdateInfo>,
+    hidden: Option<&str>,
+    updating: bool,
+) -> Option<&'a AppUpdateInfo> {
+    let i = info.filter(|i| i.update_available && !updating)?;
+    match (hidden, i.latest_version.as_deref()) {
+        (Some(h), Some(v)) if h == v => None,
+        _ => Some(i),
+    }
+}
+
+/// Switching the channel asks right away (when checking is on), because what was on offer
+/// came from the other channel.
+fn check_after_channel_change(old: UpdateChannel, new: UpdateChannel, checking_on: bool) -> bool {
+    old != new && checking_on
+}
+
+fn ago_words(secs: u64) -> String {
+    let plural = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    match secs {
+        0..=59 => "just now".into(),
+        60..=3599 => plural(secs / 60, "minute"),
+        3600..=86399 => plural(secs / 3600, "hour"),
+        _ => plural(secs / 86400, "day"),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,
@@ -208,6 +241,8 @@ enum Change {
     HideAntiCheat(bool),
     HideNoUpscaler(bool),
     Channel(UpdateChannel),
+    /// Hide the app update notice for this version (None clears it).
+    HideAppUpdate(Option<String>),
 }
 
 impl Change {
@@ -237,6 +272,7 @@ impl Change {
                 _ => {}
             },
             Change::Channel(ch) => c.update_channel = *ch,
+            Change::HideAppUpdate(v) => c.dismissed_app_update = v.clone(),
             Change::Pad(on) => c.gamepad_navigation = *on,
             Change::OverlayKey(k) => c.menu_shortcut_key = k.clone(),
             Change::Recipes(list, d) => {
@@ -337,6 +373,8 @@ fn needs_anyway_confirm(anti_cheat: bool, asked: &HashSet<String>, id: &str) -> 
 }
 
 struct MenuState {
+    /// The top bar menu that offers an app update (no game).
+    app: bool,
     game: usize,
     /// The control that opened it; focus goes back there when it closes.
     back_to: Id,
@@ -415,6 +453,13 @@ pub struct App {
     source: Option<GamepadSource>,
     scanning: bool,
     app_update: Option<AppUpdateInfo>,
+    /// When the last check answered, and whether it reached the server.
+    last_check: Option<(std::time::Instant, bool)>,
+    update_timer: slint::Timer,
+    /// A note about an app update waiting for a quiet moment (not while scanning or while
+    /// the welcome shows), and the version already announced so it is told once.
+    update_toast: Option<String>,
+    update_announced: Option<String>,
     updating: bool,
     update_line: String,
     storage: Vec<StorageEntry>,
@@ -511,6 +556,10 @@ impl App {
             source: None,
             scanning: false,
             app_update: None,
+            last_check: None,
+            update_timer: slint::Timer::default(),
+            update_toast: None,
+            update_announced: None,
             updating: false,
             update_line: String::new(),
             storage: Vec::new(),
@@ -585,11 +634,42 @@ impl App {
         self.load_device_and_options();
         self.check_releases();
         if self.cfg.check_app_updates {
-            spawn(&self.session, |s| {
-                let info = s.app_update_check_if_enabled();
-                post(move |a| a.app_update_checked(info, false));
-            });
+            self.run_app_check(false);
         }
+        // Left open for days, the app still hears about a new build.
+        self.update_timer
+            .start(slint::TimerMode::Repeated, APP_UPDATE_RECHECK, || {
+                with_app(|a| {
+                    if a.cfg.check_app_updates {
+                        a.run_app_check(false);
+                    }
+                });
+            });
+    }
+
+    /// Asks GitHub on a worker thread. `asked`: the person pressed the button or changed the
+    /// channel, so the answer is shown in Settings and no toast is made.
+    fn run_app_check(&mut self, asked: bool) {
+        self.run_app_check_after(asked, None);
+    }
+
+    /// Like `run_app_check`, after saving a setting the check reads (the channel), in the
+    /// same worker so the order is certain.
+    fn run_app_check_after(&mut self, asked: bool, first: Option<Change>) {
+        #[cfg(feature = "screenshots")]
+        if let Some(info) = crate::fixture::app_update() {
+            if let Some(ch) = first {
+                self.change(ch);
+            }
+            return post(move |a| a.app_update_checked(Some(info), asked));
+        }
+        spawn(&self.session, move |s| {
+            if let Some(ch) = first {
+                s.update_settings(|c| ch.apply(c));
+            }
+            let info = s.app_update_check();
+            post(move |a| a.app_update_checked(Some(info), asked));
+        });
     }
 
     fn start_scan(&mut self) {
@@ -685,6 +765,7 @@ impl App {
             n => format!("{n} games found."),
         };
         self.sync_focus_after_change();
+        self.flush_update_toast();
     }
 
     fn covers_ready(&mut self, covers: Vec<(String, CoverPixels)>) {
@@ -717,38 +798,137 @@ impl App {
     }
 
     fn app_update_checked(&mut self, info: Option<AppUpdateInfo>, asked: bool) {
-        if let Some(i) = &info {
-            let latest = i.latest_version.as_deref().unwrap_or("?");
-            self.update_line = if i.update_available && i.latest_is_testing {
+        let Some(mut i) = info else {
+            if asked {
+                self.update_line = "Could not check for updates.".into();
+                self.sync();
+            }
+            return;
+        };
+        // No version back means the server was not reached. What was on offer stays.
+        let reached = i.latest_version.is_some();
+        self.last_check = Some((std::time::Instant::now(), reached));
+        if !reached {
+            if let Some(old) = self.app_update.clone().filter(|o| o.update_available) {
+                i = old;
+            }
+            self.update_line = if i.update_available {
+                "The last check could not reach GitHub; the update found before is still on offer."
+                    .into()
+            } else {
+                "Could not reach GitHub, so nothing new was found.".into()
+            };
+            self.app_update = Some(i);
+            self.sync();
+            return;
+        }
+        let latest = i.latest_version.clone().unwrap_or_default();
+        self.update_line = if i.update_available && i.latest_is_testing {
+            format!(
+                "Testing build {latest} is available (not recommended). It is only installed when you press Update."
+            )
+        } else if i.update_available {
+            format!("Version {latest} is ready. It is only installed when you press Update now.")
+        } else {
+            "You are up to date.".into()
+        };
+        let shown =
+            update_to_show(Some(&i), self.cfg.dismissed_app_update.as_deref(), false).is_some();
+        if shown && !asked && self.update_announced.as_deref() != Some(latest.as_str()) {
+            self.update_announced = Some(latest.clone());
+            self.update_toast = Some(if i.latest_is_testing {
                 format!(
-                    "Testing build {latest} - not recommended. It is only installed when you press Update."
-                )
-            } else if i.update_available {
-                format!(
-                    "Version {latest} is ready. It is only installed when you press Update now."
+                    "Testing build {latest} of this app is available (not recommended). See the menu top right."
                 )
             } else {
-                "You are up to date.".into()
-            };
-            if i.update_available && !asked {
+                format!("Version {latest} of this app is ready. See the menu top right.")
+            });
+        }
+        self.app_update = Some(i);
+        self.flush_update_toast();
+        self.sync();
+    }
+
+    /// Shows the update note once nothing else is going on at the top of the app: after the
+    /// scan and after the welcome, so neither hides it.
+    fn flush_update_toast(&mut self) {
+        if self.scanning || self.welcome {
+            return;
+        }
+        if let Some(text) = self.update_toast.take() {
+            self.toast(4, text);
+        }
+    }
+
+    /// The top bar menu for an app update.
+    fn build_app_menu(&self) -> Vec<MenuItem> {
+        let Some(i) = update_to_show(
+            self.app_update.as_ref(),
+            self.cfg.dismissed_app_update.as_deref(),
+            self.updating,
+        ) else {
+            return Vec::new();
+        };
+        let v = i.latest_version.as_deref().unwrap_or("the new version");
+        let item = |id: Id, label: String, hint: &str, sep: bool| MenuItem {
+            id,
+            label: label.into(),
+            hint: hint.into(),
+            sep,
+            on: false,
+            danger: false,
+        };
+        vec![
+            item(
+                ids::APP_MENU_UPDATE,
+                format!("Update app to {v}"),
                 if i.latest_is_testing {
-                    self.toast(
-                        4,
-                        format!(
-                            "Testing build {latest} of this app is available (not recommended; see Settings)."
-                        ),
-                    );
+                    "Testing build, not recommended"
                 } else {
-                    self.toast(
-                        4,
-                        format!("Version {latest} of this app is ready (Settings, Update now)."),
-                    );
+                    "Opens Settings, where you press Update"
+                },
+                false,
+            ),
+            item(
+                ids::APP_MENU_HIDE,
+                "Hide this notice".into(),
+                "Until a newer version comes out",
+                false,
+            ),
+            item(ids::APP_MENU_SETTINGS, "Settings".into(), "", true),
+        ]
+    }
+
+    fn open_app_menu(&mut self) {
+        self.menu = Some(MenuState {
+            app: true,
+            game: 0,
+            row: 0,
+            back_to: self.focus,
+        });
+        self.focus = self.layout().first();
+        self.sync();
+    }
+
+    fn run_app_menu(&mut self, id: Id) {
+        let opener = self.menu.take().map(|m| m.back_to);
+        match id {
+            ids::APP_MENU_UPDATE => {
+                self.open_settings();
+                if self.update_available() {
+                    self.focus = ids::SET_UPDATE_APPLY;
                 }
             }
-        } else if asked {
-            self.update_line = "Could not check for updates.".into();
+            ids::APP_MENU_HIDE => {
+                let v = self
+                    .app_update
+                    .as_ref()
+                    .and_then(|u| u.latest_version.clone());
+                self.change(Change::HideAppUpdate(v));
+                self.restore_after_menu(opener);
+            }
+            _ => self.open_settings(),
         }
-        self.app_update = info;
         self.sync();
     }
 }
@@ -1229,10 +1409,14 @@ impl App {
         if let Some(m) = &self.menu {
             let page = self.screen == Screen::Game;
             l.modal = Some(
-                self.build_menu(m.game, page)
-                    .iter()
-                    .map(|i| vec![i.id])
-                    .collect(),
+                if m.app {
+                    self.build_app_menu()
+                } else {
+                    self.build_menu(m.game, page)
+                }
+                .iter()
+                .map(|i| vec![i.id])
+                .collect(),
             );
             return l;
         }
@@ -3441,6 +3625,7 @@ impl App {
 
     fn open_menu(&mut self, game: usize, row: usize) {
         self.menu = Some(MenuState {
+            app: false,
             game,
             row,
             back_to: self.focus,
@@ -3463,6 +3648,7 @@ impl App {
         if !self.cfg.welcome_shown {
             self.change(Change::WelcomeShown);
         }
+        self.flush_update_toast();
         self.sync();
     }
 
@@ -3498,6 +3684,9 @@ impl App {
             }
             _ => {}
         }
+        if (ids::APP_MENU_UPDATE..=ids::APP_MENU_SETTINGS).contains(&id) {
+            return self.run_app_menu(id);
+        }
         // Pop-up menu items.
         if (ids::MENU..ids::MENU + 20).contains(&id) {
             return self.run_menu(id - ids::MENU);
@@ -3520,6 +3709,7 @@ impl App {
             ids::VIEW_GALLERY => self.set_view(View::Gallery),
             ids::VIEW_GRID => self.set_view(View::Grid),
             ids::VIEW_LIST => self.set_view(View::List),
+            ids::SETTINGS if !self.build_app_menu().is_empty() => self.open_app_menu(),
             ids::SETTINGS => self.open_settings(),
             x if self.section == 4 => self.activate_recipes(x),
             ids::HERO_MAIN | ids::SIDE_MAIN => self.run_primary(false),
@@ -3809,12 +3999,19 @@ impl App {
             x if (ids::SET_CHANNEL..ids::SET_CHANNEL + 2).contains(&x) => {
                 let channel = UPDATE_CHANNELS[(x - ids::SET_CHANNEL) as usize].1;
                 if channel != self.cfg.update_channel {
-                    self.change(Change::Channel(channel));
-                    // What was on offer came from the other channel. Nothing is checked
-                    // until the person asks (or the next start).
+                    let before = self.cfg.update_channel;
+                    let ch = Change::Channel(channel);
+                    // What was on offer came from the other channel: ask again at once.
                     self.app_update = None;
-                    self.update_line =
-                        "Press Check for updates to see what this choice offers.".into();
+                    if check_after_channel_change(before, channel, self.cfg.check_app_updates) {
+                        ch.apply(&mut self.cfg);
+                        self.update_line = "Checking...".into();
+                        self.run_app_check_after(true, Some(ch));
+                    } else {
+                        self.change(ch);
+                        self.update_line =
+                            "Checking for updates is off. Press Check now to ask once.".into();
+                    }
                 }
             }
             x if (ids::SET_NET..ids::SET_NET + 10).contains(&x) => {
@@ -3851,10 +4048,7 @@ impl App {
             ids::SET_WELCOME => self.open_welcome(),
             ids::SET_UPDATE_NOW => {
                 self.update_line = "Checking...".into();
-                spawn(&self.session, |s| {
-                    let info = s.app_update_check();
-                    post(move |a| a.app_update_checked(Some(info), true));
-                });
+                self.run_app_check(true);
             }
             ids::SET_UPDATE_APPLY => self.apply_update(),
             ids::SET_PATH => self.editing = !self.editing,
@@ -5104,7 +5298,8 @@ impl App {
 
         // Pop-up menu
         let on_page = self.screen == Screen::Game;
-        match &self.menu {
+        let game_menu = self.menu.as_ref().filter(|m| !m.app);
+        match game_menu {
             Some(m) => {
                 ui.set_menu(ModelRc::new(VecModel::from(
                     self.build_menu(m.game, on_page),
@@ -5113,7 +5308,20 @@ impl App {
             }
             None => ui.set_menu(ModelRc::new(VecModel::from(Vec::<MenuItem>::new()))),
         }
-        ui.set_menu_open(self.menu.is_some());
+        ui.set_menu_open(game_menu.is_some());
+        let app_menu = self.menu.as_ref().is_some_and(|m| m.app);
+        ui.set_app_menu_open(app_menu);
+        if app_menu {
+            ui.set_app_menu(ModelRc::new(VecModel::from(self.build_app_menu())));
+        }
+        ui.set_app_update_dot(
+            update_to_show(
+                self.app_update.as_ref(),
+                self.cfg.dismissed_app_update.as_deref(),
+                self.updating,
+            )
+            .is_some(),
+        );
 
         // Grid
         let sel_game = self.games.get(self.selected);
@@ -5238,9 +5446,21 @@ impl App {
         );
         ui.set_net(ModelRc::new(VecModel::from(self.net_rows())));
         let version = app_version();
+        let channel = match self.cfg.update_channel {
+            UpdateChannel::Testing => "Testing",
+            _ => "Stable",
+        };
+        let checked = match self.last_check {
+            Some((at, true)) => format!("Last checked {}. ", ago_words(at.elapsed().as_secs())),
+            Some((at, false)) => format!("Last tried {}. ", ago_words(at.elapsed().as_secs())),
+            None if self.cfg.check_app_updates && self.update_line.is_empty() => {
+                "Not checked yet. ".to_string()
+            }
+            None => String::new(),
+        };
         ui.set_update_text(
             format!(
-                "You are on version {version}. {} New versions are offered here and never installed without you.",
+                "You are on version {version}, {channel} updates.\n{checked}{}\nNew versions are offered here and never installed without you.",
                 self.update_line
             )
             .into(),
@@ -5767,6 +5987,65 @@ mod tests {
         assert_eq!(label_for(&verbs_for(true, false, true), 4), "Install 4");
         assert_eq!(label_for(&verbs_for(false, true, true), 5), "Update 5");
         assert_eq!(verbs_for(true, true, true), "Install or reinstall");
+    }
+
+    fn offered(v: &str, testing: bool) -> AppUpdateInfo {
+        AppUpdateInfo {
+            current_version: "0.1.0".into(),
+            latest_version: Some(v.into()),
+            update_available: true,
+            latest_is_testing: testing,
+            releases_url: String::new(),
+            in_place_update: true,
+        }
+    }
+
+    #[test]
+    fn the_indicator_shows_while_an_update_is_on_offer() {
+        let i = offered("0.2.0", false);
+        assert!(update_to_show(Some(&i), None, false).is_some());
+        assert!(update_to_show(None, None, false).is_none());
+        // Being installed now, or nothing newer: no dot.
+        assert!(update_to_show(Some(&i), None, true).is_none());
+        let none = AppUpdateInfo {
+            update_available: false,
+            ..i
+        };
+        assert!(update_to_show(Some(&none), None, false).is_none());
+    }
+
+    #[test]
+    fn hiding_a_version_hides_only_that_version() {
+        let i = offered("0.2.0-test.5", true);
+        assert!(update_to_show(Some(&i), Some("0.2.0-test.5"), false).is_none());
+        assert!(update_to_show(Some(&i), Some("0.2.0-test.4"), false).is_some());
+        let newer = offered("0.2.0-test.6", true);
+        assert!(update_to_show(Some(&newer), Some("0.2.0-test.5"), false).is_some());
+        // The choice is kept in the config and cleared by None.
+        let mut c = AppConfiguration::default();
+        Change::HideAppUpdate(Some("0.2.0-test.5".into())).apply(&mut c);
+        assert_eq!(c.dismissed_app_update.as_deref(), Some("0.2.0-test.5"));
+        assert!(update_to_show(Some(&i), c.dismissed_app_update.as_deref(), false).is_none());
+        Change::HideAppUpdate(None).apply(&mut c);
+        assert!(update_to_show(Some(&i), c.dismissed_app_update.as_deref(), false).is_some());
+    }
+
+    #[test]
+    fn changing_the_channel_checks_at_once_when_checking_is_on() {
+        use UpdateChannel::{Stable, Testing};
+        assert!(check_after_channel_change(Stable, Testing, true));
+        assert!(check_after_channel_change(Testing, Stable, true));
+        assert!(!check_after_channel_change(Stable, Stable, true));
+        assert!(!check_after_channel_change(Stable, Testing, false));
+    }
+
+    #[test]
+    fn the_last_check_reads_in_plain_words() {
+        assert_eq!(ago_words(5), "just now");
+        assert_eq!(ago_words(60), "1 minute ago");
+        assert_eq!(ago_words(600), "10 minutes ago");
+        assert_eq!(ago_words(7200), "2 hours ago");
+        assert_eq!(ago_words(3 * 86400), "3 days ago");
     }
 
     #[test]

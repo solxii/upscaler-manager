@@ -77,6 +77,8 @@ export component TopBar inherits Rectangle {
     in property <int> section;
     in property <DeviceInfo> device;
     in property <bool> show-hints: true;
+    // An app update is on offer: a small dot on the Settings button.
+    in property <bool> update-dot;
     // The window's width, given by the window so the bar can choose what fits without
     // depending on its own layout.
     in property <length> avail;
@@ -275,7 +277,7 @@ export component TopBar inherits Rectangle {
         // Settings
         NavItem {
             nav-id: Ids.settings;
-            label: "Settings";
+            label: root.update-dot ? "Settings, an app update is available" : "Settings";
             width: Theme.s(38px);
             height: Theme.control-m;
             y: (parent.height - self.height) / 2;
@@ -284,6 +286,16 @@ export component TopBar inherits Rectangle {
             border-color: Theme.border;
             background: self.hovered ? Theme.surface-2 : Theme.surface;
             MenuIcon { }
+            if root.update-dot: Rectangle {
+                x: parent.width - self.width - 5px;
+                y: 5px;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.rust;
+                border-width: 2px;
+                border-color: Theme.surface;
+            }
         }
     }
 }
