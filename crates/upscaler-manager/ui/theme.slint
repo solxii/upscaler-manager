@@ -53,7 +53,8 @@ export global Theme {
     out property <color> text: dark ? #F4F1EA : #0E0F13;
     out property <color> text-2: dark ? #D6D3CB : #2B2E37;
     out property <color> muted: dark ? #A3A7B3 : #5A5E6B;
-    out property <color> faint: dark ? #6E7280 : #8A8E9A;
+    // Quiet text (placeholders, disabled labels): 4.5:1 or more on bg, surface and surface-2 in both themes.
+    out property <color> faint: dark ? #8A8E9B : #626674;
     out property <color> border: dark ? #2A2D35 : #DDD8CC;
     out property <color> border-2: dark ? #3A3E48 : #C4BEAE;
     // Focus language (keyboard and controller). One near-white (cream) line in the dark theme and
@@ -76,6 +77,43 @@ export global Theme {
     out property <color> good: dark ? #5FD39A : #1E8A5A;
     out property <color> warn: dark ? #FFC46B : #9A6200;
     out property <color> bad: dark ? #FF8D8D : #B3261E;
+
+
+    // Scrim behind a dialog, and the shadow under a raised card.
+    out property <color> scrim: #000000a0;
+    out property <color> shadow: #00000070;
+
+    // Type scale. Every step goes through s(), so it follows the text size setting.
+    // Body text is text-l (14); text-m is for hints and secondary lines; text-xs for tiny captions.
+    out property <length> text-xs: s(11px);
+    out property <length> text-s: s(12px);
+    out property <length> text-m: s(13px);
+    out property <length> text-l: s(14px);
+    out property <length> text-xl: s(15px);
+    out property <length> title-s: s(18px);
+    out property <length> title-m: s(22px);
+    out property <length> title-l: s(28px);
+    out property <length> display: s(36px);
+
+    // Spacing: 4, 8, 12, 16, 24, 32, 48. Not scaled: they are gaps, not text.
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+    out property <length> space-7: 48px;
+
+    // Corners: 4px everywhere, a bigger one while a control is lit, and full round for pills.
+    out property <length> radius: 4px;
+    out property <length> radius-lit: 8px;
+    out property <length> radius-pill: 999px;
+
+    // Control and row heights (scaled).
+    out property <length> control-s: s(34px);
+    out property <length> control-m: s(38px);
+    out property <length> control-l: s(44px);
+    out property <length> row-h: s(56px);
 
     pure public function s(px: length) -> length {
         return px * scale;

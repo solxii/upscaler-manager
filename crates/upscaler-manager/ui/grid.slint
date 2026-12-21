@@ -5,7 +5,7 @@ import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, Recipe, ResultData } from "types.slint";
 import { ResultBanner, BulkStrip } from "results.slint";
-import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
+import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Card } from "widgets.slint";
 
 export component Grid inherits Rectangle {
     in property <[GameItem]> games;
@@ -52,10 +52,10 @@ export component Grid inherits Rectangle {
 
     HorizontalLayout {
         VerticalLayout {
-            padding-top: 12px;
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 4px;
+            padding-top: Theme.space-3;
+            padding-left: Theme.space-1;
+            padding-right: Theme.space-1;
+            spacing: Theme.space-1;
             // The filter row scrolls sideways when the window is narrower than it, so the row
             // never pushes the side panel out of the window.
             filter-strip := RevealFlick {
@@ -67,7 +67,7 @@ export component Grid inherits Rectangle {
                     x: root.edge;
                     y: 6px;
                     width: max(filter-strip.width - 2 * root.edge, self.preferred-width);
-                    height: Theme.s(38px);
+                    height: Theme.control-m;
                     search-placeholder: root.search-placeholder;
                     search <=> root.search;
                     store-label: root.store-label;
@@ -88,7 +88,7 @@ export component Grid inherits Rectangle {
                 }
             }
             if root.bulk-text != "": BulkStrip {
-                height: Theme.s(34px);
+                height: Theme.control-s;
                 inset: root.edge;
                 text: root.bulk-text;
                 value: root.bulk-value;
@@ -105,7 +105,7 @@ export component Grid inherits Rectangle {
                     ti := NavItem {
                         nav-id: g.id;
                         focus-scale: 1.06;
-                        ring-radius: self.lit ? 8px : 4px;
+                        ring-radius: self.lit ? Theme.radius-lit : Theme.radius;
                         label: g.name + ", " + g.badge + ", " + g.store;
                         group: 2;
                         y: 0;
@@ -137,7 +137,7 @@ export component Grid inherits Rectangle {
                         width: parent.width;
                         text: g.name;
                         font-family: Theme.sans;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                         color: ti.lit ? Theme.text : Theme.text-2;
                         overflow: elide;
                         animate color {
@@ -150,7 +150,7 @@ export component Grid inherits Rectangle {
                         width: parent.width;
                         text: g.store;
                         font-family: Theme.sans;
-                        font-size: Theme.s(12px);
+                        font-size: Theme.text-s;
                         color: Theme.muted;
                         overflow: elide;
                     }
@@ -168,7 +168,7 @@ export component Grid inherits Rectangle {
             }
             VerticalLayout {
                 padding: 22px;
-                spacing: 14px;
+                spacing: Theme.space-3;
                 MonoLabel {
                     raw: root.sel.runtime;
                 }
@@ -177,7 +177,7 @@ export component Grid inherits Rectangle {
                     wrap: word-wrap;
                     font-family: Theme.sans;
                     font-weight: 600;
-                    font-size: Theme.s(26px);
+                    font-size: Theme.title-l;
                     color: Theme.text;
                 }
                 HorizontalLayout {
@@ -186,35 +186,26 @@ export component Grid inherits Rectangle {
                     for tg in root.tags: Tag {
                         text: tg.text;
                         kind: tg.kind;
-                        font: Theme.s(12px);
+                        font: Theme.text-s;
                         pad-x: 8px;
                         pad-y: 3px;
                     }
                 }
-                Rectangle {
-                    height: rb.preferred-height + 24px;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    border-radius: 4px;
+                Card {
                     accessible-role: text;
                     accessible-label: "Recipe for this device. " + root.recipe-line;
-                    rb := VerticalLayout {
-                        padding: 12px;
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        spacing: 3px;
-                        MonoLabel {
-                            raw: "Recipe for this device";
-                            font-size: Theme.s(11px);
-                        }
-                        Text {
-                            text: root.recipe-line;
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.s(14px);
-                            color: Theme.text;
-                        }
+                    inset: Theme.space-3;
+                    gap: 3px;
+                    MonoLabel {
+                        raw: "Recipe for this device";
+                        font-size: Theme.text-xs;
+                    }
+                    Text {
+                        text: root.recipe-line;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.text;
                     }
                 }
                 RevealFlick {
@@ -223,15 +214,15 @@ export component Grid inherits Rectangle {
                     fcol := VerticalLayout {
                         y: 0px;
                         height: self.preferred-height;
-                        spacing: 14px;
+                        spacing: Theme.space-3;
                         alignment: start;
                         width: parent.width - 4px;
                 for r[i] in root.rows: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Theme.space-1;
                     Text {
                         text: r.label;
                         font-family: Theme.sans;
-                        font-size: Theme.s(12px);
+                        font-size: Theme.text-s;
                         color: Theme.muted;
                     }
                     NavItem {
@@ -239,18 +230,18 @@ export component Grid inherits Rectangle {
                         group: 7;
                         label: r.label + ": " + r.value;
                         description: "Open the settings for this game";
-                        height: Theme.s(38px);
-                        border-radius: 4px;
+                        height: Theme.control-m;
+                        border-radius: Theme.radius;
                         border-width: 1px;
                         border-color: Theme.border;
                         background: self.hovered ? Theme.surface-2 : Theme.surface;
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                            padding-left: Theme.space-3;
+                            padding-right: Theme.space-3;
                             Text {
                                 text: r.value;
                                 font-family: Theme.sans;
-                                font-size: Theme.s(14px);
+                                font-size: Theme.text-l;
                                 color: Theme.text;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -262,38 +253,31 @@ export component Grid inherits Rectangle {
                         }
                     }
                 }
-                Rectangle {
-                    height: dl.preferred-height + 24px;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    border-radius: 4px;
+                Card {
                     accessible-role: text;
                     accessible-label: root.doctor-line + ". " + root.driver-line;
-                    dl := VerticalLayout {
-                        padding: 12px;
+                    inset: Theme.space-3;
+                    gap: 6px;
+                    HorizontalLayout {
                         spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            alignment: start;
-                            CheckMark {
-                                tint: Theme.good;
-                                y: 3px;
-                            }
-                            Text {
-                                text: root.doctor-line;
-                                font-family: Theme.sans;
-                                font-size: Theme.s(13px);
-                                color: Theme.text-2;
-                            }
+                        alignment: start;
+                        CheckMark {
+                            tint: Theme.good;
+                            y: 3px;
                         }
                         Text {
-                            text: root.driver-line;
-                            wrap: word-wrap;
+                            text: root.doctor-line;
                             font-family: Theme.sans;
-                            font-size: Theme.s(13px);
-                            color: Theme.muted;
+                            font-size: Theme.text-m;
+                            color: Theme.text-2;
                         }
+                    }
+                    Text {
+                        text: root.driver-line;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-m;
+                        color: Theme.muted;
                     }
                 }
                     }
@@ -302,7 +286,7 @@ export component Grid inherits Rectangle {
                     r: root.result;
                 }
                 Rectangle {
-                    height: Theme.s(44px);
+                    height: Theme.control-l;
                     SplitButton {
                         text: root.primary;
                         main-id: Ids.side-main;
@@ -310,7 +294,7 @@ export component Grid inherits Rectangle {
                         show-pad: false;
                         busy: root.busy;
                         progress: root.progress;
-                        font: Theme.s(15px);
+                        font: Theme.text-xl;
                         description: "Main action for " + root.sel.name;
                         expanded: root.menu-open;
                     }
@@ -331,7 +315,7 @@ export component Grid inherits Rectangle {
                         t := Text {
                             text: "Customise";
                             font-family: Theme.sans;
-                            font-size: Theme.s(13px);
+                            font-size: Theme.text-m;
                             color: Theme.cobalt;
                             vertical-alignment: center;
                         }

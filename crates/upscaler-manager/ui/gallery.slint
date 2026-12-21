@@ -5,7 +5,7 @@ import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem, ResultData } from "types.slint";
 import { ResultBanner } from "results.slint";
-import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron } from "widgets.slint";
+import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card } from "widgets.slint";
 
 export component Gallery inherits Rectangle {
     in property <[GameItem]> games;
@@ -84,16 +84,16 @@ export component Gallery inherits Rectangle {
             Text {
                 text: root.empty-text;
                 font-family: Theme.sans;
-                font-size: Theme.s(18px);
+                font-size: Theme.title-s;
                 color: Theme.muted;
             }
         }
         if !root.empty: hero := HorizontalLayout {
             vertical-stretch: 1;
-            padding-top: 24px;
-            padding-left: 48px;
-            padding-right: 48px;
-            padding-bottom: 12px;
+            padding-top: Theme.space-5;
+            padding-left: Theme.space-7;
+            padding-right: Theme.space-7;
+            padding-bottom: Theme.space-3;
             spacing: 40px;
             Rectangle {
               horizontal-stretch: 1;
@@ -107,17 +107,17 @@ export component Gallery inherits Rectangle {
                 x: (1 - root.settle) * -28px;
                 opacity: root.arrive;
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-2;
                     alignment: start;
                     MonoLabel {
                         raw: root.hero.runtime;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                         vertical-alignment: center;
                     }
                     if root.update-ready: Badge {
                         text: "Update available";
                         kind: 2;
-                        font: Theme.s(13px);
+                        font: Theme.text-m;
                         pad-x: 8px;
                     }
                 }
@@ -132,50 +132,41 @@ export component Gallery inherits Rectangle {
                     accessible-role: text;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.space-2;
                     alignment: start;
                     for tg in root.tags: Tag {
                         text: tg.text;
                         kind: tg.kind;
                     }
                 }
-                Rectangle {
+                Card {
                     horizontal-stretch: 1;
-                    height: rc.preferred-height + 32px;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    border-radius: 4px;
                     accessible-role: text;
                     accessible-label: root.recipe.title + ". " + root.recipe.line + ". " + root.recipe.detail;
-                    rc := VerticalLayout {
-                        padding: 16px;
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        spacing: 6px;
-                        MonoLabel {
-                            raw: root.recipe.title;
-                        }
-                        Text {
-                            text: root.recipe.line;
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.s(17px);
-                            color: Theme.text;
-                        }
-                        Text {
-                            text: root.recipe.detail;
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.s(14px);
-                            color: Theme.muted;
-                        }
+                    inset: Theme.space-4;
+                    gap: 6px;
+                    MonoLabel {
+                        raw: root.recipe.title;
+                    }
+                    Text {
+                        text: root.recipe.line;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.title-s;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.recipe.detail;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.muted;
                     }
                 }
                 Rectangle {
-                    height: Theme.s(56px);
+                    height: Theme.row-h;
                     HorizontalLayout {
-                        spacing: 14px;
+                        spacing: Theme.space-3;
                         alignment: start;
                         SplitButton {
                             width: Theme.s(300px);
@@ -191,9 +182,9 @@ export component Gallery inherits Rectangle {
                             nav-id: Ids.hero-customise;
                             label: "Customise " + root.hero.name;
                             width: Theme.s(170px);
-                            height: Theme.s(56px);
+                            height: Theme.row-h;
                             focus-scale: 1.03;
-                            border-radius: 4px;
+                            border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
                             background: self.hovered ? Theme.surface-2 : Theme.surface;
@@ -203,7 +194,7 @@ export component Gallery inherits Rectangle {
                                     text: "Customise";
                                     font-family: Theme.sans;
                                     font-weight: 600;
-                                    font-size: Theme.s(17px);
+                                    font-size: Theme.title-s;
                                     color: Theme.text;
                                     vertical-alignment: center;
                                 }
@@ -233,7 +224,7 @@ export component Gallery inherits Rectangle {
                     title: root.hero.short;
                     tint: root.hero.bg;
                     ink: root.hero.fg;
-                    font: Theme.s(30px);
+                    font: Theme.title-l;
                     source: root.hero.cover;
                     has-source: root.hero.has-cover;
                     pad: 22px;
@@ -248,7 +239,7 @@ export component Gallery inherits Rectangle {
                     title: root.prev.short;
                     tint: root.prev.bg;
                     ink: root.prev.fg;
-                    font: Theme.s(30px);
+                    font: Theme.title-l;
                     source: root.prev.cover;
                     has-source: root.prev.has-cover;
                     pad: 22px;
@@ -260,24 +251,24 @@ export component Gallery inherits Rectangle {
         // Strip: its own height, never stretched; the hero above takes what is left.
         VerticalLayout {
             vertical-stretch: 0;
-            padding-left: 48px;
-            padding-right: 48px;
-            padding-bottom: 16px;
-            spacing: 12px;
+            padding-left: Theme.space-7;
+            padding-right: Theme.space-7;
+            padding-bottom: Theme.space-4;
+            spacing: Theme.space-3;
             HorizontalLayout {
-                spacing: 12px;
+                spacing: Theme.space-3;
                 Text {
                     text: root.updates-only ? "Games with an update" : root.installed-only ? "Installed games" : "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
-                    font-size: Theme.s(18px);
+                    font-size: Theme.title-s;
                     color: Theme.text;
                     vertical-alignment: center;
                 }
                 Text {
                     text: root.found;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
@@ -365,7 +356,7 @@ export component Gallery inherits Rectangle {
                             height: root.tile-h + 2 * root.lead;
                         ti := NavItem {
                             nav-id: g.id;
-                            ring-radius: self.lit ? 8px : 4px;
+                            ring-radius: self.lit ? Theme.radius-lit : Theme.radius;
                             label: g.name + ", " + g.badge;
                             group: 1;
                             ring-width: 0px;
@@ -410,7 +401,7 @@ export component Gallery inherits Rectangle {
                             text: g.name;
                             horizontal-alignment: center;
                             font-family: Theme.sans;
-                            font-size: Theme.s(13px);
+                            font-size: Theme.text-m;
                             color: parent.chosen ? Theme.text : Theme.text-2;
                             overflow: elide;
                             animate color {

@@ -16,7 +16,7 @@ component Cell inherits Rectangle {
         width: parent.width - 20px;
         text: root.text;
         font-family: root.mono ? Theme.mono : Theme.sans;
-        font-size: root.mono ? Theme.s(12px) : Theme.s(14px);
+        font-size: root.mono ? Theme.text-s : Theme.text-l;
         color: root.tint;
         vertical-alignment: center;
         overflow: elide;
@@ -53,10 +53,10 @@ export component ListView inherits Rectangle {
     property <length> w-action: Theme.s(150px);
 
     VerticalLayout {
-        padding: 18px;
+        padding: Theme.space-4;
         padding-left: 28px;
         padding-right: 28px;
-        spacing: 16px;
+        spacing: Theme.space-4;
         FilterBar {
             search-placeholder: root.search-placeholder;
             search <=> root.search;
@@ -90,7 +90,7 @@ export component ListView inherits Rectangle {
             }
         }
         if root.bulk-text != "": BulkStrip {
-            height: Theme.s(34px);
+            height: Theme.control-s;
             text: root.bulk-text;
             value: root.bulk-value;
         }
@@ -98,14 +98,14 @@ export component ListView inherits Rectangle {
             background: Theme.panel;
             border-width: 1px;
             border-color: Theme.border;
-            border-radius: 4px;
+            border-radius: Theme.radius;
             clip: true;
             accessible-role: table;
             accessible-label: "Games";
             VerticalLayout {
                 // Header
                 Rectangle {
-                    height: Theme.s(38px);
+                    height: Theme.control-m;
                     HorizontalLayout {
                         Rectangle {
                             width: root.w-check;
@@ -117,7 +117,7 @@ export component ListView inherits Rectangle {
                             MonoLabel {
                                 x: 14px;
                                 raw: h;
-                                font-size: Theme.s(12px);
+                                font-size: Theme.text-s;
                                 vertical-alignment: center;
                             }
                         }
@@ -129,7 +129,7 @@ export component ListView inherits Rectangle {
                                 raw: "Action";
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
-                                font-size: Theme.s(12px);
+                                font-size: Theme.text-s;
                             }
                         }
                     }
@@ -146,10 +146,12 @@ export component ListView inherits Rectangle {
                         y: i * root.row-h;
                         height: root.row-h;
                         width: parent.width;
-                        // Focus on any control in the row: a raised row and a 3px accent bar
-                        // on its left edge (no outline round the whole row).
+                        // Two looks that differ on purpose. Ticked: the raised fill and a 3px accent
+                        // bar on the left edge. Focus on any control in the row (and not ticked): a
+                        // lighter fill and a 3px bar in the focus colour; the control itself shows
+                        // the focus line. Ticked and focused: raised, accent bar, and the line.
                         property <bool> row-lit: Nav.ring && Nav.focus-id >= 2000 + i * 4 && Nav.focus-id <= 2003 + i * 4;
-                        background: self.row-lit ? Theme.raised : g.checked ? Theme.inset : transparent;
+                        background: g.checked ? Theme.raised : self.row-lit ? Theme.surface-2 : transparent;
                         animate background {
                             duration: Motion.effect;
                             easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
@@ -162,8 +164,8 @@ export component ListView inherits Rectangle {
                         Rectangle {
                             width: 3px;
                             x: 0;
-                            background: Theme.rust;
-                            opacity: parent.row-lit ? 1 : 0;
+                            background: g.checked ? Theme.chosen : Theme.focus;
+                            opacity: g.checked || parent.row-lit ? 1 : 0;
                             animate opacity {
                                 duration: Motion.effect;
                                 easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
@@ -186,9 +188,9 @@ export component ListView inherits Rectangle {
                                     Rectangle {
                                         width: 16px;
                                         height: 16px;
-                                        border-radius: 4px;
+                                        border-radius: Theme.radius;
                                         border-width: 1.5px;
-                                        border-color: g.checked ? Theme.rust : Theme.border-2;
+                                        border-color: g.checked ? Theme.rust : Theme.control-border;
                                         background: g.checked ? Theme.rust : transparent;
                                         if g.checked: CheckMark {
                                             tint: Theme.on-accent;
@@ -208,7 +210,7 @@ export component ListView inherits Rectangle {
                                 background: self.hovered && !self.lit ? Theme.surface-2 : transparent;
                                 HorizontalLayout {
                                     padding-left: 14px;
-                                    spacing: 12px;
+                                    spacing: Theme.space-3;
                                     Cover {
                                         width: Theme.s(28px);
                                         height: Theme.s(40px);
@@ -222,7 +224,7 @@ export component ListView inherits Rectangle {
                                         text: g.name;
                                         font-family: Theme.sans;
                                         font-weight: 600;
-                                        font-size: Theme.s(14px);
+                                        font-size: Theme.text-l;
                                         color: Theme.text;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -256,7 +258,7 @@ export component ListView inherits Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     text: g.badge;
                                     kind: g.badge-kind;
-                                    font: Theme.s(12px);
+                                    font: Theme.text-s;
                                     pad-x: 9px;
                                     pad-y: 3px;
                                 }
@@ -267,10 +269,10 @@ export component ListView inherits Rectangle {
                                     x: parent.width - self.width - 14px;
                                     y: (parent.height - self.height) / 2;
                                     width: Theme.s(110px) + 28px;
-                                    height: Theme.s(32px);
+                                    height: Theme.control-s;
                                     border-width: 1px;
                                     border-color: Theme.border;
-                                    border-radius: 4px;
+                                    border-radius: Theme.radius;
                                     background: Theme.surface;
                                     clip: true;
                                     act := NavItem {
@@ -285,7 +287,7 @@ export component ListView inherits Rectangle {
                                         at := Text {
                                             text: g.action;
                                             font-family: Theme.sans;
-                                            font-size: Theme.s(13px);
+                                            font-size: Theme.text-m;
                                             color: Theme.text;
                                             horizontal-alignment: center;
                                             vertical-alignment: center;

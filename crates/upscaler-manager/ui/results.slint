@@ -5,7 +5,7 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { ResultData, ToastData, ResultsData } from "types.slint";
-import { Btn, Tag, Appear, Nav } from "widgets.slint";
+import { Btn, Tag, Appear, Nav, DialogShell, DialogActions } from "widgets.slint";
 
 // A round mark for how it went: 1 done, 2 warning, 3 problem, 4 plain note.
 component KindIcon inherits Rectangle {
@@ -18,7 +18,7 @@ component KindIcon inherits Rectangle {
         text: root.kind == 1 ? "\u{2713}" : root.kind == 2 ? "!" : root.kind == 3 ? "\u{D7}" : "i";
         font-family: Theme.sans;
         font-weight: 600;
-        font-size: Theme.s(12px);
+        font-size: Theme.text-s;
         color: Theme.on-accent;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -33,16 +33,16 @@ export component ResultBanner inherits Rectangle {
     background: Theme.tag-bg(root.r.kind);
     border-width: 1px;
     border-color: Theme.tag-fg(root.r.kind).with-alpha(0.45);
-    border-radius: 4px;
+    border-radius: Theme.radius;
     accessible-role: AccessibleRole.groupbox;
     accessible-label: (root.r.kind == 3 ? "Problem: " : root.r.kind == 2 ? "Note: " : "Done: ") + root.r.text;
     col := VerticalLayout {
-        padding: 12px;
+        padding: Theme.space-3;
         padding-left: 14px;
         padding-right: 14px;
-        spacing: 10px;
+        spacing: Theme.space-2;
         HorizontalLayout {
-            spacing: 10px;
+            spacing: Theme.space-2;
             VerticalLayout {
                 alignment: start;
                 KindIcon {
@@ -54,13 +54,13 @@ export component ResultBanner inherits Rectangle {
                 text: root.r.text;
                 wrap: word-wrap;
                 font-family: Theme.sans;
-                font-size: Theme.s(14px);
+                font-size: Theme.text-l;
                 color: Theme.text;
                 accessible-role: AccessibleRole.text;
             }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.space-2;
             alignment: start;
             if root.r.action != "": Btn {
                 nav-id: Ids.result-action;
@@ -87,7 +87,7 @@ export component ResultBanner inherits Rectangle {
             text: root.r.details;
             wrap: word-wrap;
             font-family: Theme.mono;
-            font-size: Theme.s(12px);
+            font-size: Theme.text-s;
             color: Theme.text-2;
             accessible-role: AccessibleRole.text;
         }
@@ -118,9 +118,9 @@ export component Toast inherits Rectangle {
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border-2;
-            border-radius: 6px;
+            border-radius: Theme.radius;
             drop-shadow-blur: 18px;
-            drop-shadow-color: #00000070;
+            drop-shadow-color: Theme.shadow;
             drop-shadow-offset-y: 4px;
             TouchArea {
                 mouse-cursor: pointer;
@@ -131,8 +131,8 @@ export component Toast inherits Rectangle {
             row := HorizontalLayout {
                 padding: Theme.s(12px);
                 padding-left: 14px;
-                padding-right: 12px;
-                spacing: 12px;
+                padding-right: Theme.space-3;
+                spacing: Theme.space-3;
                 VerticalLayout {
                     alignment: center;
                     KindIcon {
@@ -144,7 +144,7 @@ export component Toast inherits Rectangle {
                     text: root.t.text;
                     wrap: word-wrap;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.text;
                     vertical-alignment: center;
                 }
@@ -175,7 +175,7 @@ export component BulkStrip inherits Rectangle {
         Text {
             text: root.text;
             font-family: Theme.sans;
-            font-size: Theme.s(13px);
+            font-size: Theme.text-m;
             color: Theme.text-2;
             overflow: elide;
             accessible-role: AccessibleRole.text;
@@ -199,118 +199,75 @@ export component BulkStrip inherits Rectangle {
 }
 
 // How each game of a batch went.
-export component ResultsDialog inherits Rectangle {
+export component ResultsDialog inherits DialogShell {
     in property <ResultsData> data;
-    background: #000000a0;
-    property <float> t: 0;
-    animate t {
-        duration: Motion.enter;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
-    }
-    init => {
-        self.t = 1;
-    }
-    opacity: self.t;
-    TouchArea { }
-    card := Rectangle {
-        transform-scale: 0.96 + 0.04 * root.t;
-        width: min(620px, root.width - 32px);
-        height: col.preferred-height;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border-2;
-        border-radius: 6px;
-        accessible-role: AccessibleRole.groupbox;
-        accessible-label: root.data.title;
-        col := VerticalLayout {
-            padding: 24px;
-            spacing: 14px;
-            VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: root.data.title;
-                    font-family: Theme.sans;
-                    font-weight: 600;
-                    font-size: Theme.s(22px);
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.data.summary;
-                    font-family: Theme.sans;
-                    font-size: Theme.s(14px);
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-            }
-            Rectangle {
-                background: Theme.inset;
-                border-radius: 4px;
-                height: min(max(Theme.s(120px), root.height - 260px), list.preferred-height + 12px);
-                Flickable {
-                    x: 0;
-                    y: 6px;
-                    height: parent.height - 12px;
-                    content-height: list.preferred-height;
-                    interactive: true;
-                    accessible-role: AccessibleRole.list;
-                    accessible-label: "How each game went";
-                    list := VerticalLayout {
-                        width: parent.width;
-                        height: self.preferred-height;
-                        spacing: 2px;
-                        for g in root.data.rows: Rectangle {
-                            height: item.preferred-height + 14px;
-                            accessible-role: AccessibleRole.text;
-                            accessible-label: g.name + (g.ok ? ": done" : ": failed. ") + g.reason;
-                            item := VerticalLayout {
-                                padding-top: 7px;
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                spacing: 3px;
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: g.name;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.s(14px);
-                                        color: Theme.text;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                    Tag {
-                                        text: g.ok ? "Done" : "Failed";
-                                        kind: g.ok ? 1 : 3;
-                                        upper: true;
-                                        font: Theme.s(11px);
-                                        pad-x: 8px;
-                                        pad-y: 2px;
-                                    }
-                                }
-                                if g.reason != "": Text {
-                                    text: g.reason;
-                                    wrap: word-wrap;
-                                    font-family: Theme.sans;
-                                    font-size: Theme.s(13px);
-                                    color: Theme.muted;
-                                }
+    title: root.data.title;
+    summary: root.data.summary;
+    card-width: 620px;
+    Rectangle {
+        background: Theme.inset;
+        border-radius: Theme.radius;
+        height: min(max(Theme.s(120px), root.height - 260px), list.preferred-height + 12px);
+        Flickable {
+            x: 0;
+            y: 6px;
+            height: parent.height - 12px;
+            content-height: list.preferred-height;
+            interactive: true;
+            accessible-role: AccessibleRole.list;
+            accessible-label: "How each game went";
+            list := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 2px;
+                for g in root.data.rows: Rectangle {
+                    height: item.preferred-height + 14px;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: g.name + (g.ok ? ": done" : ": failed. ") + g.reason;
+                    item := VerticalLayout {
+                        padding-top: 7px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: Theme.space-2;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: g.name;
+                                font-family: Theme.sans;
+                                font-size: Theme.text-l;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
+                            Tag {
+                                text: g.ok ? "Done" : "Failed";
+                                kind: g.ok ? 1 : 3;
+                                upper: true;
+                                font: Theme.text-xs;
+                                pad-x: 8px;
+                                pad-y: 2px;
+                            }
+                        }
+                        if g.reason != "": Text {
+                            text: g.reason;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.text-m;
+                            color: Theme.muted;
                         }
                     }
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                padding-top: 4px;
-                Btn {
-                    nav-id: Ids.results-close;
-                    text: "Close";
-                    kind: 1;
-                    pad: 22px;
-                    font: Theme.s(15px);
-                }
-            }
+        }
+    }
+    DialogActions {
+        Btn {
+            nav-id: Ids.results-close;
+            text: "Close";
+            kind: 1;
+            pad: 22px;
+            font: Theme.text-xl;
         }
     }
 }

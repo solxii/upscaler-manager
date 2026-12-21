@@ -7,33 +7,7 @@ import { Ids } from "ids.slint";
 import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData, ResultData } from "types.slint";
 import { Choices } from "choices.slint";
 import { ResultBanner } from "results.slint";
-import { NavItem, MonoLabel, Cover, Tag, Btn, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
-
-component Card inherits Rectangle {
-    in property <string> title;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    border-radius: 4px;
-    height: col.preferred-height;
-    accessible-role: groupbox;
-    accessible-label: title;
-    col := VerticalLayout {
-        padding: 16px;
-        padding-left: 18px;
-        padding-right: 18px;
-        spacing: 10px;
-        alignment: start;
-        Text {
-            text: root.title;
-            font-family: Theme.sans;
-            font-weight: 600;
-            font-size: Theme.s(16px);
-            color: Theme.text;
-        }
-        @children
-    }
-}
+import { NavItem, MonoLabel, Cover, Tag, Btn, Card, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
 
 export component GamePage inherits Rectangle {
     in property <GameItem> game;
@@ -69,9 +43,9 @@ export component GamePage inherits Rectangle {
                 background: Theme.border;
             }
             hd := HorizontalLayout {
-                padding: 16px;
-                padding-left: 48px;
-                padding-right: 48px;
+                padding: Theme.space-4;
+                padding-left: Theme.space-7;
+                padding-right: Theme.space-7;
                 spacing: 20px;
                 VerticalLayout {
                     alignment: start;
@@ -101,25 +75,25 @@ export component GamePage inherits Rectangle {
                     spacing: 5px;
                     MonoLabel {
                         raw: root.subtitle;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                     }
                     Text {
                         text: root.game.name;
                         font-family: Theme.sans;
                         font-weight: 600;
-                        font-size: Theme.s(36px);
+                        font-size: Theme.display;
                         letter-spacing: -0.5px;
                         color: Theme.text;
                         overflow: elide;
                         accessible-role: text;
                     }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Theme.space-2;
                         alignment: start;
                         for tg in root.tags: Tag {
                             text: tg.text;
                             kind: tg.kind;
-                            font: Theme.s(12px);
+                            font: Theme.text-s;
                             pad-x: 9px;
                             pad-y: 3px;
                         }
@@ -132,11 +106,11 @@ export component GamePage inherits Rectangle {
                         height: il.preferred-height + 14px;
                         width: il.preferred-width + 28px;
                         background: Theme.surface-2;
-                        border-radius: 4px;
+                        border-radius: Theme.radius;
                         il := Text {
                             text: root.installed-label;
                             font-family: Theme.sans;
-                            font-size: Theme.s(14px);
+                            font-size: Theme.text-l;
                             color: Theme.text-2;
                         }
                     }
@@ -176,10 +150,10 @@ export component GamePage inherits Rectangle {
                     y: 4px;
                     x: 4px;
                     width: parent.width - 16px;
-                    spacing: 8px;
+                    spacing: Theme.space-2;
                     HorizontalLayout {
-                        spacing: 12px;
-                        padding-bottom: 4px;
+                        spacing: Theme.space-3;
+                        padding-bottom: Theme.space-1;
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 3px;
@@ -187,7 +161,7 @@ export component GamePage inherits Rectangle {
                                 text: "Install settings";
                                 font-family: Theme.sans;
                                 font-weight: 600;
-                                font-size: Theme.s(17px);
+                                font-size: Theme.title-s;
                                 color: Theme.text;
                                 accessible-role: text;
                             }
@@ -195,7 +169,7 @@ export component GamePage inherits Rectangle {
                                 text: root.origin;
                                 wrap: word-wrap;
                                 font-family: Theme.sans;
-                                font-size: Theme.s(13px);
+                                font-size: Theme.text-m;
                                 color: Theme.muted;
                             }
                         }
@@ -219,7 +193,7 @@ export component GamePage inherits Rectangle {
                         text: "Upscaler files";
                         font-family: Theme.sans;
                         font-weight: 600;
-                        font-size: Theme.s(17px);
+                        font-size: Theme.title-s;
                         color: Theme.text;
                         accessible-role: text;
                     }
@@ -227,19 +201,19 @@ export component GamePage inherits Rectangle {
                         text: root.swaps-note;
                         wrap: word-wrap;
                         font-family: Theme.sans;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                         color: Theme.muted;
                     }
                     for w in root.swaps: Rectangle {
-                        height: Theme.s(58px);
+                        height: Theme.row-h;
                         background: Theme.surface;
-                        border-radius: 4px;
+                        border-radius: Theme.radius;
                         accessible-role: groupbox;
                         accessible-label: w.title + ". " + w.detail;
                         HorizontalLayout {
-                            padding-left: 18px;
+                            padding-left: Theme.space-4;
                             padding-right: 10px;
-                            spacing: 10px;
+                            spacing: Theme.space-2;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
@@ -247,14 +221,14 @@ export component GamePage inherits Rectangle {
                                 Text {
                                     text: w.title;
                                     font-family: Theme.mono;
-                                    font-size: Theme.s(14px);
+                                    font-size: Theme.text-l;
                                     color: Theme.text;
                                     overflow: elide;
                                 }
                                 Text {
                                     text: w.detail;
                                     font-family: Theme.sans;
-                                    font-size: Theme.s(12px);
+                                    font-size: Theme.text-s;
                                     color: Theme.muted;
                                     overflow: elide;
                                 }
@@ -283,7 +257,7 @@ export component GamePage inherits Rectangle {
                 y: 20px;
                 width: parent.side-w;
                 height: parent.height - 34px;
-                spacing: 14px;
+                spacing: Theme.space-3;
                 // The cards scroll with the wheel when the window is short; the main button
                 // below always stays in view.
                 Flickable {
@@ -292,12 +266,12 @@ export component GamePage inherits Rectangle {
                         y: 0px;
                         height: self.preferred-height;
                         width: parent.width;
-                        spacing: 14px;
+                        spacing: Theme.space-3;
                         alignment: start;
                 Card {
                     title: "Health";
                     for c in root.checks: HorizontalLayout {
-                        spacing: 10px;
+                        spacing: Theme.space-2;
                         alignment: start;
                         accessible-role: text;
                         accessible-label: (c.note ? "Note: " : c.ok ? "OK: " : "Problem: ") + c.text;
@@ -305,7 +279,7 @@ export component GamePage inherits Rectangle {
                             width: 18px;
                             height: 18px;
                             y: 1px;
-                            border-radius: 9px;
+                            border-radius: Theme.radius-pill;
                             // A note is neutral: a muted dot, not a tick or a warning.
                             background: c.note ? Theme.surface-2 : c.ok ? Theme.good : Theme.warn;
                             if c.note: Rectangle {
@@ -313,14 +287,14 @@ export component GamePage inherits Rectangle {
                                 height: 6px;
                                 x: 6px;
                                 y: 6px;
-                                border-radius: 3px;
+                                border-radius: Theme.radius;
                                 background: Theme.muted;
                             }
                             if !c.note: Text {
                                 text: c.ok ? "\u{2713}" : "!";
                                 font-family: Theme.sans;
                                 font-weight: 600;
-                                font-size: 11px;
+                                font-size: Theme.text-xs;
                                 color: Theme.on-accent;
                             }
                         }
@@ -328,7 +302,7 @@ export component GamePage inherits Rectangle {
                             text: c.text;
                             wrap: word-wrap;
                             font-family: Theme.sans;
-                            font-size: Theme.s(14px);
+                            font-size: Theme.text-l;
                             color: Theme.text-2;
                         }
                     }
@@ -339,14 +313,14 @@ export component GamePage inherits Rectangle {
                         text: root.files;
                         wrap: word-wrap;
                         font-family: Theme.mono;
-                        font-size: Theme.s(12px);
+                        font-size: Theme.text-s;
                         color: Theme.text-2;
                     }
                     Text {
                         text: root.files-note;
                         wrap: word-wrap;
                         font-family: Theme.sans;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                         color: Theme.muted;
                     }
                 }
@@ -355,7 +329,7 @@ export component GamePage inherits Rectangle {
                 // Anti-cheat: the warning sits right above the button it is about.
                 if root.anti-name != "": Rectangle {
                     background: Theme.tag-bg(2);
-                    border-radius: 4px;
+                    border-radius: Theme.radius;
                     height: band.preferred-height + 20px;
                     accessible-role: text;
                     accessible-label: band.text;
@@ -367,7 +341,7 @@ export component GamePage inherits Rectangle {
                         wrap: word-wrap;
                         font-family: Theme.sans;
                         font-weight: 600;
-                        font-size: Theme.s(14px);
+                        font-size: Theme.text-l;
                         color: Theme.tag-fg(2);
                     }
                 }
@@ -375,7 +349,7 @@ export component GamePage inherits Rectangle {
                     // Room under the button for the progress bar and its words while it runs.
                     height: Theme.s(58px) + (root.busy ? 30px : 0px);
                     SplitButton {
-                        height: Theme.s(58px);
+                        height: Theme.row-h;
                         secondary: root.anti-name != "";
                         text: root.primary;
                         main-id: Ids.game-main;
@@ -391,7 +365,7 @@ export component GamePage inherits Rectangle {
                         width: parent.width;
                         text: root.progress-text;
                         font-family: Theme.sans;
-                        font-size: Theme.s(12px);
+                        font-size: Theme.text-s;
                         color: Theme.muted;
                         overflow: elide;
                     }

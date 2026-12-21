@@ -1,209 +1,147 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // The install confirmation for the games ticked in the list view.
-import { Theme, Motion } from "theme.slint";
+import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
 import { BulkData } from "types.slint";
-import { Btn, NavItem, Tag, CheckMark, RevealFlick } from "widgets.slint";
+import { Btn, Tag, RevealFlick, DialogShell, DialogActions, PickerRow } from "widgets.slint";
 import { Choices, SetupRow } from "choices.slint";
 
-export component BulkDialog inherits Rectangle {
+export component BulkDialog inherits DialogShell {
     in property <BulkData> data;
-    background: #000000a0;
-    // The scrim fades in and the card grows from 0.96 as it fades in. It closes at once.
-    property <float> t: 0;
-    animate t {
-        duration: Motion.enter;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
-    }
-    init => {
-        self.t = 1;
-    }
-    opacity: self.t;
-    // Clicks outside the card do nothing: it closes with its buttons or Escape.
-    TouchArea { }
-    card := Rectangle {
-        transform-scale: 0.96 + 0.04 * root.t;
-        width: min(660px, root.width - 32px);
-        height: col.preferred-height;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border-2;
-        border-radius: 6px;
-        accessible-role: groupbox;
-        accessible-label: root.data.title;
-        col := VerticalLayout {
-            padding: 24px;
-            spacing: 14px;
-            VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: root.data.title;
-                    font-family: Theme.sans;
-                    font-weight: 600;
-                    font-size: Theme.s(22px);
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.data.summary;
-                    font-family: Theme.sans;
-                    font-size: Theme.s(14px);
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                }
-            }
-            Rectangle {
-                background: Theme.inset;
-                border-radius: 4px;
-                height: min(Theme.s(144px), root.data.games.length * Theme.s(30px) + 12px);
-                Flickable {
-                    x: 0;
-                    y: 6px;
-                    height: parent.height - 12px;
-                    content-height: root.data.games.length * Theme.s(30px);
-                    interactive: true;
-                    accessible-role: list;
-                    accessible-label: "Games to set up";
-                    for g[i] in root.data.games: Rectangle {
-                        y: i * Theme.s(30px);
-                        height: Theme.s(30px);
-                        width: parent.width;
-                        accessible-role: text;
-                        accessible-label: g.name + ": " + g.kind + (g.note != "" ? ". " + g.note : "");
-                        HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 10px;
-                            Text {
-                                horizontal-stretch: 1;
-                                text: g.name;
-                                font-family: Theme.sans;
-                                font-size: Theme.s(14px);
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            if g.note != "": Text {
-                                text: g.note;
-                                font-family: Theme.sans;
-                                font-size: Theme.s(12px);
-                                color: Theme.tag-fg(3);
-                                vertical-alignment: center;
-                            }
-                            Tag {
-                                text: g.kind;
-                                kind: g.kind-tone;
-                                upper: true;
-                                font: Theme.s(11px);
-                                pad-x: 8px;
-                                pad-y: 2px;
-                                y: (parent.height - self.height) / 2;
-                            }
-                        }
-                    }
-                }
-            }
-            RevealFlick {
-                group: 5;
-                // Whatever is left of the window; the choices scroll inside it.
-                height: min(body.preferred-height + 4px, max(Theme.s(110px), root.height - 32px - 48px - Theme.s(380px)));
-                content-height: body.preferred-height + 4px;
-                interactive: false;
-                body := VerticalLayout {
-                    y: 2px;
-                    height: self.preferred-height;
-                    width: parent.width;
-                    spacing: 8px;
-                    SetupRow {
-                        group: 5;
-                        nav-id: Ids.bulk-setup;
-                        title: "Setup";
-                        value: root.data.setup;
-                        trailing: root.data.picker-open ? "Close \u{25B4}" : "Change \u{25BE}";
-                        open: root.data.picker-open;
-                    }
-                    if root.data.picker-open: Rectangle {
-                        background: Theme.inset;
-                        border-radius: 4px;
-                        height: pcol.preferred-height;
-                        pcol := VerticalLayout {
-                            padding: 6px;
-                            spacing: 2px;
-                            for r in root.data.recipes: NavItem {
-                                nav-id: r.id;
-                                group: 5;
-                                label: r.label;
-                                checkable: true;
-                                checked: r.on;
-                                height: Theme.s(34px);
-                                border-radius: 4px;
-                                ring-gap: 0px;
-                                background: r.on ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 12px;
-                                    spacing: 8px;
-                                    Rectangle {
-                                        width: 22px;
-                                        if r.on: CheckMark {
-                                            size: 12px;
-                                        }
-                                    }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: r.label;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.s(14px);
-                                        color: r.on ? Theme.text : Theme.text-2;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    SetupRow {
-                        group: 5;
-                        nav-id: Ids.bulk-custom;
-                        title: "Custom setup";
-                        value: root.data.custom-value;
-                        trailing: root.data.custom ? "Turn off" : "Turn on";
-                        expandable: false;
-                        checkable: true;
-                        checked: root.data.custom;
-                    }
-                    if root.data.custom: Text {
-                        text: root.data.custom-note;
-                        wrap: word-wrap;
+    title: root.data.title;
+    summary: root.data.summary;
+    card-width: 660px;
+    Rectangle {
+        background: Theme.inset;
+        border-radius: Theme.radius;
+        height: min(Theme.s(144px), root.data.games.length * Theme.s(30px) + 12px);
+        Flickable {
+            x: 0;
+            y: 6px;
+            height: parent.height - 12px;
+            content-height: root.data.games.length * Theme.s(30px);
+            interactive: true;
+            accessible-role: list;
+            accessible-label: "Games to set up";
+            for g[i] in root.data.games: Rectangle {
+                y: i * Theme.s(30px);
+                height: Theme.s(30px);
+                width: parent.width;
+                accessible-role: text;
+                accessible-label: g.name + ": " + g.kind + (g.note != "" ? ". " + g.note : "");
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: Theme.space-2;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: g.name;
                         font-family: Theme.sans;
-                        font-size: Theme.s(13px);
-                        color: Theme.muted;
+                        font-size: Theme.text-l;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
-                    if root.data.custom: Choices {
-                        c: root.data.choices;
+                    if g.note != "": Text {
+                        text: g.note;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-s;
+                        color: Theme.tag-fg(3);
+                        vertical-alignment: center;
+                    }
+                    Tag {
+                        text: g.kind;
+                        kind: g.kind-tone;
+                        upper: true;
+                        font: Theme.text-xs;
+                        pad-x: 8px;
+                        pad-y: 2px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+    }
+    RevealFlick {
+        group: 5;
+        // Whatever is left of the window; the choices scroll inside it.
+        height: min(body.preferred-height + 4px, max(Theme.s(110px), root.height - 32px - 48px - Theme.s(380px)));
+        content-height: body.preferred-height + 4px;
+        interactive: false;
+        body := VerticalLayout {
+            y: 2px;
+            height: self.preferred-height;
+            width: parent.width;
+            spacing: Theme.space-2;
+            SetupRow {
+                group: 5;
+                nav-id: Ids.bulk-setup;
+                title: "Setup";
+                value: root.data.setup;
+                trailing: root.data.picker-open ? "Close \u{25B4}" : "Change \u{25BE}";
+                open: root.data.picker-open;
+            }
+            if root.data.picker-open: Rectangle {
+                background: Theme.inset;
+                border-radius: Theme.radius;
+                height: pcol.preferred-height;
+                pcol := VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    for r in root.data.recipes: PickerRow {
+                        nav-id: r.id;
                         group: 5;
+                        label: r.label;
+                        picked: r.on;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: r.label;
+                            font-family: Theme.sans;
+                            font-size: Theme.text-l;
+                            color: r.on ? Theme.text : Theme.text-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 10px;
-                padding-top: 4px;
-                Btn {
-                    nav-id: Ids.bulk-cancel;
-                    text: "Cancel";
-                    kind: 2;
-                    pad: 16px;
-                    font: Theme.s(15px);
-                }
-                Btn {
-                    nav-id: Ids.bulk-go;
-                    text: root.data.go;
-                    kind: 1;
-                    pad: 22px;
-                    font: Theme.s(15px);
-                }
+            SetupRow {
+                group: 5;
+                nav-id: Ids.bulk-custom;
+                title: "Custom setup";
+                value: root.data.custom-value;
+                trailing: root.data.custom ? "Turn off" : "Turn on";
+                expandable: false;
+                checkable: true;
+                checked: root.data.custom;
             }
+            if root.data.custom: Text {
+                text: root.data.custom-note;
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.text-m;
+                color: Theme.muted;
+            }
+            if root.data.custom: Choices {
+                c: root.data.choices;
+                group: 5;
+            }
+        }
+    }
+    DialogActions {
+        Btn {
+            nav-id: Ids.bulk-cancel;
+            text: "Cancel";
+            kind: 2;
+            pad: 16px;
+            font: Theme.text-xl;
+        }
+        Btn {
+            nav-id: Ids.bulk-go;
+            text: root.data.go;
+            kind: 1;
+            pad: 22px;
+            font: Theme.text-xl;
         }
     }
 }

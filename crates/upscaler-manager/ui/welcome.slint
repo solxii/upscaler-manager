@@ -1,102 +1,66 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Welcome: shown on the first launch, and again from Settings, About.
-import { Theme, Motion } from "theme.slint";
+import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Btn, Nav } from "widgets.slint";
+import { Btn, DialogShell, DialogActions } from "widgets.slint";
 import { Switch } from "settings.slint";
 
 component Para inherits Text {
     wrap: word-wrap;
     font-family: Theme.sans;
-    font-size: Theme.s(15px);
+    font-size: Theme.text-xl;
     color: Theme.text-2;
 }
 
-export component Welcome inherits Rectangle {
+export component Welcome inherits DialogShell {
     in property <bool> pad-on;
-    background: #000000a0;
-    // The scrim fades in and the card grows from 0.96 as it fades in. It closes at once.
-    property <float> t: 0;
-    animate t {
-        duration: Motion.enter;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    title: "Welcome to Upscaler Manager";
+    card-width: 600px;
+    Para {
+        text: "It puts OptiScaler into your games, so they can use FSR 4, XeSS or DLSS in place of the upscaler they ship with. Every file it replaces is backed up, and removing OptiScaler from a game puts the originals back.";
     }
-    init => {
-        self.t = 1;
+    Para {
+        text: "To list and download OptiScaler releases and cover art it goes online. Settings, Network shows every connection it can make, and each one can be switched off.";
     }
-    opacity: self.t;
-    // Clicks outside the card do nothing: the card has to be closed with its button.
-    TouchArea { }
-    card := Rectangle {
-        transform-scale: 0.96 + 0.04 * root.t;
-        width: min(600px, root.width - 32px);
-        height: col.preferred-height;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border-2;
-        border-radius: 6px;
-        accessible-role: groupbox;
-        accessible-label: "Welcome";
-        col := VerticalLayout {
-            padding: 28px;
-            spacing: 14px;
-            Text {
-                text: "Welcome to Upscaler Manager";
-                font-family: Theme.sans;
-                font-weight: 600;
-                font-size: Theme.s(24px);
-                color: Theme.text;
-                wrap: word-wrap;
-            }
-            Para {
-                text: "It puts OptiScaler into your games, so they can use FSR 4, XeSS or DLSS in place of the upscaler they ship with. Every file it replaces is backed up, and removing OptiScaler from a game puts the originals back.";
-            }
-            Para {
-                text: "To list and download OptiScaler releases and cover art it goes online. Settings, Network shows every connection it can make, and each one can be switched off.";
-            }
-            Rectangle {
-                background: Theme.surface-2;
-                border-radius: 4px;
-                height: row.preferred-height;
-                row := HorizontalLayout {
-                    padding: 14px;
-                    spacing: 16px;
-                    VerticalLayout {
-                        spacing: 4px;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: "Move around with a controller";
-                            font-family: Theme.sans;
-                            font-size: Theme.s(15px);
-                            color: Theme.text;
-                        }
-                        Text {
-                            text: "Made for handhelds and the couch. Turn it off if the app should ignore your controllers. It stays in Settings either way.";
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.s(13px);
-                            color: Theme.muted;
-                        }
-                    }
-                    Switch {
-                        nav-id: Ids.welcome-pad;
-                        on: root.pad-on;
-                        label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
-                        y: (parent.height - self.height) / 2;
-                    }
+    Rectangle {
+        background: Theme.surface-2;
+        border-radius: Theme.radius;
+        height: row.preferred-height;
+        row := HorizontalLayout {
+            padding: 14px;
+            spacing: Theme.space-4;
+            VerticalLayout {
+                spacing: Theme.space-1;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Move around with a controller";
+                    font-family: Theme.sans;
+                    font-size: Theme.text-xl;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Made for handhelds and the couch. Turn it off if the app should ignore your controllers. It stays in Settings either way.";
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.text-m;
+                    color: Theme.muted;
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                padding-top: 6px;
-                Btn {
-                    nav-id: Ids.welcome-go;
-                    text: "Get started";
-                    kind: 1;
-                    pad: 22px;
-                    font: Theme.s(15px);
-                }
+            Switch {
+                nav-id: Ids.welcome-pad;
+                on: root.pad-on;
+                label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                y: (parent.height - self.height) / 2;
             }
+        }
+    }
+    DialogActions {
+        Btn {
+            nav-id: Ids.welcome-go;
+            text: "Get started";
+            kind: 1;
+            pad: 22px;
+            font: Theme.text-xl;
         }
     }
 }

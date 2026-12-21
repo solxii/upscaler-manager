@@ -28,12 +28,12 @@ export component RecipesPage inherits Rectangle {
             x: 4px;
             width: parent.width - 8px;
             height: self.preferred-height;
-            spacing: 10px;
+            spacing: Theme.space-2;
             Text {
                 text: "Recipes";
                 font-family: Theme.sans;
                 font-weight: 600;
-                font-size: Theme.s(28px);
+                font-size: Theme.title-l;
                 color: Theme.text;
                 accessible-role: text;
             }
@@ -41,7 +41,7 @@ export component RecipesPage inherits Rectangle {
                 text: "A recipe is what Install writes into a game. The default is used by Install and quick install; the others are in the menu next to Install.";
                 wrap: word-wrap;
                 font-family: Theme.sans;
-                font-size: Theme.s(14px);
+                font-size: Theme.text-l;
                 color: Theme.muted;
             }
             Rectangle {
@@ -54,21 +54,21 @@ export component RecipesPage inherits Rectangle {
                 checkable: true;
                 checked: c.on;
                 height: card.preferred-height;
-                border-radius: 4px;
+                border-radius: Theme.radius;
                 border-width: 1px;
                 border-color: c.on ? Theme.chosen : Theme.border;
                 background: c.on ? Theme.selected : self.hovered ? Theme.surface-2 : Theme.surface;
                 card := VerticalLayout {
                     padding: 14px;
-                    padding-left: 16px;
+                    padding-left: Theme.space-4;
                     spacing: 6px;
                     HorizontalLayout {
-                        spacing: 10px;
+                        spacing: Theme.space-2;
                         Text {
                             text: c.name;
                             font-family: Theme.sans;
                             font-weight: 600;
-                            font-size: Theme.s(16px);
+                            font-size: Theme.text-xl;
                             color: Theme.text;
                             overflow: elide;
                             horizontal-stretch: 1;
@@ -77,7 +77,7 @@ export component RecipesPage inherits Rectangle {
                         if c.is-default: Tag {
                             text: "Default";
                             kind: 1;
-                            font: Theme.s(11px);
+                            font: Theme.text-xs;
                             pad-x: 8px;
                             pad-y: 2px;
                         }
@@ -86,7 +86,7 @@ export component RecipesPage inherits Rectangle {
                         text: c.line;
                         wrap: word-wrap;
                         font-family: Theme.sans;
-                        font-size: Theme.s(13px);
+                        font-size: Theme.text-m;
                         color: Theme.muted;
                     }
                 }
@@ -98,7 +98,7 @@ export component RecipesPage inherits Rectangle {
                     text: "+ New recipe";
                     group: 7;
                     pad: 14px;
-                    font: Theme.s(14px);
+                    font: Theme.text-l;
                     description: "Starts from OptiScaler's defaults";
                 }
             }
@@ -121,10 +121,10 @@ export component RecipesPage inherits Rectangle {
             x: 4px;
             width: parent.width - 16px;
             height: self.preferred-height;
-            spacing: 8px;
+            spacing: Theme.space-2;
             MonoLabel {
                 raw: root.data.is-default ? "Default recipe" : "Recipe";
-                font-size: Theme.s(12px);
+                font-size: Theme.text-s;
             }
             SearchField {
                 nav-id: Ids.rcp-name;
@@ -135,10 +135,10 @@ export component RecipesPage inherits Rectangle {
                 height: Theme.s(46px);
             }
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Theme.space-2;
                 alignment: start;
-                padding-top: 4px;
-                padding-bottom: 8px;
+                padding-top: Theme.space-1;
+                padding-bottom: Theme.space-2;
                 if !root.data.is-default: Btn {
                     nav-id: Ids.rcp-default;
                     text: "Make it the default";
@@ -164,7 +164,7 @@ export component RecipesPage inherits Rectangle {
                 if root.data.is-default: Text {
                     text: "Install and quick install write this recipe.";
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
@@ -177,7 +177,7 @@ export component RecipesPage inherits Rectangle {
                 text: "Changes are saved as you make them. Games keep what was installed until you install or update them again.";
                 wrap: word-wrap;
                 font-family: Theme.sans;
-                font-size: Theme.s(13px);
+                font-size: Theme.text-m;
                 color: Theme.muted;
             }
         }

@@ -1,6 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // The library's search and filters, the same in Gallery, Grid and List. A view adds its own
 // actions after them (they go to the right).
+import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
 import { Btn, SearchField } from "widgets.slint";
 
@@ -13,7 +14,7 @@ export component FilterBar inherits HorizontalLayout {
     in property <bool> installed-only;
     in property <bool> updates-only;
     in property <string> updates-label;
-    spacing: 10px;
+    spacing: Theme.space-2;
     SearchField {
         nav-id: Ids.search;
         group: 12;

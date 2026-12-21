@@ -3,42 +3,40 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { ChoiceItem, NetItem, StorageItem, DoctorRow } from "types.slint";
-import { NavItem, MonoLabel, Btn, RevealFlick, SearchField, Nav } from "widgets.slint";
+import { NavItem, MonoLabel, Btn, Card, RevealFlick, SearchField, Nav } from "widgets.slint";
 
 component Section inherits VerticalLayout {
     in property <string> title;
-    spacing: 8px;
+    spacing: Theme.space-2;
     alignment: start;
     MonoLabel {
         raw: root.title;
-        font-size: Theme.s(12px);
+        font-size: Theme.text-s;
     }
     @children
 }
 
-component Panel inherits Rectangle {
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    border-radius: 4px;
-    height: col.preferred-height;
-    col := VerticalLayout {
-        alignment: start;
-        @children
-    }
+component Panel inherits Card {
+    accessible-role: AccessibleRole.none;
+    inset: 0px;
+    gap: 0px;
 }
 
 export component Switch inherits NavItem {
     in property <bool> on;
     width: Theme.s(48px);
     height: Theme.s(28px);
-    border-radius: Theme.s(14px);
-    background: on ? Theme.rust : Theme.border-2;
+    border-radius: Theme.radius-pill;
+    // On: the accent fill and a light knob. Off: a recessed track with a 3:1 outline and a
+    // muted knob, so the two states differ in shape and tone, not only in the accent.
+    background: on ? Theme.rust : Theme.surface-2;
+    border-width: on ? 0px : 1.5px;
+    border-color: Theme.control-border;
     accessible-role: switch;
     checkable: true;
     checked: on;
     focus-scale: 1.04;
-    animate background {
+    animate background, border-color {
         duration: Motion.effect;
         easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
     }
@@ -47,12 +45,16 @@ export component Switch inherits NavItem {
             duration: Motion.spatial-fast;
             easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
         }
-        width: Theme.s(22px);
-        height: Theme.s(22px);
-        border-radius: Theme.s(11px);
+        animate background {
+            duration: Motion.effect;
+            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        }
+        width: root.on ? Theme.s(22px) : Theme.s(18px);
+        height: self.width;
+        border-radius: Theme.radius-pill;
         y: (parent.height - self.height) / 2;
-        x: root.on ? parent.width - self.width - 3px : 3px;
-        background: Theme.on-accent;
+        x: root.on ? parent.width - self.width - 3px : 5px;
+        background: root.on ? Theme.on-accent : Theme.muted;
     }
 }
 
@@ -60,12 +62,12 @@ component Choice inherits HorizontalLayout {
     in property <string> title;
     in property <[ChoiceItem]> choices;
     padding: 14px;
-    padding-left: 18px;
-    spacing: 8px;
+    padding-left: Theme.space-4;
+    spacing: Theme.space-2;
     Text {
         text: root.title;
         font-family: Theme.sans;
-        font-size: Theme.s(15px);
+        font-size: Theme.text-xl;
         color: Theme.text;
         vertical-alignment: center;
     }
@@ -78,7 +80,7 @@ component Choice inherits HorizontalLayout {
         checkable: true;
         checked: c.on;
         label: root.title + ": " + c.label;
-        font: Theme.s(14px);
+        font: Theme.text-l;
         pad: 14px;
         border-color: c.on ? Theme.chosen : Theme.border;
     }
@@ -89,22 +91,22 @@ component DoctorLine inherits HorizontalLayout {
     in property <DoctorRow> r;
     in property <int> group;
     padding: 14px;
-    padding-left: 18px;
-    spacing: 14px;
+    padding-left: Theme.space-4;
+    spacing: Theme.space-3;
     VerticalLayout {
         alignment: start;
         padding-top: 1px;
         Rectangle {
         width: Theme.s(78px);
         height: Theme.s(22px);
-        border-radius: 3px;
+        border-radius: Theme.radius;
         background: Theme.tag-bg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
         Text {
             vertical-alignment: center;
             horizontal-alignment: center;
             text: r.state == 0 ? "Fine" : r.state == 1 ? "Note" : r.state == 2 ? "Look" : "Problem";
             font-family: Theme.mono;
-            font-size: Theme.s(12px);
+            font-size: Theme.text-s;
             color: Theme.tag-fg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
         }
     }
@@ -116,7 +118,7 @@ component DoctorLine inherits HorizontalLayout {
             text: r.title;
             font-family: Theme.sans;
             font-weight: 600;
-            font-size: Theme.s(15px);
+            font-size: Theme.text-xl;
             color: Theme.text;
             overflow: elide;
         }
@@ -124,7 +126,7 @@ component DoctorLine inherits HorizontalLayout {
             text: r.detail;
             wrap: word-wrap;
             font-family: Theme.sans;
-            font-size: Theme.s(13px);
+            font-size: Theme.text-m;
             color: Theme.muted;
         }
     }
@@ -176,7 +178,7 @@ export component SettingsPage inherits Rectangle {
             width: min(820px, parent.width - 56px);
             spacing: 22px;
             HorizontalLayout {
-                spacing: 16px;
+                spacing: Theme.space-4;
                 Btn {
                     nav-id: Ids.set-back;
                     text: "\u{2039} Back";
@@ -189,7 +191,7 @@ export component SettingsPage inherits Rectangle {
                     text: "Settings";
                     font-family: Theme.sans;
                     font-weight: 600;
-                    font-size: Theme.s(28px);
+                    font-size: Theme.title-l;
                     color: Theme.text;
                     vertical-alignment: center;
                     accessible-role: text;
@@ -220,7 +222,7 @@ export component SettingsPage inherits Rectangle {
                     text: "These are all the places the app can connect to. Nothing about you is sent. Anything that happens on its own has a switch.";
                     wrap: word-wrap;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.muted;
                 }
                 Panel {
@@ -232,8 +234,8 @@ export component SettingsPage inherits Rectangle {
                             }
                             HorizontalLayout {
                                 padding: 14px;
-                                padding-left: 18px;
-                                spacing: 16px;
+                                padding-left: Theme.space-4;
+                                spacing: Theme.space-4;
                                 accessible-role: text;
                                 accessible-label: n.host + ". " + n.purpose + ". " + n.when + (n.automatic ? "" : ". Only when you press a button.");
                                 VerticalLayout {
@@ -241,21 +243,21 @@ export component SettingsPage inherits Rectangle {
                                     Text {
                                         text: n.host;
                                         font-family: Theme.mono;
-                                        font-size: Theme.s(14px);
+                                        font-size: Theme.text-l;
                                         color: Theme.text;
                                         wrap: word-wrap;
                                     }
                                     Text {
                                         text: n.purpose;
                                         font-family: Theme.sans;
-                                        font-size: Theme.s(14px);
+                                        font-size: Theme.text-l;
                                         color: Theme.text-2;
                                         wrap: word-wrap;
                                     }
                                     Text {
                                         text: n.when;
                                         font-family: Theme.sans;
-                                        font-size: Theme.s(13px);
+                                        font-size: Theme.text-m;
                                         color: Theme.muted;
                                         wrap: word-wrap;
                                     }
@@ -275,7 +277,7 @@ export component SettingsPage inherits Rectangle {
                                     Text {
                                         text: "Only when you press a button";
                                         font-family: Theme.sans;
-                                        font-size: Theme.s(13px);
+                                        font-size: Theme.text-m;
                                         color: Theme.muted;
                                         horizontal-alignment: right;
                                     }
@@ -294,14 +296,14 @@ export component SettingsPage inherits Rectangle {
                             choices: root.update-channels;
                         }
                         if root.update-channel-note != "": HorizontalLayout {
-                            padding-left: 18px;
+                            padding-left: Theme.space-4;
                             padding-right: 14px;
-                            padding-bottom: 12px;
+                            padding-bottom: Theme.space-3;
                             Text {
                                 text: root.update-channel-note;
                                 wrap: word-wrap;
                                 font-family: Theme.sans;
-                                font-size: Theme.s(13px);
+                                font-size: Theme.text-m;
                                 color: Theme.muted;
                             }
                         }
@@ -311,13 +313,13 @@ export component SettingsPage inherits Rectangle {
                         }
                     HorizontalLayout {
                         padding: 14px;
-                        padding-left: 18px;
-                        spacing: 16px;
+                        padding-left: Theme.space-4;
+                        spacing: Theme.space-4;
                         Text {
                             text: root.update-text;
                             wrap: word-wrap;
                             font-family: Theme.sans;
-                            font-size: Theme.s(14px);
+                            font-size: Theme.text-l;
                             color: Theme.text-2;
                             vertical-alignment: center;
                         }
@@ -346,19 +348,19 @@ export component SettingsPage inherits Rectangle {
                     text: root.controllers;
                     wrap: word-wrap;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.text-2;
                 }
                 Panel {
                     VerticalLayout {
                         HorizontalLayout {
                             padding: 14px;
-                            padding-left: 18px;
-                            spacing: 16px;
+                            padding-left: Theme.space-4;
+                            spacing: Theme.space-4;
                             Text {
                                 text: "Move around with a controller";
                                 font-family: Theme.sans;
-                                font-size: Theme.s(15px);
+                                font-size: Theme.text-xl;
                                 color: Theme.text;
                                 vertical-alignment: center;
                             }
@@ -403,17 +405,17 @@ export component SettingsPage inherits Rectangle {
                     text: root.import-note;
                     wrap: word-wrap;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.muted;
                 }
                 Panel {
                     VerticalLayout {
                         padding: 14px;
-                        padding-left: 18px;
-                        padding-right: 18px;
-                        spacing: 10px;
+                        padding-left: Theme.space-4;
+                        padding-right: Theme.space-4;
+                        spacing: Theme.space-2;
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.space-2;
                             SearchField {
                                 nav-id: Ids.set-path;
                                 label: "Path of the file or folder to import";
@@ -431,7 +433,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.space-2;
                             alignment: start;
                             Btn {
                                 nav-id: Ids.set-import-custom;
@@ -450,7 +452,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.space-2;
                             alignment: start;
                             Btn {
                                 nav-id: Ids.set-import-nukem;
@@ -467,7 +469,7 @@ export component SettingsPage inherits Rectangle {
                             text: root.import-result;
                             wrap: word-wrap;
                             font-family: Theme.sans;
-                            font-size: Theme.s(14px);
+                            font-size: Theme.text-l;
                             color: Theme.text-2;
                             accessible-role: text;
                         }
@@ -477,12 +479,12 @@ export component SettingsPage inherits Rectangle {
             Section {
                 title: "Storage";
                 HorizontalLayout {
-                    spacing: 16px;
+                    spacing: Theme.space-4;
                     Text {
                         text: root.storage-note;
                         wrap: word-wrap;
                         font-family: Theme.sans;
-                        font-size: Theme.s(14px);
+                        font-size: Theme.text-l;
                         color: Theme.muted;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -506,9 +508,9 @@ export component SettingsPage inherits Rectangle {
                                 background: Theme.border;
                             }
                             HorizontalLayout {
-                                padding: 12px;
-                                padding-left: 18px;
-                                spacing: 12px;
+                                padding: Theme.space-3;
+                                padding-left: Theme.space-4;
+                                spacing: Theme.space-3;
                                 accessible-role: text;
                                 accessible-label: st.label + ", " + st.size + ". " + st.note;
                                 VerticalLayout {
@@ -517,14 +519,14 @@ export component SettingsPage inherits Rectangle {
                                     Text {
                                         text: st.label;
                                         font-family: Theme.sans;
-                                        font-size: Theme.s(14px);
+                                        font-size: Theme.text-l;
                                         color: Theme.text;
                                         overflow: elide;
                                     }
                                     Text {
                                         text: st.note;
                                         font-family: Theme.sans;
-                                        font-size: Theme.s(12px);
+                                        font-size: Theme.text-s;
                                         color: Theme.muted;
                                         wrap: word-wrap;
                                     }
@@ -532,7 +534,7 @@ export component SettingsPage inherits Rectangle {
                                 Text {
                                     text: st.size;
                                     font-family: Theme.mono;
-                                    font-size: Theme.s(13px);
+                                    font-size: Theme.text-m;
                                     color: Theme.text-2;
                                     vertical-alignment: center;
                                 }
@@ -557,12 +559,12 @@ export component SettingsPage inherits Rectangle {
                     text: "Upscaler Manager " + root.version + " by SOLXII. Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects you switch on under Network, where every connection is listed.";
                     wrap: word-wrap;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.text-2;
                 }
                 HorizontalLayout {
                     alignment: start;
-                    spacing: 16px;
+                    spacing: Theme.space-4;
                     Btn {
                         nav-id: Ids.set-logs;
                         text: "Open log folder";
@@ -582,7 +584,7 @@ export component SettingsPage inherits Rectangle {
                         dt := Text {
                             text: "Support the project (optional)";
                             font-family: Theme.sans;
-                            font-size: Theme.s(14px);
+                            font-size: Theme.text-l;
                             color: Theme.cobalt;
                             vertical-alignment: center;
                         }

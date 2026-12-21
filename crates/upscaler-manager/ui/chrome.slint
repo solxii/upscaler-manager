@@ -10,9 +10,9 @@ component SectionTab inherits NavItem {
     in property <bool> active;
     in property <string> count;
     in property <length> side: Theme.s(12px);
-    height: Theme.s(38px);
+    height: Theme.control-m;
     width: row.preferred-width + 2 * side;
-    border-radius: 4px;
+    border-radius: Theme.radius;
     background: self.hovered && !active ? Theme.surface : transparent;
     animate background {
         duration: Motion.effect;
@@ -23,12 +23,12 @@ component SectionTab inherits NavItem {
     checked: active;
     row := HorizontalLayout {
         alignment: center;
-        spacing: 8px;
+        spacing: Theme.space-2;
         Text {
             text: root.text;
             font-family: Theme.sans;
             font-weight: root.active ? 600 : 400;
-            font-size: Theme.s(15px);
+            font-size: Theme.text-xl;
             color: root.active ? Theme.text : Theme.muted;
             vertical-alignment: center;
         }
@@ -36,13 +36,13 @@ component SectionTab inherits NavItem {
             width: cnt.preferred-width + 14px;
             height: Theme.s(20px);
             y: (parent.height - self.height) / 2;
-            border-radius: 4px;
+            border-radius: Theme.radius;
             background: Theme.rust;
             cnt := Text {
                 text: root.count;
                 font-family: Theme.sans;
                 font-weight: 600;
-                font-size: Theme.s(12px);
+                font-size: Theme.text-s;
                 color: Theme.on-accent;
             }
         }
@@ -52,9 +52,9 @@ component SectionTab inherits NavItem {
 component ViewTab inherits NavItem {
     in property <string> text;
     in property <bool> active;
-    height: Theme.s(32px);
+    height: Theme.control-s;
     width: t.preferred-width + 24px;
-    border-radius: 4px;
+    border-radius: Theme.radius;
     background: self.hovered && !active ? Theme.surface-2 : transparent;
     animate background {
         duration: Motion.effect;
@@ -67,7 +67,7 @@ component ViewTab inherits NavItem {
         text: root.text;
         font-family: Theme.sans;
         font-weight: root.active ? 600 : 400;
-        font-size: Theme.s(14px);
+        font-size: Theme.text-l;
         color: root.active ? Theme.text : Theme.muted;
     }
 }
@@ -103,13 +103,13 @@ export component TopBar inherits Rectangle {
         // Brand
         HorizontalLayout {
             horizontal-stretch: 0;
-            spacing: 10px;
+            spacing: Theme.space-2;
             alignment: start;
             Rectangle {
                 width: 28px;
                 height: 28px;
                 y: (parent.height - self.height) / 2;
-                border-radius: 4px;
+                border-radius: Theme.radius;
                 background: Theme.rust;
                 Path {
                     width: 16px;
@@ -127,7 +127,7 @@ export component TopBar inherits Rectangle {
                 text: "Upscaler Manager";
                 font-family: Theme.sans;
                 font-weight: 600;
-                font-size: Theme.s(17px);
+                font-size: Theme.title-s;
                 color: Theme.text;
                 vertical-alignment: center;
             }
@@ -143,9 +143,9 @@ export component TopBar inherits Rectangle {
             Rectangle {
                 x: parent.px;
                 width: parent.pw;
-                height: Theme.s(38px);
+                height: Theme.control-m;
                 y: (parent.height - self.height) / 2;
-                border-radius: 4px;
+                border-radius: Theme.radius;
                 background: Theme.surface-2;
                 opacity: parent.any ? 1 : 0;
                 animate x, width {
@@ -160,7 +160,7 @@ export component TopBar inherits Rectangle {
         secrow := HorizontalLayout {
             width: parent.width;
             height: parent.height;
-            spacing: 4px;
+            spacing: Theme.space-1;
             alignment: start;
             if root.show-hints && Nav.pad && root.medium: KeyHint {
                 text: "L1";
@@ -197,15 +197,15 @@ export component TopBar inherits Rectangle {
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            border-radius: 4px;
+            border-radius: Theme.radius;
             accessible-role: tab-list;
             accessible-label: "View";
             Rectangle {
                 x: root.view == 1 ? vt-grid.x : root.view == 2 ? vt-list.x : vt-gallery.x;
                 y: 3px;
                 width: root.view == 1 ? vt-grid.width : root.view == 2 ? vt-list.width : vt-gallery.width;
-                height: Theme.s(32px);
-                border-radius: 4px;
+                height: Theme.control-s;
+                border-radius: Theme.radius;
                 background: Theme.selected;
                 animate x, width {
                     duration: Motion.spatial-fast;
@@ -235,38 +235,38 @@ export component TopBar inherits Rectangle {
         // Device chip
         if root.roomy: Rectangle {
             width: drow.preferred-width + 22px;
-            height: Theme.s(38px);
+            height: Theme.control-m;
             y: (parent.height - self.height) / 2;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            border-radius: 4px;
+            border-radius: Theme.radius;
             accessible-role: text;
             accessible-label: "This device: " + root.device.name + ", " + root.device.gpu;
             drow := HorizontalLayout {
                 padding-left: 10px;
-                padding-right: 12px;
-                spacing: 8px;
+                padding-right: Theme.space-3;
+                spacing: Theme.space-2;
                 Rectangle {
                     width: 8px;
                     Rectangle {
                         width: 8px;
                         height: 8px;
-                        border-radius: 4px;
+                        border-radius: Theme.radius;
                         background: Theme.good;
                     }
                 }
                 Text {
                     text: root.device.name;
                     font-family: Theme.sans;
-                    font-size: Theme.s(14px);
+                    font-size: Theme.text-l;
                     color: Theme.text-2;
                     vertical-alignment: center;
                 }
                 if root.wide: Text {
                     text: root.device.gpu;
                     font-family: Theme.mono;
-                    font-size: Theme.s(12px);
+                    font-size: Theme.text-s;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
@@ -277,9 +277,9 @@ export component TopBar inherits Rectangle {
             nav-id: Ids.settings;
             label: "Settings";
             width: Theme.s(38px);
-            height: Theme.s(38px);
+            height: Theme.control-m;
             y: (parent.height - self.height) / 2;
-            border-radius: 4px;
+            border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
             background: self.hovered ? Theme.surface-2 : Theme.surface;
@@ -292,7 +292,7 @@ component HintItem inherits HorizontalLayout {
     in property <string> letter;
     in property <color> tint;
     in property <string> text;
-    spacing: 8px;
+    spacing: Theme.space-2;
     Pad {
         letter: root.letter;
         tint: root.tint;
@@ -302,7 +302,7 @@ component HintItem inherits HorizontalLayout {
     Text {
         text: root.text;
         font-family: Theme.sans;
-        font-size: Theme.s(14px);
+        font-size: Theme.text-l;
         color: Theme.muted;
         vertical-alignment: center;
     }
@@ -311,7 +311,7 @@ component HintItem inherits HorizontalLayout {
 component KeyItem inherits HorizontalLayout {
     in property <string> keys;
     in property <string> text;
-    spacing: 8px;
+    spacing: Theme.space-2;
     KeyHint {
         text: root.keys;
         y: (parent.height - self.height) / 2;
@@ -319,7 +319,7 @@ component KeyItem inherits HorizontalLayout {
     if root.text != "": Text {
         text: root.text;
         font-family: Theme.sans;
-        font-size: Theme.s(14px);
+        font-size: Theme.text-l;
         color: Theme.muted;
         vertical-alignment: center;
     }
@@ -382,7 +382,7 @@ component GlyphItem inherits HorizontalLayout {
     in property <int> kind;
     in property <string> text;
     in property <bool> labelled: true;
-    spacing: 8px;
+    spacing: Theme.space-2;
     GlyphPad {
         kind: root.kind;
         y: (parent.height - self.height) / 2;
@@ -390,7 +390,7 @@ component GlyphItem inherits HorizontalLayout {
     if root.labelled: Text {
         text: root.text;
         font-family: Theme.sans;
-        font-size: Theme.s(14px);
+        font-size: Theme.text-l;
         color: Theme.muted;
         vertical-alignment: center;
     }
@@ -467,7 +467,7 @@ export component Footer inherits Rectangle {
             min-width: 0px;
             text: root.note;
             font-family: Theme.sans;
-            font-size: Theme.s(14px);
+            font-size: Theme.text-l;
             color: Theme.muted;
             vertical-alignment: center;
             horizontal-alignment: right;
