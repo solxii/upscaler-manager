@@ -66,15 +66,25 @@ export component NavItem inherits Rectangle {
     out property <bool> focused: Nav.focus-id == nav-id;
     out property <bool> lit: focused && Nav.ring;
     out property <bool> hovered: ta.has-hover && !disabled;
+    // Held down by the mouse or a finger. `press-scale` is how far the control shrinks while it is.
+    out property <bool> down: ta.pressed && !disabled;
+    in property <float> press-scale: 1.0;
+    // A faint shade over the control while it is held down, for controls with no pressed fill
+    // of their own.
+    in property <bool> press-shade: true;
     callback pressed();
     public function take-focus() {
         fs.focus();
     }
 
-    transform-scale: root.lit ? root.focus-scale : 1.0;
+    transform-scale: root.down ? root.press-scale : root.lit ? root.focus-scale : 1.0;
     animate transform-scale {
-        duration: Motion.spatial-fast;
-        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        duration: root.down ? Motion.micro : Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    animate background {
+        duration: Motion.micro;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     accessible-role: button;
     accessible-label: root.label;
@@ -93,6 +103,15 @@ export component NavItem inherits Rectangle {
         }
     }
     @children
+    Rectangle {
+        background: #00000028;
+        border-radius: root.border-radius;
+        opacity: root.down && root.press-shade ? 1 : 0;
+        animate opacity {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+    }
     ta := TouchArea {
         enabled: root.clickable && !root.disabled;
         mouse-cursor: pointer;
@@ -112,12 +131,12 @@ export component NavItem inherits Rectangle {
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
         opacity: root.lit ? 1 : 0;
         animate opacity {
-            duration: Motion.effect;
-            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
         animate border-radius {
-            duration: Motion.spatial-fast;
-            easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+            duration: Motion.small;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
     }
     // Lists are rebuilt when the app refreshes them: a rebuilt control that holds the
@@ -143,8 +162,8 @@ export component RevealFlick inherits Flickable {
     in property <length> margin: 24px;
     // Glides to the focused control and stops: no overshoot on a surface the eye follows.
     animate content-x, content-y {
-        duration: Motion.glide;
-        easing: cubic-bezier(0.2, 0, 0, 1);
+        duration: Motion.travel;
+        easing: spring(0);
     }
     changed seq => {
         if Nav.reveal-group != root.group {
@@ -284,6 +303,9 @@ export component Cover inherits Rectangle {
     in property <bool> has-source;
     // True while the tile holds the focus marker: rounder corners and a soft shadow.
     in property <bool> lift: false;
+    // The pointer is over it, or holds it down: a faint light or shade over the picture.
+    in property <bool> hover: false;
+    in property <bool> down: false;
     border-radius: lift ? Theme.radius-lit : Theme.radius;
     background: tint;
     clip: true;
@@ -291,8 +313,8 @@ export component Cover inherits Rectangle {
     drop-shadow-blur: lift ? 24px : 0px;
     drop-shadow-offset-y: lift ? 4px : 0px;
     animate border-radius, drop-shadow-blur, drop-shadow-offset-y {
-        duration: Motion.spatial-fast;
-        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        duration: Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     if root.has-source: Image {
         width: parent.width;
@@ -311,6 +333,14 @@ export component Cover inherits Rectangle {
         font-size: root.font;
         color: root.ink;
     }
+    Rectangle {
+        background: root.down ? #00000030 : #FFFFFF16;
+        opacity: (root.hover || root.down) && !root.lift ? 1 : 0;
+        animate opacity {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+    }
     // The focus line sits inside the edge of the picture, so nothing can clip it. A dark
     // hairline under it keeps it visible on a pale picture too.
     Rectangle {
@@ -319,8 +349,8 @@ export component Cover inherits Rectangle {
         border-radius: root.border-radius;
         opacity: root.lift ? 1 : 0;
         animate opacity {
-            duration: Motion.effect;
-            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
         Rectangle {
             x: 1px;
@@ -364,6 +394,8 @@ export component Btn inherits NavItem {
     height: Theme.control-s;
     width: t.preferred-width + 2 * pad;
     focus-scale: 1.04;
+    press-scale: 0.97;
+    press-shade: false;
     // Focus: a lighter fill, brighter text and a thin focus-coloured border (the primary button
     // keeps its orange and gets a lighter orange and an outer line with a gap instead).
     ring-width: root.kind == 1 ? Theme.focus-width : 0px;
@@ -372,21 +404,22 @@ export component Btn inherits NavItem {
     drop-shadow-color: Theme.focus-glow;
     drop-shadow-blur: root.lit ? 14px : 0px;
     animate drop-shadow-blur {
-        duration: Motion.spatial-fast;
-        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        duration: Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     animate border-radius {
-        duration: Motion.spatial-fast;
-        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        duration: Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     animate background, border-color {
-        duration: Motion.effect;
-        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        duration: Motion.micro;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     border-width: root.disabled ? 0px : root.lit && kind != 1 ? 1.5px : kind == 1 || kind == 2 ? 0px : 1px;
     border-color: root.lit && kind != 1 ? Theme.focus : kind == 3 ? Theme.bad : on ? Theme.chosen : Theme.control-border;
     background: root.disabled ? (kind == 2 ? transparent : Theme.surface-2)
-        : kind == 1 ? (root.lit ? Theme.rust.brighter(0.25) : self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : kind == 1 ? (root.down ? Theme.rust.darker(0.2) : root.lit ? Theme.rust.brighter(0.25) : self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : root.down ? Theme.surface-2.darker(0.15)
         : root.lit ? Theme.raised
         : on ? Theme.selected
         : self.hovered ? Theme.surface-2
@@ -404,8 +437,8 @@ export component Btn inherits NavItem {
             : root.kind == 3 ? Theme.bad
             : Theme.text;
         animate color {
-            duration: Motion.effect;
-            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
     }
 }
@@ -422,8 +455,8 @@ export component OpBar inherits Rectangle {
     property <float> shown: 0;
     animate shown {
         delay: 1000ms;
-        duration: Motion.effect;
-        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        duration: Motion.micro;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     init => {
         self.shown = 1;
@@ -437,8 +470,8 @@ export component OpBar inherits Rectangle {
         width: parent.width * clamp(root.progress, 0, 1);
         background: Theme.rust;
         animate width {
-            duration: Motion.effect-slow;
-            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+            duration: Motion.enter;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
     }
     if root.progress < 0 && Motion.reduce: Rectangle {
@@ -450,7 +483,7 @@ export component OpBar inherits Rectangle {
         animate phase {
             duration: 1400ms;
             iteration-count: -1;
-            easing: cubic-bezier(0.45, 0.00, 0.55, 1.00);
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
         init => {
             self.phase = 1;
@@ -483,10 +516,10 @@ export component SplitButton inherits Rectangle {
     border-color: Theme.control-border;
     border-radius: Theme.radius;
     min-height: Theme.s(44px);
-    transform-scale: main.lit || drop.lit ? 1.03 : 1.0;
+    transform-scale: main.down || drop.down ? 0.97 : main.lit || drop.lit ? 1.03 : 1.0;
     animate transform-scale {
-        duration: Motion.spatial-fast;
-        easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+        duration: main.down || drop.down ? Motion.micro : Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     main := NavItem {
         x: 0;
@@ -497,9 +530,10 @@ export component SplitButton inherits Rectangle {
         label: root.text;
         description: root.description;
         ring-gap: 2px;
+        press-shade: false;
         pressed => { root.main-pressed(); }
         Rectangle {
-            background: root.secondary ? (main.lit ? Theme.raised : main.hovered ? Theme.surface-2 : transparent) : main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
+            background: root.secondary ? (main.down ? Theme.surface-2.darker(0.15) : main.lit ? Theme.raised : main.hovered ? Theme.surface-2 : transparent) : main.down ? #00000030 : main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
         }
         HorizontalLayout {
             alignment: center;
@@ -540,6 +574,7 @@ export component SplitButton inherits Rectangle {
         description: "Choose install, install and play, play, check health or remove";
         accessible-expandable: true;
         accessible-expanded: root.expanded;
+        press-shade: false;
         pressed => { root.drop-pressed(); }
         Rectangle {
             width: 1px;
@@ -549,7 +584,7 @@ export component SplitButton inherits Rectangle {
         }
         Rectangle {
             background: root.secondary ? Theme.text : Theme.on-accent;
-            opacity: drop.hovered ? 0.22 : 0.12;
+            opacity: drop.down ? 0.3 : drop.hovered ? 0.22 : 0.12;
         }
         Chevron {
             direction: 0;
@@ -568,14 +603,22 @@ export component Appear inherits Rectangle {
     in property <length> dy: 0px;
     in property <float> from-scale: 1.0;
     in property <int> key: 0;
+    // True when a surrounding `Layer` already plays the arrival.
+    in property <bool> skip-first: false;
     property <float> t: 0;
     property <bool> snap: false;
     animate t {
         duration: root.snap ? 0ms : Motion.enter;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     init => {
-        self.t = 1;
+        if root.skip-first {
+            self.snap = true;
+            self.t = 1;
+            self.snap = false;
+        } else {
+            self.t = 1;
+        }
     }
     changed key => {
         self.snap = true;
@@ -590,14 +633,74 @@ export component Appear inherits Rectangle {
     @children
 }
 
+// A page that is kept alive and driven by one value, `t`, from 0 (gone) to 1 (shown). It fades
+// and slides a few pixels from `dx`, `dy` as it arrives (after a short handover) and the other
+// way as it leaves, quicker, on an accelerating curve. `alive` is true while it is shown or
+// still leaving: put the heavy content under `if layer.alive`, so a page that is gone costs
+// nothing. While it leaves, an overlay takes the clicks, so nothing underneath can be pressed.
+export component Layer inherits Rectangle {
+    in property <bool> active;
+    in property <length> dx: 0px;
+    in property <length> dy: 0px;
+    // When `key` changes while the page stays (another section or view), the new content
+    // arrives again with a short fade and slide.
+    in property <int> key: 0;
+    out property <bool> alive: root.active || root.t > 0;
+    property <float> t: 0;
+    property <float> r: 1;
+    property <bool> snap: false;
+    animate r {
+        duration: root.snap ? 0ms : Motion.enter;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    changed key => {
+        root.snap = true;
+        root.r = 0;
+        root.snap = false;
+        root.r = 1;
+    }
+    states [
+        on when root.active: {
+            t: 1;
+            in {
+                animate t {
+                    delay: Motion.handover;
+                    duration: Motion.enter;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            out {
+                animate t {
+                    duration: Motion.exit;
+                    easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
+    // Content that held the keyboard focus goes with the page: the control that holds the
+    // marker takes the focus again.
+    changed alive => {
+        if !root.alive {
+            Nav.refocus += 1;
+        }
+    }
+    visible: root.t > 0;
+    opacity: root.t * root.r;
+    // Arrives from (dx, dy) and leaves towards the opposite side.
+    x: (1 - root.t) * root.dx * (root.active ? 1 : -1) + (1 - root.r) * root.dx;
+    y: (1 - root.t) * root.dy * (root.active ? 1 : -1) + (1 - root.r) * root.dy;
+    @children
+    if !root.active && root.t > 0: TouchArea { }
+}
+
 // Pop-up menu for the split button.
 export component ActionMenu inherits Rectangle {
     in property <[MenuItem]> items;
     // Arrives with a fade and a small grow, from its bottom-left corner.
     property <float> t: 0;
     animate t {
-        duration: Motion.enter-fast;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+        duration: Motion.small;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     init => {
         self.t = 1;
@@ -679,8 +782,8 @@ export component SearchField inherits NavItem {
     border-color: self.lit || self.typing ? Theme.focus : Theme.control-border;
     background: Theme.surface;
     animate border-color {
-        duration: Motion.effect;
-        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        duration: Motion.micro;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     accessible-role: text-input;
     accessible-value: ti.text;
@@ -791,25 +894,46 @@ export component DialogActions inherits HorizontalLayout {
 }
 
 // A modal dialog: a scrim over the whole window, a centred card with a title, an optional
-// summary line under it, then whatever is put inside (ending with `DialogActions`). It fades
-// in and the card grows from 0.96 as it fades in; it closes at once. Clicks outside the card
-// do nothing: it closes with its buttons or Escape.
+// summary line under it, then whatever is put inside (ending with `DialogActions`). One value,
+// `t`, drives it: it fades in and the card grows from 0.96 as it arrives, and goes the other
+// way, quicker, when `open` ends. It stays in the window all the time but draws nothing, and
+// holds no controls, while it is gone. Clicks outside the card do nothing: it closes with its
+// buttons or Escape.
 export component DialogShell inherits Rectangle {
     in property <string> title;
     in property <string> summary;
     in property <length> card-width: 480px;
     // Read the accessible name from `title` unless a caller needs another.
     in property <string> label: title;
+    in property <bool> open: true;
+    out property <bool> alive: root.open || root.t > 0;
     background: Theme.scrim;
     property <float> t: 0;
-    animate t {
-        duration: Motion.enter;
-        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    states [
+        on when root.open: {
+            t: 1;
+            in {
+                animate t {
+                    duration: Motion.enter;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            out {
+                animate t {
+                    duration: Motion.exit;
+                    easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
+    // A dialog that held the keyboard focus gives it back to the control that holds the marker.
+    changed alive => {
+        if !root.alive {
+            Nav.refocus += 1;
+        }
     }
-    init => {
-        self.t = 1;
-    }
-    opacity: self.t;
+    visible: root.t > 0;
+    opacity: root.t;
     TouchArea { }
     card := Rectangle {
         transform-scale: 0.96 + 0.04 * root.t;
@@ -822,6 +946,8 @@ export component DialogShell inherits Rectangle {
         accessible-role: groupbox;
         accessible-label: root.label;
         col := VerticalLayout {
+            x: 0;
+            y: 0;
             padding: Theme.space-5;
             spacing: Theme.space-3;
             VerticalLayout {
@@ -845,4 +971,6 @@ export component DialogShell inherits Rectangle {
             @children
         }
     }
+    // While it leaves, the card takes the clicks and presses nothing.
+    if !root.open && root.t > 0: TouchArea { }
 }

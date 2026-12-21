@@ -65,7 +65,7 @@ export component BulkDialog inherits DialogShell {
     // The choices scroll inside what is left of the window. The scroll area reaches `bleed`
     // past the dialog's text column on each side (into its padding) and the rows sit inside it,
     // so a focused row's whole ring shows instead of only its top and bottom lines.
-    wrap := Rectangle {
+    if root.alive: wrap := Rectangle {
         property <length> bleed: Theme.space-2;
         height: min(body.preferred-height + 2 * self.bleed, max(Theme.s(110px), root.height - 32px - 48px - Theme.s(380px)));
         RevealFlick {

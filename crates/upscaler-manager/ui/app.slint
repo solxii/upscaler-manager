@@ -3,7 +3,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Nav, ActionMenu, Appear } from "widgets.slint";
+import { Nav, ActionMenu, Layer } from "widgets.slint";
 import { TopBar, Footer } from "chrome.slint";
 import { Gallery } from "gallery.slint";
 import { Grid } from "grid.slint";
@@ -164,15 +164,16 @@ export component AppWindow inherits Window {
                 show-hints: true;
             }
             Rectangle {
-                if root.screen == 0: Appear {
+                library := Layer {
+                    active: root.screen == 0;
                     key: root.section * 4 + root.view;
-                    dx: root.dir-x * 14px;
-                    dy: root.dir-y * 14px;
-                    if root.screen == 0 && root.section == 4: RecipesPage {
+                    dx: Motion.reduce ? 0px : root.dir-x * 14px;
+                    dy: Motion.reduce ? 0px : root.dir-y * 14px;
+                    if library.alive && root.section == 4: RecipesPage {
                         data: root.recipes;
                         name <=> root.recipe-name;
                     }
-                    if root.screen == 0 && root.section != 4 && root.view == 0: Gallery {
+                    if library.alive && root.section != 4 && root.view == 0: Gallery {
                         games: root.games;
                         hero: root.hero;
                         tags: root.hero-tags;
@@ -196,7 +197,7 @@ export component AppWindow inherits Window {
                         busy: root.hero-busy;
                         progress: root.hero-progress;
                     }
-                    if root.screen == 0 && root.section != 4 && root.view == 1: Grid {
+                    if library.alive && root.section != 4 && root.view == 1: Grid {
                         games: root.games;
                         sel: root.hero;
                         tags: root.hero-tags;
@@ -226,7 +227,7 @@ export component AppWindow inherits Window {
                             root.grid-columns(n);
                         }
                     }
-                    if root.screen == 0 && root.section != 4 && root.view == 2: ListView {
+                    if library.alive && root.section != 4 && root.view == 2: ListView {
                         games: root.games;
                         search-placeholder: root.search-placeholder;
                         search <=> root.search;
@@ -247,9 +248,10 @@ export component AppWindow inherits Window {
                         updates-label: root.updates-label;
                     }
                 }
-                if root.screen == 1: Appear {
-                    dy: root.dir-y * 14px;
-                    if root.screen == 1: GamePage {
+                game := Layer {
+                    active: root.screen == 1;
+                    dy: Motion.reduce ? 0px : root.dir-y * 14px;
+                    if game.alive: GamePage {
                         game: root.page.game;
                         tags: root.page.tags;
                         subtitle: root.page.subtitle;
@@ -272,9 +274,10 @@ export component AppWindow inherits Window {
                         anti-name: root.page.anti-name;
                     }
                 }
-                if root.screen == 2: Appear {
-                    dy: root.dir-y * 14px;
-                    if root.screen == 2: SettingsPage {
+                settings := Layer {
+                    active: root.screen == 2;
+                    dy: Motion.reduce ? 0px : root.dir-y * 14px;
+                    if settings.alive: SettingsPage {
                         device-checks: root.device-checks;
                         themes: root.themes;
                         text-sizes: root.text-sizes;
@@ -315,16 +318,20 @@ export component AppWindow inherits Window {
             area-h: root.height;
             floor: Theme.s(48px);
         }
-        if root.results-open: ResultsDialog {
+        ResultsDialog {
+            open: root.results-open;
             data: root.results;
         }
-        if root.bulk-open: BulkDialog {
+        BulkDialog {
+            open: root.bulk-open;
             data: root.bulk;
         }
-        if root.confirm-open: ConfirmDialog {
+        ConfirmDialog {
+            open: root.confirm-open;
             data: root.confirm;
         }
-        if root.welcome: Welcome {
+        Welcome {
+            open: root.welcome;
             pad-on: root.pad-on;
         }
     }
