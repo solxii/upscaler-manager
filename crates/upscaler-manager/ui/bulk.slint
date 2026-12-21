@@ -28,7 +28,7 @@ export component BulkDialog inherits DialogShell {
                 height: Theme.s(30px);
                 width: parent.width;
                 accessible-role: text;
-                accessible-label: g.name + ": " + g.kind + (g.note != "" ? ". " + g.note : "");
+                accessible-label: g.name + ": " + g.kind + (g.note != "" ? ". " + g.note : "") + (g.recipe != "" ? ". Recipe " + g.recipe : "");
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
@@ -47,6 +47,13 @@ export component BulkDialog inherits DialogShell {
                         font-family: Theme.sans;
                         font-size: Theme.text-s;
                         color: Theme.tag-fg(3);
+                        vertical-alignment: center;
+                    }
+                    if g.recipe != "": Text {
+                        text: g.recipe;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-s;
+                        color: Theme.muted;
                         vertical-alignment: center;
                     }
                     Tag {

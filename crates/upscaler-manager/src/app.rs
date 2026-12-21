@@ -294,8 +294,8 @@ fn net_setting(i: usize) -> Option<&'static str> {
 /// The install confirmation for the ticked games in the list view.
 struct BulkState {
     games: Vec<usize>,
-    /// The recipe the setup comes from (index into the recipes).
-    recipe: usize,
+    /// The recipe every game gets (index into the recipes); `None`: each game's own.
+    recipe: Option<usize>,
     picker: bool,
     custom: bool,
     /// The custom choices, started from the recipe.
@@ -1358,6 +1358,7 @@ impl App {
         if let Some(b) = &self.bulk {
             let mut rows = vec![vec![ids::BULK_SETUP]];
             if b.picker {
+                rows.push(vec![ids::BULK_PICK_OWN]);
                 rows.extend((0..self.recipes().len()).map(|i| vec![ids::BULK_PICK + i as Id]));
             }
             rows.push(vec![ids::BULK_CUSTOM]);
@@ -3064,27 +3065,32 @@ impl App {
 
     /// A batch of updates, one game after another on one worker thread. The toolbar shows
     /// which game is being done; one toast tells how it went, with a list behind it.
-    fn update_games(&mut self, list: Vec<usize>, template: InstallRequest) {
-        let list: Vec<(String, String, &'static str)> = list
+    fn update_games(&mut self, list: Vec<(usize, InstallRequest)>) {
+        let list: Vec<(String, String, &'static str, InstallRequest)> = list
             .into_iter()
-            .filter(|&g| {
+            .filter(|&(g, _)| {
                 self.games
                     .get(g)
                     .is_some_and(|g| !self.busy.contains_key(&g.id))
             })
-            .map(|g| {
+            .map(|(g, req)| {
                 let verb = if self.status_of(g) == Status::Update {
                     "Updating"
                 } else {
                     "Installing"
                 };
-                (self.games[g].id.clone(), self.games[g].name.clone(), verb)
+                (
+                    self.games[g].id.clone(),
+                    self.games[g].name.clone(),
+                    verb,
+                    req,
+                )
             })
             .collect();
         if list.is_empty() {
             return self.say("Nothing to install or update.".into());
         }
-        for (id, _, _) in &list {
+        for (id, _, _, _) in &list {
             self.busy.insert(id.clone(), "updating".into());
             self.results.remove(id);
         }
@@ -3104,7 +3110,7 @@ impl App {
         spawn(&self.session, move |s| {
             let mut rows: Vec<(String, bool, String)> = Vec::new();
             let mut all_updates = true;
-            for (n, (id, name, verb)) in list.iter().enumerate() {
+            for (n, (id, name, verb, template)) in list.iter().enumerate() {
                 if ctl.stopped() {
                     break;
                 }
@@ -3363,11 +3369,10 @@ impl App {
         if games.is_empty() || self.bulk.is_some() {
             return;
         }
-        let recipe = self.default_recipe();
-        let page = self.bulk_page(recipe);
+        let page = self.bulk_page(self.default_recipe());
         self.bulk = Some(BulkState {
             games,
-            recipe,
+            recipe: None,
             picker: false,
             custom: false,
             page,
@@ -3395,17 +3400,19 @@ impl App {
                 }
             }
             ids::BULK_CUSTOM => {
-                let recipe = self.bulk.as_ref().map_or(0, |b| b.recipe);
-                let page = self.bulk_page(recipe);
+                let recipe = self.bulk.as_ref().and_then(|b| b.recipe);
+                let page = self.bulk_page(recipe.unwrap_or_else(|| self.default_recipe()));
                 if let Some(b) = self.bulk.as_mut() {
                     // Turning it on or off starts from the recipe again.
                     b.custom = !b.custom;
                     b.page = page;
                 }
             }
-            x if (ids::BULK_PICK..ids::BULK_PICK + n_recipes as Id).contains(&x) => {
-                let i = (x - ids::BULK_PICK) as usize;
-                let page = self.bulk_page(i);
+            x if x == ids::BULK_PICK_OWN
+                || (ids::BULK_PICK..ids::BULK_PICK + n_recipes as Id).contains(&x) =>
+            {
+                let i = (x != ids::BULK_PICK_OWN).then(|| (x - ids::BULK_PICK) as usize);
+                let page = self.bulk_page(i.unwrap_or_else(|| self.default_recipe()));
                 if let Some(b) = self.bulk.as_mut() {
                     b.recipe = i;
                     b.picker = false;
@@ -3436,18 +3443,28 @@ impl App {
         let Some(b) = self.bulk.take() else { return };
         self.focus = b.back_to;
         let list = self.recipes();
-        let r = &list[b.recipe.min(list.len() - 1)];
-        let template = if b.custom {
+        let list_games: Vec<(usize, InstallRequest)> = if b.custom {
+            let r = &list[b
+                .recipe
+                .unwrap_or_else(|| self.default_recipe())
+                .min(list.len() - 1)];
             let o = self.resolve(r, self.opts.clone());
-            let mut req = b.page.request("", None, &self.opts);
+            let mut template = b.page.request("", None, &self.opts);
             if b.page.picked.is_none() {
-                req.version = o.default_version.clone();
+                template.version = o.default_version.clone();
             }
-            req
+            b.games.iter().map(|&g| (g, template.clone())).collect()
         } else {
-            self.recipe_request("", r)
+            b.games
+                .iter()
+                .map(|&g| {
+                    let i = b.recipe.unwrap_or_else(|| self.game_recipe(g));
+                    let id = self.games.get(g).map_or("", |g| g.id.as_str());
+                    (g, self.recipe_request(id, &list[i.min(list.len() - 1)]))
+                })
+                .collect()
         };
-        self.update_games(b.games, template);
+        self.update_games(list_games);
         self.sync_focus_after_change();
     }
 
@@ -3464,23 +3481,39 @@ impl App {
             .iter()
             .map(|&g| {
                 let (kind, tone) = self.bulk_kind(g);
+                let warn = match self.status_of(g) {
+                    Status::AntiCheat => "Anti-cheat found",
+                    Status::NoUpscaler => "No upscaler found",
+                    _ => "",
+                };
+                let recipe = if b.recipe.is_none() {
+                    name(self.game_recipe(g)).to_string()
+                } else {
+                    String::new()
+                };
                 BulkGame {
                     name: self.games[g].name.as_str().into(),
                     kind: kind.into(),
                     kind_tone: tone,
-                    note: match self.status_of(g) {
-                        Status::AntiCheat => "Anti-cheat found",
-                        Status::NoUpscaler => "No upscaler found",
-                        _ => "",
-                    }
-                    .into(),
+                    note: warn.into(),
+                    recipe: recipe.into(),
                 }
             })
             .collect();
-        let setup = if b.recipe == self.default_recipe() {
-            format!("The default recipe, {}", name(b.recipe))
-        } else {
-            format!("The recipe {}", name(b.recipe))
+        let base = b.recipe.unwrap_or_else(|| self.default_recipe());
+        let setup = match b.recipe {
+            None => {
+                let groups = recipe_groups(b.games.iter().map(|&g| self.game_recipe(g)));
+                let parts: Vec<String> = groups
+                    .iter()
+                    .map(|&(i, n)| format!("{n} with {}", name(i)))
+                    .collect();
+                parts.join(", ")
+            }
+            Some(i) if i == self.default_recipe() => {
+                format!("The default recipe, {}", name(i))
+            }
+            Some(i) => format!("The recipe {}", name(i)),
         };
         BulkData {
             title: format!(
@@ -3495,24 +3528,27 @@ impl App {
             setup: setup.into(),
             picker_open: b.picker,
             recipes: ModelRc::new(VecModel::from(
-                list.iter()
-                    .enumerate()
-                    .map(|(i, r)| ChoiceItem {
-                        id: ids::BULK_PICK + i as Id,
-                        label: if i == self.default_recipe() {
-                            format!("{} (default)", r.name).into()
-                        } else {
-                            r.name.as_str().into()
-                        },
-                        on: i == b.recipe,
-                    })
-                    .collect::<Vec<_>>(),
+                std::iter::once(ChoiceItem {
+                    id: ids::BULK_PICK_OWN,
+                    label: "Each game's own recipe".into(),
+                    on: b.recipe.is_none(),
+                })
+                .chain(list.iter().enumerate().map(|(i, r)| ChoiceItem {
+                    id: ids::BULK_PICK + i as Id,
+                    label: if i == self.default_recipe() {
+                        format!("{} (default)", r.name).into()
+                    } else {
+                        r.name.as_str().into()
+                    },
+                    on: Some(i) == b.recipe,
+                }))
+                .collect::<Vec<_>>(),
             )),
             custom: b.custom,
             custom_value: if b.custom { "On" } else { "Off" }.into(),
             custom_note: format!(
                 "These choices start from {} and apply to every game above.",
-                name(b.recipe)
+                name(base)
             )
             .into(),
             choices: self.choice_data(&b.page, None, None),
@@ -5742,6 +5778,18 @@ fn profile_label(o: &Options, i: usize) -> String {
 }
 
 /// One line saying what a recipe writes.
+/// How many of the games use each recipe, in the order the recipes first appear.
+fn recipe_groups(recipes: impl Iterator<Item = usize>) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for r in recipes {
+        match out.iter_mut().find(|(i, _)| *i == r) {
+            Some((_, n)) => *n += 1,
+            None => out.push((r, 1)),
+        }
+    }
+    out
+}
+
 fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
     let version = match (o.default_version.as_deref(), newest_stable) {
         (Some(v), _) | (None, Some(v)) => format!("OptiScaler {v}"),
@@ -5815,6 +5863,15 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn bulk_groups_count_games_per_recipe() {
+        assert_eq!(
+            recipe_groups([0, 2, 0, 0, 2, 1].into_iter()),
+            vec![(0, 3), (2, 2), (1, 1)]
+        );
+        assert!(recipe_groups(std::iter::empty()).is_empty());
+    }
 
     #[test]
     fn a_games_recipe_is_kept_renamed_and_cleared() {

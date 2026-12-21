@@ -118,6 +118,8 @@ pub mod ids {
     pub const CONFIRM_GO: Id = 741;
     /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
     pub const BULK_PICK: Id = 730;
+    /// "Each game's own recipe" in the confirmation's picker.
+    pub const BULK_PICK_OWN: Id = 737;
     /// Overlay key choices: SET_KEY + 0..9.
     pub const SET_KEY: Id = 640;
     /// Import buttons: SET_IMPORT + 0..5 (AMD driver files, Nukem, custom DLLs, swap DLLs, ini).
