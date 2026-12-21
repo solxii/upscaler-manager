@@ -78,6 +78,8 @@ pub struct Game {
     /// Where FSR 4 comes from, for the list column.
     pub fsr_from: String,
     pub anti_cheat: bool,
+    /// Which anti-cheat was found (empty without one).
+    pub anti_cheat_name: String,
     pub has_upscaler: bool,
     pub launchable: bool,
 }
@@ -145,6 +147,11 @@ mod tests {
             installed: installed.map(Into::into),
             fsr_from: String::new(),
             anti_cheat: anti,
+            anti_cheat_name: if anti {
+                "Easy Anti-Cheat".into()
+            } else {
+                String::new()
+            },
             has_upscaler: upscaler,
             launchable: true,
         }

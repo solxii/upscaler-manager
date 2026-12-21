@@ -12,8 +12,9 @@ import { GamePage } from "game.slint";
 import { SettingsPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
 import { BulkDialog } from "bulk.slint";
+import { ConfirmDialog } from "confirm.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Motion, Nav }
@@ -69,6 +70,8 @@ export component AppWindow inherits Window {
     in property <bool> update-enabled;
     in property <bool> bulk-open;
     in property <BulkData> bulk;
+    in property <bool> confirm-open;
+    in property <ConfirmData> confirm;
     // Game page
     in property <PageData> page;
     // Settings and Doctor
@@ -242,6 +245,7 @@ export component AppWindow inherits Window {
                         notice-kind: root.page.notice-kind;
                         swaps: root.page.swaps;
                         swaps-note: root.page.swaps-note;
+                        anti-name: root.page.anti-name;
                     }
                 }
                 if root.screen == 2: Appear {
@@ -283,6 +287,9 @@ export component AppWindow inherits Window {
         }
         if root.bulk-open: BulkDialog {
             data: root.bulk;
+        }
+        if root.confirm-open: ConfirmDialog {
+            data: root.confirm;
         }
         if root.welcome: Welcome {
             pad-on: root.pad-on;

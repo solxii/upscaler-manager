@@ -53,6 +53,7 @@ export component GamePage inherits Rectangle {
     in property <int> notice-kind;
     in property <[SwapItem]> swaps;
     in property <string> swaps-note;
+    in property <string> anti-name;
 
     VerticalLayout {
         // Header
@@ -336,9 +337,29 @@ export component GamePage inherits Rectangle {
                 }
                     }
                 }
+                // Anti-cheat: the warning sits right above the button it is about.
+                if root.anti-name != "": Rectangle {
+                    background: Theme.tag-bg(2);
+                    border-radius: 4px;
+                    height: band.preferred-height + 20px;
+                    accessible-role: text;
+                    accessible-label: band.text;
+                    band := Text {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        text: root.anti-name + ": injecting a DLL can get you banned in online play.";
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.s(14px);
+                        color: Theme.tag-fg(2);
+                    }
+                }
                 Rectangle {
                     height: Theme.s(58px);
                     SplitButton {
+                        secondary: root.anti-name != "";
                         text: root.primary;
                         main-id: Ids.game-main;
                         drop-id: Ids.game-drop;

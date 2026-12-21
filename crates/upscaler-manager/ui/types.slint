@@ -94,6 +94,17 @@ export struct PageData {
     busy: bool,
     swaps: [SwapItem],
     swaps-note: string,
+    // The anti-cheat found in the game, or empty. The main button is then a secondary one.
+    anti-name: string,
+}
+
+// The small yes-or-no dialog (remove, install in a game with anti-cheat).
+export struct ConfirmData {
+    title: string,
+    body: string,
+    go: string,
+    // The confirming button is the danger tier (red) instead of the primary one.
+    danger: bool,
 }
 
 export struct RecipeCard {

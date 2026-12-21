@@ -419,9 +419,13 @@ export component SplitButton inherits Rectangle {
     in property <bool> show-pad: true;
     in property <length> font: Theme.s(18px);
     in-out property <bool> expanded;
+    // Secondary tier (bordered, not filled): for an action that carries a warning.
+    in property <bool> secondary: false;
     callback main-pressed();
     callback drop-pressed();
-    background: Theme.rust;
+    background: root.secondary ? Theme.surface : Theme.rust;
+    border-width: root.secondary ? 1px : 0px;
+    border-color: Theme.control-border;
     border-radius: 4px;
     min-height: Theme.s(44px);
     transform-scale: main.lit || drop.lit ? 1.03 : 1.0;
@@ -440,7 +444,7 @@ export component SplitButton inherits Rectangle {
         ring-gap: 2px;
         pressed => { root.main-pressed(); }
         Rectangle {
-            background: main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
+            background: root.secondary ? (main.lit ? Theme.raised : main.hovered ? Theme.surface-2 : transparent) : main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
         }
         HorizontalLayout {
             alignment: center;
@@ -450,8 +454,8 @@ export component SplitButton inherits Rectangle {
                 Pad {
                     y: (parent.height - self.height) / 2;
                     letter: "A";
-                    tint: Theme.on-accent;
-                    ink: Theme.rust;
+                    tint: root.secondary ? Theme.text : Theme.on-accent;
+                    ink: root.secondary ? Theme.surface : Theme.rust;
                     size: Theme.s(30px);
                 }
             }
@@ -460,7 +464,7 @@ export component SplitButton inherits Rectangle {
                 font-family: Theme.sans;
                 font-weight: 600;
                 font-size: root.font;
-                color: Theme.on-accent;
+                color: root.secondary ? Theme.text : Theme.on-accent;
                 vertical-alignment: center;
             }
         }
@@ -479,16 +483,16 @@ export component SplitButton inherits Rectangle {
         Rectangle {
             width: 1px;
             x: 0;
-            background: Theme.on-accent;
-            opacity: 0.3;
+            background: root.secondary ? Theme.control-border : Theme.on-accent;
+            opacity: root.secondary ? 1.0 : 0.3;
         }
         Rectangle {
-            background: Theme.on-accent;
+            background: root.secondary ? Theme.text : Theme.on-accent;
             opacity: drop.hovered ? 0.22 : 0.12;
         }
         Chevron {
             direction: 0;
-            stroke: Theme.on-accent;
+            stroke: root.secondary ? Theme.text : Theme.on-accent;
             size: 14px;
         }
     }

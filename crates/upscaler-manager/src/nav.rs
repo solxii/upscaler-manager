@@ -85,6 +85,9 @@ pub mod ids {
     pub const BULK_CUSTOM: Id = 721;
     pub const BULK_CANCEL: Id = 722;
     pub const BULK_GO: Id = 723;
+    /// The small yes-or-no dialog.
+    pub const CONFIRM_CANCEL: Id = 740;
+    pub const CONFIRM_GO: Id = 741;
     /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
     pub const BULK_PICK: Id = 730;
     /// Overlay key choices: SET_KEY + 0..9.
@@ -427,6 +430,8 @@ mod tests {
             ("BULK_CUSTOM", ids::BULK_CUSTOM),
             ("BULK_CANCEL", ids::BULK_CANCEL),
             ("BULK_GO", ids::BULK_GO),
+            ("CONFIRM_CANCEL", ids::CONFIRM_CANCEL),
+            ("CONFIRM_GO", ids::CONFIRM_GO),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
             ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),
