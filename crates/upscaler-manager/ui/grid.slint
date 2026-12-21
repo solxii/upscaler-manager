@@ -5,7 +5,7 @@ import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, Recipe, ResultData } from "types.slint";
 import { ResultBanner, BulkStrip } from "results.slint";
-import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Card } from "widgets.slint";
+import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Card, OpLine } from "widgets.slint";
 
 export component Grid inherits Rectangle {
     in property <[GameItem]> games;
@@ -31,10 +31,13 @@ export component Grid inherits Rectangle {
     in property <ResultData> result;
     in property <bool> busy;
     in property <float> progress: -1;
+    in property <string> progress-text;
+    in property <bool> can-cancel;
     in property <int> done-seq: 0;
     // A batch running: what it is doing and how far.
     in property <string> bulk-text;
     in property <float> bulk-value: -1;
+    in property <bool> bulk-can-stop;
     // Headroom inside the scroll area, all round: a focused card grows, lifts and glows
     // beyond its box, and the area clips at its edge. `edge` is that room (plus the usual
     // 28px margin as padding outside the area).
@@ -85,8 +88,10 @@ export component Grid inherits Rectangle {
                 }
             }
             if root.bulk-text != "": BulkStrip {
-                height: Theme.control-s;
+                height: Theme.control-l;
                 inset: root.edge;
+                can-stop: root.bulk-can-stop;
+                stop-id: Ids.bulk-stop;
                 text: root.bulk-text;
                 value: root.bulk-value;
             }
@@ -308,8 +313,11 @@ export component Grid inherits Rectangle {
                     r: root.result;
                 }
                 Rectangle {
-                    height: Theme.control-l;
+                    // Room under the button for the progress bar and its words while it runs.
+                    height: Theme.control-l + (root.busy ? Theme.s(48px) : 0px);
                     SplitButton {
+                        y: 0;
+                        height: Theme.control-l;
                         text: root.primary;
                         main-id: Ids.side-main;
                         drop-id: Ids.side-drop;
@@ -320,6 +328,14 @@ export component Grid inherits Rectangle {
                         font: Theme.text-xl;
                         description: "Main action for " + root.sel.name;
                         expanded: root.menu-open;
+                    }
+                    if root.busy: OpLine {
+                        x: 0;
+                        y: Theme.control-l + 14px;
+                        width: parent.width;
+                        text: root.progress-text;
+                        can-cancel: root.can-cancel;
+                        cancel-id: Ids.side-cancel;
                     }
                     ActionMenu {
                         open: root.menu-open;

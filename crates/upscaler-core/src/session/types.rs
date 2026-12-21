@@ -25,6 +25,8 @@ pub struct Progress {
     pub percent: Option<f64>,
     /// Bytes done and bytes expected while a download runs with a declared length.
     pub bytes: Option<(u64, u64)>,
+    /// Which step of how many while files go into a game (counted from 1), otherwise `None`.
+    pub steps: Option<(u32, u32)>,
 }
 
 impl Progress {
@@ -33,6 +35,7 @@ impl Progress {
             message: message.into(),
             percent: None,
             bytes: None,
+            steps: None,
         }
     }
     pub fn percent(message: impl Into<String>, percent: f64) -> Self {
@@ -40,6 +43,7 @@ impl Progress {
             message: message.into(),
             percent: Some(percent),
             bytes: None,
+            steps: None,
         }
     }
     /// A download that knows its length: the percentage and the byte counts.
@@ -48,6 +52,16 @@ impl Progress {
             message: message.into(),
             percent: Some(t.percent()),
             bytes: Some((t.done, t.total)),
+            steps: None,
+        }
+    }
+    /// A step of the install: its words and where it stands in the whole.
+    pub fn numbered(message: impl Into<String>, n: u32, of: u32) -> Self {
+        Self {
+            message: message.into(),
+            percent: None,
+            bytes: None,
+            steps: Some((n, of.max(n))),
         }
     }
 }

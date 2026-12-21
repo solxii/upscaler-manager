@@ -1125,3 +1125,43 @@ fn the_error_type_prints_plain_messages() {
         "OptiScaler must be installed for this game before adding this."
     );
 }
+
+#[test]
+fn install_reports_numbered_steps_that_end_at_the_total() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    let mut plan = fx.plan();
+    plan.driver_files = Vec::new();
+    let mut seen: Vec<(usize, usize, String)> = Vec::new();
+    fx.installer
+        .install(&mut game, &plan, &mut |s| {
+            seen.push((s.n, s.of, s.text.clone()))
+        })
+        .unwrap();
+    assert!(seen.len() >= 2, "{seen:?}");
+    for (i, (n, of, _)) in seen.iter().enumerate() {
+        assert_eq!(*n, i + 1, "steps count up from 1: {seen:?}");
+        assert_eq!(*of, seen.len(), "the total is known from the first step");
+    }
+    assert_eq!(seen[0].2, "Copying OptiScaler 0.9.3");
+    assert_eq!(seen.last().unwrap().2, "Writing OptiScaler.ini");
+}
+
+#[test]
+fn a_profile_adds_a_step() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    let plain = {
+        let mut n = 0;
+        fx.installer
+            .install(&mut game, &fx.plan(), &mut |s| n = s.of)
+            .unwrap();
+        n
+    };
+    // A reinstall keeps the player's settings, which is a step of its own.
+    let mut again = 0;
+    fx.installer
+        .install(&mut game, &fx.plan(), &mut |s| again = s.of)
+        .unwrap();
+    assert_eq!(again, plain + 1);
+}

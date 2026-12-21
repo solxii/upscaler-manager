@@ -570,6 +570,33 @@ export component OpBar inherits Rectangle {
     }
 }
 
+// The words under a running change, with Cancel at the right while stopping is safe. The one
+// piece the game page, the gallery hero and the grid side panel share.
+export component OpLine inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> can-cancel;
+    in property <int> cancel-id;
+    height: Theme.control-s;
+    spacing: Theme.space-2;
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-family: Theme.sans;
+        font-size: Theme.text-s;
+        color: Theme.muted;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+    }
+    if root.can-cancel: Btn {
+        nav-id: root.cancel-id;
+        text: "Cancel";
+        description: "Stop the download. Nothing is changed in the game.";
+        kind: 2;
+        pad: 6px;
+    }
+}
+
 // Main action: label on the left, drop-down arrow on the right. Two focus targets.
 export component SplitButton inherits Rectangle {
     in property <string> text;

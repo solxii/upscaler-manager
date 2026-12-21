@@ -391,7 +391,17 @@ pub fn slow_job(
             },
         ));
     }
-    progress(&Progress::step("Installing OptiScaler 0.9.5..."));
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    // Then the files go in, one step at a time, as the engine reports them.
+    const STEPS: [&str; 5] = [
+        "Copying OptiScaler 0.9.5",
+        "Applying your OptiScaler settings",
+        "Adding fakenvapi",
+        "Adding OptiPatcher",
+        "Writing OptiScaler.ini",
+    ];
+    for (i, text) in STEPS.iter().enumerate() {
+        progress(&Progress::numbered(*text, i as u32 + 1, STEPS.len() as u32));
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    }
     Ok(())
 }

@@ -1279,6 +1279,9 @@ impl App {
                         l.regions = vec![if n > 0 {
                             let mut rows =
                                 vec![vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE]];
+                            if self.shown_op_cancellable() {
+                                rows.push(vec![ids::HERO_CANCEL]);
+                            }
                             let banner = self.banner_ids();
                             if !banner.is_empty() {
                                 rows.push(banner);
@@ -1301,6 +1304,9 @@ impl App {
                             ids::FILTER_NOUP,
                             ids::UPDATE_ALL,
                         ]];
+                        if self.bulk_can_stop() {
+                            main.push(vec![ids::BULK_STOP]);
+                        }
                         main.extend(tiles.chunks(self.cols.max(1)).map(<[Id]>::to_vec));
                         let mut side: Vec<Vec<Id>> =
                             (0..5).map(|i| vec![ids::SIDE_FIELD + i]).collect();
@@ -1309,6 +1315,9 @@ impl App {
                             side.push(banner);
                         }
                         side.push(vec![ids::SIDE_MAIN, ids::SIDE_DROP]);
+                        if self.shown_op_cancellable() {
+                            side.push(vec![ids::SIDE_CANCEL]);
+                        }
                         side.push(vec![ids::SIDE_INI]);
                         l.regions = vec![main];
                         if n > 0 {
@@ -1328,6 +1337,9 @@ impl App {
                             ids::LIST_SELECTED,
                             ids::LIST_UPDATE,
                         ]];
+                        if self.bulk_can_stop() {
+                            rows.push(vec![ids::BULK_STOP]);
+                        }
                         rows.extend((0..n).map(|p| (0..4).map(|c| self.row_id(p, c)).collect()));
                         l.regions = vec![rows];
                     }
@@ -1735,6 +1747,14 @@ impl App {
             let l = self.layout();
             self.focus = if l.top.contains(&self.focus) {
                 self.focus
+            } else if matches!(
+                self.focus,
+                ids::OP_CANCEL | ids::HERO_CANCEL | ids::SIDE_CANCEL
+            ) {
+                // The Cancel button went (files started to go in): stay with the game's button.
+                self.after_banner_focus()
+            } else if self.focus == ids::BULK_STOP {
+                self.after_bulk_focus()
             } else {
                 l.first()
             };
@@ -1941,11 +1961,72 @@ struct BulkRun {
     verb: String,
     name: String,
     pct: Option<f64>,
+    /// The game being done is still downloading, so stopping can drop it untouched.
+    downloading: bool,
+    ctl: Arc<BulkCtl>,
 }
 
-/// How each game of the last batch went: (name, worked, why not).
+/// The stop button of a batch, shared with the worker. Stopping never interrupts files going
+/// into a game: it takes effect after that game, or at once while its download runs.
+struct BulkCtl {
+    stop: std::sync::atomic::AtomicBool,
+    current: std::sync::Mutex<CancelToken>,
+}
+
+impl BulkCtl {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            stop: std::sync::atomic::AtomicBool::new(false),
+            current: std::sync::Mutex::new(CancelToken::new()),
+        })
+    }
+
+    /// A fresh token for the next game.
+    fn next_game(&self) -> CancelToken {
+        let t = CancelToken::new();
+        *self.current.lock().unwrap_or_else(|e| e.into_inner()) = t.clone();
+        t
+    }
+
+    /// Stop after this game; while it is still downloading, drop its download too.
+    fn request_stop(&self, downloading: bool) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if downloading {
+            self.current
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cancel();
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// How each game of the last batch went: (name, worked, why not). `total` is how many games the
+/// batch was asked to do; it is more than the rows when the batch was stopped.
 struct BulkSummary {
     rows: Vec<(String, bool, String)>,
+    total: usize,
+}
+
+/// The words for a batch that was stopped: how many games it got through and how many it left
+/// alone.
+fn stopped_words(done: usize, failed: usize, total: usize) -> String {
+    let left = total.saturating_sub(done);
+    if done == 0 {
+        return "Stopped. No game was changed.".to_string();
+    }
+    let mut t = format!("Stopped after {done} of {total} games.");
+    if failed > 0 {
+        t.push_str(&format!(" {failed} failed."));
+    }
+    t.push_str(&format!(
+        " {left} {} not touched.",
+        if left == 1 { "was" } else { "were" }
+    ));
+    t
 }
 
 /// What a finished change tells the window.
@@ -2214,7 +2295,8 @@ impl App {
                 cancellable: cancellable && !stopping,
             },
         );
-        self.sync();
+        // The Cancel button goes once files start to go into the game.
+        self.sync_focus_after_change();
     }
 
     /// Stops the running change to a game whose downloads can be stopped.
@@ -2226,7 +2308,13 @@ impl App {
             op.text = "Stopping...".into();
             op.cancellable = false;
         }
-        self.sync();
+        if matches!(
+            self.focus,
+            ids::OP_CANCEL | ids::HERO_CANCEL | ids::SIDE_CANCEL
+        ) {
+            self.focus = self.after_banner_focus();
+        }
+        self.sync_focus_after_change();
     }
 
     fn op_finished(&mut self, id: &str, outcome: Outcome, play_after: bool) {
@@ -2841,12 +2929,15 @@ impl App {
             self.results.remove(id);
         }
         let total = list.len();
+        let ctl = BulkCtl::new();
         self.bulk_run = Some(BulkRun {
             n: 1,
             total,
             verb: list[0].2.to_string(),
             name: list[0].1.clone(),
             pct: None,
+            downloading: false,
+            ctl: ctl.clone(),
         });
         self.summary = None;
         self.sync();
@@ -2854,6 +2945,10 @@ impl App {
             let mut rows: Vec<(String, bool, String)> = Vec::new();
             let mut all_updates = true;
             for (n, (id, name, verb)) in list.iter().enumerate() {
+                if ctl.stopped() {
+                    break;
+                }
+                let token = ctl.next_game();
                 all_updates &= *verb == "Updating";
                 post({
                     let (verb, name) = (verb.to_string(), name.clone());
@@ -2863,27 +2958,30 @@ impl App {
                     game: id.clone(),
                     ..template.clone()
                 };
-                let mut last = -1i64;
+                let mut last = (-1i64, false);
                 let mut report = |p: &Progress| {
                     let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
-                    if step == last {
+                    let downloading = p.percent.is_some() || p.message.starts_with("Downloading");
+                    if (step, downloading) == last {
                         return;
                     }
-                    last = step;
+                    last = (step, downloading);
                     let pct = p.percent;
-                    post(move |a| a.bulk_percent(pct));
+                    post(move |a| a.bulk_percent(pct, downloading));
                 };
                 #[cfg(feature = "screenshots")]
                 let result = if crate::fixture::slow() {
-                    crate::fixture::slow_job(&mut report, &CancelToken::new(), 3)
+                    crate::fixture::slow_job(&mut report, &token, 3)
                 } else {
-                    s.install(&req, &mut report, &CancelToken::new())
-                        .map(|_| ())
+                    s.install(&req, &mut report, &token).map(|_| ())
                 };
                 #[cfg(not(feature = "screenshots"))]
-                let result = s
-                    .install(&req, &mut report, &CancelToken::new())
-                    .map(|_| ());
+                let result = s.install(&req, &mut report, &token).map(|_| ());
+                if result.as_ref().err().is_some_and(|e| e.is_cancelled()) {
+                    // Dropped while it downloaded: the game was not touched, and the games
+                    // after it are not started.
+                    break;
+                }
                 let failure = result.as_ref().err().map(|e| {
                     let raw = plain_error(e);
                     (explain_error(&raw), raw)
@@ -2900,26 +2998,57 @@ impl App {
                 let (id, verb) = (id.clone(), verb.to_string());
                 post(move |a| a.batch_step(&id, game, failure, req, &verb));
             }
-            post(move |a| a.bulk_finished(rows, all_updates));
+            // Games after the last one done were not touched.
+            let left: Vec<String> = list.iter().skip(rows.len()).map(|g| g.0.clone()).collect();
+            post(move |a| a.bulk_finished(rows, all_updates, left, total));
         });
     }
 
     fn bulk_started(&mut self, n: usize, total: usize, verb: String, name: String) {
+        let Some(old) = self.bulk_run.take() else {
+            return;
+        };
         self.bulk_run = Some(BulkRun {
             n,
             total,
             verb,
             name,
             pct: None,
+            downloading: false,
+            ctl: old.ctl,
         });
         self.sync();
     }
 
-    fn bulk_percent(&mut self, pct: Option<f64>) {
+    fn bulk_percent(&mut self, pct: Option<f64>, downloading: bool) {
         if let Some(b) = self.bulk_run.as_mut() {
             b.pct = pct;
-            self.sync();
+            b.downloading = downloading;
+            self.sync_focus_after_change();
         }
+    }
+
+    /// Cancel on the batch strip: stop after the game being done, or drop its download.
+    fn stop_bulk(&mut self) {
+        if let Some(b) = &self.bulk_run {
+            b.ctl.request_stop(b.downloading);
+        }
+        self.focus = self.after_bulk_focus();
+        self.sync_focus_after_change();
+    }
+
+    /// Where the focus goes when the batch strip's Cancel is gone.
+    fn after_bulk_focus(&self) -> Id {
+        if self.view == View::Grid {
+            ids::SIDE_MAIN
+        } else {
+            ids::LIST_SORT
+        }
+    }
+
+    /// The batch strip shows Cancel: a batch runs and has not been stopped yet.
+    fn bulk_can_stop(&self) -> bool {
+        self.bulk_run.as_ref().is_some_and(|b| !b.ctl.stopped())
     }
 
     /// One game of the batch is done: a failure is kept with that game, with Retry.
@@ -2962,10 +3091,29 @@ impl App {
     }
 
     /// The batch is over: one toast says how it went, and View lists each game.
-    fn bulk_finished(&mut self, rows: Vec<(String, bool, String)>, all_updates: bool) {
+    fn bulk_finished(
+        &mut self,
+        rows: Vec<(String, bool, String)>,
+        all_updates: bool,
+        untouched: Vec<String>,
+        total: usize,
+    ) {
         self.bulk_run = None;
+        // Games that were never started (or dropped while downloading) are free again.
+        for id in &untouched {
+            self.busy.remove(id);
+        }
         let ok = rows.iter().filter(|r| r.1).count();
         let failed = rows.len() - ok;
+        if !untouched.is_empty() {
+            let kind = if failed > 0 { 2 } else { 4 };
+            let many = !rows.is_empty();
+            let text = stopped_words(rows.len(), failed, total);
+            self.summary = many.then_some(BulkSummary { rows, total });
+            self.rebuild_visible();
+            self.show_toast(kind, text, many);
+            return self.sync_focus_after_change();
+        }
         let word = if all_updates { "updated" } else { "installed" };
         let (kind, text) = match (ok, failed) {
             (_, 0) => (1, format!("{ok} {word}")),
@@ -2981,7 +3129,7 @@ impl App {
         } else {
             None
         };
-        self.summary = Some(BulkSummary { rows });
+        self.summary = Some(BulkSummary { rows, total });
         match single_fail {
             Some(_) if self.banner_on_screen() => self.sync(),
             Some((name, why)) => self.show_toast(3, format!("{name}: {why}"), false),
@@ -3363,6 +3511,13 @@ impl App {
             ids::HERO_MAIN | ids::SIDE_MAIN => self.run_primary(false),
             ids::HERO_DROP | ids::SIDE_DROP => self.open_menu(sel, 0),
             ids::HERO_CUSTOMISE | ids::SIDE_INI => self.open_game(sel),
+            ids::HERO_CANCEL | ids::SIDE_CANCEL => {
+                if let Some(g) = self.banner_game() {
+                    let id = self.games[g].id.clone();
+                    self.cancel_op(&id);
+                }
+            }
+            ids::BULK_STOP => self.stop_bulk(),
             ids::SEARCH => {
                 self.editing = !self.editing;
                 self.sync();
@@ -4089,13 +4244,26 @@ impl App {
 /// known it says "Downloading OptiScaler 0.9.5 · 4.2 of 18 MB"; with only a percentage, "42%".
 fn progress_words(p: &Progress) -> String {
     let step = p.message.trim_end_matches('.').trim_end_matches('\u{2026}');
-    match (p.bytes, p.percent) {
-        (Some((done, total)), _) if total > 0 => {
+    match (p.bytes, p.steps, p.percent) {
+        (Some((done, total)), _, _) if total > 0 => {
             format!("{step} \u{00B7} {}", bytes_of(done, total))
         }
-        (_, Some(x)) => format!("{step} {x:.0}%"),
+        (_, Some((n, of)), _) => step_words(n, of, step),
+        (_, _, Some(x)) => format!("{step} {x:.0}%"),
         _ => p.message.clone(),
     }
+}
+
+/// "Installing \u{00B7} step 3 of 5: Writing OptiScaler.ini". The step's own words lose a leading
+/// "Installing", which the start of the line already says.
+fn step_words(n: u32, of: u32, step: &str) -> String {
+    let rest = step.strip_prefix("Installing ").unwrap_or(step);
+    let mut c = rest.chars();
+    let rest = match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect::<String>(),
+        None => String::new(),
+    };
+    format!("Installing \u{00B7} step {n} of {of}: {rest}")
 }
 
 /// "4.2 of 18 MB": both in the unit of the total, one decimal below 10.
@@ -4576,6 +4744,14 @@ impl App {
 
     /// How far the running change to a game is (0 to 1, or -1 when its length is unknown),
     /// and the words for it.
+    fn shown_op_cancellable(&self) -> bool {
+        self.banner_game().is_some_and(|g| {
+            self.ops
+                .get(&self.games[g].id)
+                .is_some_and(|o| o.cancellable)
+        })
+    }
+
     fn op_state(&self, id: &str) -> (f32, String) {
         match self.ops.get(id) {
             Some(op) => (
@@ -4723,7 +4899,7 @@ impl App {
                 .as_deref()
                 .map_or_else(ResultData::default, |id| self.result_data(id)),
         );
-        let (progress, _) = shown
+        let (progress, progress_text) = shown
             .as_deref()
             .map_or((-1.0, String::new()), |id| self.op_state(id));
         ui.set_hero_busy(
@@ -4732,18 +4908,30 @@ impl App {
                 .is_some_and(|id| self.busy.contains_key(id)),
         );
         ui.set_hero_progress(progress);
+        ui.set_hero_progress_text(progress_text.into());
+        ui.set_hero_can_cancel(self.shown_op_cancellable());
         ui.set_hero_done(shown.as_deref().map_or(0, |id| self.done_seq_for(id)));
         match &self.bulk_run {
             Some(b) => {
-                let line = format!("{} {} of {} games: {}", b.verb, b.n, b.total, b.name);
+                let line = if b.ctl.stopped() {
+                    if b.downloading {
+                        "Stopping...".to_string()
+                    } else {
+                        format!("Finishing {}, then stopping", b.name)
+                    }
+                } else {
+                    format!("{} {} of {} games: {}", b.verb, b.n, b.total, b.name)
+                };
                 // The bar is the finished games plus how far this one is.
                 let done = (b.n - 1) as f64 + b.pct.map_or(0.0, |p| p / 100.0);
                 ui.set_bulk_text(line.into());
                 ui.set_bulk_value((done / b.total.max(1) as f64) as f32);
+                ui.set_bulk_can_stop(!b.ctl.stopped());
             }
             None => {
                 ui.set_bulk_text(SharedString::new());
                 ui.set_bulk_value(-1.0);
+                ui.set_bulk_can_stop(false);
             }
         }
         ui.set_toast(match &self.toast {
@@ -4759,17 +4947,24 @@ impl App {
         if let (true, Some(sum)) = (self.results_open, &self.summary) {
             let ok = sum.rows.iter().filter(|r| r.1).count();
             let failed = sum.rows.len() - ok;
+            let left = sum.total.saturating_sub(sum.rows.len());
             ui.set_results(ResultsData {
                 title: match (ok, failed) {
+                    _ if left > 0 => format!("Stopped after {} of {} games", sum.rows.len(), sum.total),
                     (_, 0) => format!("All {ok} games went through"),
                     (0, _) => format!("None of the {failed} games went through"),
                     _ => format!("{ok} done, {failed} failed"),
                 }
                 .into(),
-                summary: if failed > 0 {
-                    "Games that failed are still ticked. Open one to see what happened and try again."
+                summary: if left > 0 {
+                    format!(
+                        "{left} {} not touched and stay ticked, ready for another go.",
+                        if left == 1 { "was" } else { "were" }
+                    )
+                } else if failed > 0 {
+                    "Games that failed are still ticked. Open one to see what happened and try again.".to_string()
                 } else {
-                    "Each game is done one after another. Files OptiScaler replaces are backed up first."
+                    "Each game is done one after another. Files OptiScaler replaces are backed up first.".to_string()
                 }
                 .into(),
                 rows: ModelRc::new(VecModel::from(
@@ -5374,6 +5569,65 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn a_stopped_batch_says_how_far_it_got() {
+        assert_eq!(
+            stopped_words(3, 0, 8),
+            "Stopped after 3 of 8 games. 5 were not touched."
+        );
+        assert_eq!(
+            stopped_words(7, 0, 8),
+            "Stopped after 7 of 8 games. 1 was not touched."
+        );
+        assert_eq!(
+            stopped_words(3, 1, 8),
+            "Stopped after 3 of 8 games. 1 failed. 5 were not touched."
+        );
+        assert_eq!(stopped_words(0, 0, 8), "Stopped. No game was changed.");
+    }
+
+    #[test]
+    fn stopping_while_files_go_in_waits_for_the_game() {
+        let ctl = BulkCtl::new();
+        let token = ctl.next_game();
+        assert!(!ctl.stopped());
+        // Not downloading: the game runs to the end, the next one never starts.
+        ctl.request_stop(false);
+        assert!(ctl.stopped());
+        assert!(!token.is_cancelled());
+    }
+
+    #[test]
+    fn stopping_while_downloading_drops_that_download_only() {
+        let ctl = BulkCtl::new();
+        let first = ctl.next_game();
+        let second = ctl.next_game();
+        ctl.request_stop(true);
+        assert!(ctl.stopped());
+        assert!(second.is_cancelled(), "the game being downloaded stops");
+        assert!(!first.is_cancelled(), "an earlier game is not touched");
+        // A game that would start now gets a token of its own, and the worker checks
+        // `stopped()` before using it.
+        assert!(!ctl.next_game().is_cancelled());
+    }
+
+    #[test]
+    fn step_words_read_as_one_line() {
+        let p = Progress::numbered("Writing OptiScaler.ini", 3, 5);
+        assert_eq!(
+            progress_words(&p),
+            "Installing \u{B7} step 3 of 5: Writing OptiScaler.ini"
+        );
+        // A step that already starts with "Installing" is not said twice.
+        let p = Progress::numbered("Installing faster FSR 4.1.1", 4, 5);
+        assert_eq!(
+            progress_words(&p),
+            "Installing \u{B7} step 4 of 5: Faster FSR 4.1.1"
+        );
+        let p = Progress::step("Scanning your libraries...");
+        assert_eq!(progress_words(&p), "Scanning your libraries...");
+    }
 
     /// Records which rows a model tells its view about.
     #[derive(Default)]

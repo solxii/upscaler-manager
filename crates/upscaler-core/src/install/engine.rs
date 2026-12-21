@@ -109,6 +109,50 @@ impl InstallPlan {
     }
 }
 
+/// One step of an install, for the words under the progress bar: "step 3 of 5: Writing
+/// OptiScaler.ini". `n` counts from 1 and never passes `of`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallStep {
+    pub text: String,
+    pub n: usize,
+    pub of: usize,
+}
+
+/// Numbers the steps of one install as they are reported.
+struct Stepper<'a> {
+    n: usize,
+    of: usize,
+    out: &'a mut dyn FnMut(&InstallStep),
+}
+
+impl Stepper<'_> {
+    fn say(&mut self, text: &str) {
+        self.n += 1;
+        // A count that was off must still read sensibly: never "step 6 of 5".
+        let of = self.of.max(self.n);
+        (self.out)(&InstallStep {
+            text: text.to_string(),
+            n: self.n,
+            of,
+        });
+    }
+}
+
+/// How many steps `install` reports for a plan: the release's files, the profile, fakenvapi,
+/// Nukem's frame generation, the FSR 4 source, OptiPatcher, one per AMD driver file, and the
+/// settings written last.
+fn count_steps(plan: &InstallPlan, prep: &Prepared, profile: bool) -> usize {
+    let backend = !matches!(plan.fsr4, Fsr4Source::OptiScalerOwn);
+    let patcher = plan.spoof == SpoofMethod::OptiPatcher && plan.optipatcher_asi.is_some();
+    1 + usize::from(profile)
+        + usize::from(!prep.fake_files.is_empty())
+        + usize::from(prep.nukem_dll.is_some())
+        + usize::from(backend)
+        + usize::from(patcher)
+        + plan.driver_files.len()
+        + 1
+}
+
 /// What an install did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct InstallOutcome {
@@ -686,7 +730,7 @@ impl Installer {
         &self,
         game: &mut Game,
         plan: &InstallPlan,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&InstallStep),
     ) -> Result<InstallOutcome, InstallError> {
         crate::log!(
             "[Install] Starting OptiScaler installation for game: {}",
@@ -918,7 +962,7 @@ impl Installer {
         prep: &mut Prepared,
         preserved: Option<OptiScalerProfile>,
         is_update: bool,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&InstallStep),
     ) -> Result<(), InstallError> {
         let game_dir = ctx.game_dir.to_path_buf();
         let version = plan.optiscaler_version.as_deref().unwrap_or("");
@@ -945,7 +989,20 @@ impl Installer {
             }
         }
 
-        progress(&format!("Installing OptiScaler {version}…"));
+        // The profile, or the settings the player already had, decided before the first step
+        // so the count is known.
+        let profile = plan
+            .profile
+            .as_ref()
+            .filter(|p| !p.ini_settings.is_empty())
+            .cloned()
+            .or(preserved);
+        let mut steps = Stepper {
+            n: 0,
+            of: count_steps(plan, prep, profile.is_some()),
+            out: progress,
+        };
+        steps.say(&format!("Copying OptiScaler {version}"));
         // Step 1: the main DLL under the chosen injection name.
         crate::log!(
             "[Install] Installing main DLL as: {}",
@@ -967,13 +1024,8 @@ impl Installer {
         crate::log!("[Install] Copied {extra} additional files");
 
         // Step 2.5: the profile, or the settings the player already had.
-        let profile = plan
-            .profile
-            .as_ref()
-            .filter(|p| !p.ini_settings.is_empty())
-            .cloned()
-            .or(preserved);
         if let Some(profile) = profile {
+            steps.say("Applying your OptiScaler settings");
             ctx.touch_ini()?;
             match profiles::write_optiscaler_ini_to_file(&game_dir, &profile) {
                 Ok(()) => crate::log!(
@@ -994,6 +1046,7 @@ impl Installer {
 
         // Step 3: fakenvapi.
         if !prep.fake_files.is_empty() {
+            steps.say("Adding fakenvapi");
             crate::log!("[Install] Installing Fakenvapi...");
             for (name, path) in &prep.fake_files {
                 ctx.place(name, path, false, "Install")?;
@@ -1004,6 +1057,7 @@ impl Installer {
 
         // Step 4: Nukem's frame generation, where OptiScaler looks for it first.
         if let Some(dll) = &prep.nukem_dll {
+            steps.say("Adding frame generation");
             crate::log!("[Install] Installing NukemFG...");
             let lib = optiscaler_library_directory(&game_dir);
             let rel = ctx.rel(&lib.join("dlssg_to_fsr3_amd_is_better.dll"))?;
@@ -1029,14 +1083,20 @@ impl Installer {
 
         // The FSR 4 source.
         ctx.checkpoint();
-        let backend_name =
-            addons::place_backend(ctx, game, &plan.fsr4, &prep.omni, progress, &mut prep.notes)?;
+        let backend_name = addons::place_backend(
+            ctx,
+            game,
+            &plan.fsr4,
+            &prep.omni,
+            &mut |m| steps.say(m.trim_end_matches('\u{2026}')),
+            &mut prep.notes,
+        )?;
 
         // OptiPatcher patches vendor checks in memory instead of spoofing the adapter.
         if plan.spoof == SpoofMethod::OptiPatcher
             && let Some(asi) = &plan.optipatcher_asi
         {
-            progress("Installing OptiPatcher…");
+            steps.say("Adding OptiPatcher");
             addons::place_optipatcher(ctx, asi)?;
         }
 
@@ -1045,14 +1105,14 @@ impl Installer {
             &plan.driver_files,
             backend_name.as_deref(),
             &mut prep.notes,
-            progress,
+            &mut |m| steps.say(m.trim_end_matches('\u{2026}')),
         )?;
 
         // The keys the Manager owns, last, so they win over anything a backend set.
+        steps.say("Writing OptiScaler.ini");
         ctx.touch_ini()?;
         apply_forced_ini_keys(&game_dir, &plan.ini, plan.spoof)
             .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
-        progress("Done.");
         Ok(())
     }
 }

@@ -60,7 +60,7 @@ mod tests;
 mod txn;
 
 pub use addons::{DriverFileInput, OmniBuildInput};
-pub use engine::{ForcedIni, Fsr4Source, InstallOutcome, InstallPlan};
+pub use engine::{ForcedIni, Fsr4Source, InstallOutcome, InstallPlan, InstallStep};
 pub use remove::{RepairReport, UninstallReport, VerifyIssue};
 pub use txn::RollbackCounts;
 

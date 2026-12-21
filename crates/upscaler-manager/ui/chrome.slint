@@ -407,6 +407,36 @@ export component Footer inherits Rectangle {
     // Hints keep their words only where there is room; the buttons themselves always stay.
     in property <length> avail;
     property <bool> labelled: root.avail >= Theme.s(1180px);
+    // The hints are cross-faded when what they say changes (another page, Settings): the old
+    // ones fade out, then the new ones fade in. The words are held in `s`, `g` and `f` until
+    // the old ones are gone, so nothing jumps while they are still seen. The note at the right
+    // is not part of it and never moves. With animations off the swap is at once.
+    property <int> s: root.screen;
+    property <bool> g: root.games;
+    property <bool> f: root.filters;
+    property <bool> fading: false;
+    changed screen => { root.change(); }
+    changed games => { root.change(); }
+    changed filters => { root.change(); }
+    function change() {
+        if Motion.reduce {
+            root.s = root.screen;
+            root.g = root.games;
+            root.f = root.filters;
+        } else {
+            root.fading = true;
+        }
+    }
+    Timer {
+        interval: Motion.exit;
+        running: root.fading;
+        triggered => {
+            root.s = root.screen;
+            root.g = root.games;
+            root.f = root.filters;
+            root.fading = false;
+        }
+    }
     height: Theme.s(48px);
     background: Theme.panel;
     accessible-role: text;
@@ -424,43 +454,56 @@ export component Footer inherits Rectangle {
         padding-left: root.labelled ? 32px : 16px;
         padding-right: root.labelled ? 32px : 16px;
         spacing: root.labelled ? 26px : 14px;
-        if Nav.pad: HintItem {
-            letter: "A";
-            tint: Theme.pad-a;
-            text: root.screen == 1 || !root.games ? "Choose" : root.screen == 2 ? "Change" : "Open";
-        }
-        if Nav.pad && root.screen != 2 && root.games: HintItem {
-            letter: "X";
-            tint: Theme.pad-x;
-            text: root.screen == 1 ? "Reset" : "Install";
-        }
-        if Nav.pad && root.screen != 2 && root.games: HintItem {
-            letter: "Y";
-            tint: Theme.pad-y;
-            text: "Play";
-        }
-        if Nav.pad: HintItem {
-            letter: "B";
-            tint: Theme.pad-b;
-            text: "Back";
-        }
-        if Nav.pad && root.screen == 0: KeyItem {
-            keys: "L1 R1";
-            text: root.labelled ? "Sections" : "";
-        }
-        if Nav.pad && root.filters: KeyItem {
-            keys: "L2 R2";
-            text: root.labelled ? "Filters" : "";
-        }
-        if Nav.pad && root.screen == 0 && root.games: GlyphItem {
-            kind: 0;
-            text: "Change view";
-            labelled: root.labelled;
-        }
-        if Nav.pad: GlyphItem {
-            kind: 1;
-            text: "Settings";
-            labelled: root.labelled;
+        Rectangle {
+            horizontal-stretch: 0;
+            width: hints.preferred-width;
+            opacity: root.fading ? 0 : 1;
+            animate opacity {
+                duration: root.fading ? Motion.exit : Motion.enter;
+                easing: root.fading ? cubic-bezier(0.3, 0, 0.8, 0.15) : cubic-bezier(0.2, 0, 0, 1);
+            }
+            hints := HorizontalLayout {
+                height: parent.height;
+                spacing: root.labelled ? 26px : 14px;
+            if Nav.pad: HintItem {
+                letter: "A";
+                tint: Theme.pad-a;
+                text: root.s == 1 || !root.g ? "Choose" : root.s == 2 ? "Change" : "Open";
+            }
+            if Nav.pad && root.s != 2 && root.g: HintItem {
+                letter: "X";
+                tint: Theme.pad-x;
+                text: root.s == 1 ? "Reset" : "Install";
+            }
+            if Nav.pad && root.s != 2 && root.g: HintItem {
+                letter: "Y";
+                tint: Theme.pad-y;
+                text: "Play";
+            }
+            if Nav.pad: HintItem {
+                letter: "B";
+                tint: Theme.pad-b;
+                text: "Back";
+            }
+            if Nav.pad && root.s == 0: KeyItem {
+                keys: "L1 R1";
+                text: root.labelled ? "Sections" : "";
+            }
+            if Nav.pad && root.f: KeyItem {
+                keys: "L2 R2";
+                text: root.labelled ? "Filters" : "";
+            }
+            if Nav.pad && root.s == 0 && root.g: GlyphItem {
+                kind: 0;
+                text: "Change view";
+                labelled: root.labelled;
+            }
+            if Nav.pad: GlyphItem {
+                kind: 1;
+                text: "Settings";
+                labelled: root.labelled;
+            }
+            }
         }
         Text {
             horizontal-stretch: 1;

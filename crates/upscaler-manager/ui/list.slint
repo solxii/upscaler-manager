@@ -34,6 +34,7 @@ export component ListView inherits Rectangle {
     // A batch running: what it is doing and how far.
     in property <string> bulk-text;
     in property <float> bulk-value: -1;
+    in property <bool> bulk-can-stop;
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
@@ -109,7 +110,9 @@ export component ListView inherits Rectangle {
             }
         }
         if root.bulk-text != "": BulkStrip {
-            height: Theme.control-s;
+            height: Theme.control-l;
+            can-stop: root.bulk-can-stop;
+            stop-id: Ids.bulk-stop;
             text: root.bulk-text;
             value: root.bulk-value;
         }

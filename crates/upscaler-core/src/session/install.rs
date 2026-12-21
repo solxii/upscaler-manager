@@ -356,9 +356,9 @@ impl Session {
         progress(&Progress::step(format!(
             "Installing OptiScaler {version}..."
         )));
-        let outcome = self
-            .installer
-            .install(&mut game, &plan, &mut |m| progress(&Progress::step(m)))?;
+        let outcome = self.installer.install(&mut game, &plan, &mut |s| {
+            progress(&Progress::numbered(s.text.clone(), s.n as u32, s.of as u32))
+        })?;
         self.store_game(&game);
         notes.extend(outcome.notes.iter().cloned());
         progress(&Progress::step("Done."));

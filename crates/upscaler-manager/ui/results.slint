@@ -212,18 +212,32 @@ export component BulkStrip inherits Rectangle {
     // 0 to 1; below 0 nothing shows.
     in property <float> value: -1;
     in property <length> inset: 0px;
+    // Cancel at the right: stop after the game being done (or stop its download).
+    in property <bool> can-stop;
+    in property <int> stop-id;
     if root.text != "": VerticalLayout {
         alignment: center;
         padding-left: root.inset;
         padding-right: root.inset;
         spacing: 5px;
-        Text {
-            text: root.text;
-            font-family: Theme.sans;
-            font-size: Theme.text-m;
-            color: Theme.text-2;
-            overflow: elide;
-            accessible-role: AccessibleRole.text;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                font-family: Theme.sans;
+                font-size: Theme.text-m;
+                color: Theme.text-2;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: AccessibleRole.text;
+            }
+            if root.can-stop: Btn {
+                nav-id: root.stop-id;
+                text: "Cancel";
+                description: "Stop after the game being done. Games not started are left alone.";
+                kind: 2;
+            }
         }
         Rectangle {
             height: 4px;

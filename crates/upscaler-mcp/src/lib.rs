@@ -63,6 +63,7 @@ where
 /// Names of the tools that never change anything.
 pub const READ_TOOLS: &[&str] = &[
     "app_version",
+    "check_health",
     "doctor",
     "game_info",
     "install_preview",
@@ -87,7 +88,7 @@ pub const WRITE_TOOLS: &[&str] = &[
 
 const INSTRUCTIONS: &str = "\
 Upscaler Manager manages OptiScaler and DLSS/FSR/XeSS files in PC games. These tools list \
-the games it found, check a game's health (the `doctor` tool, kept under its old name), show what an install would change, \
+the games it found, check a game's health (`check_health`; `doctor` still works but is deprecated), show what an install would change, \
 which DLLs can be swapped, what is stored on disk, the game's OptiScaler.ini and the app \
 log. Name a game by id (for example steam:1245620) or by name; if a name matches several \
 games you get the candidates back. The server is read-only unless it was started with \
@@ -310,6 +311,34 @@ impl UpscalerServer {
             .collect()
     }
 
+    /// The health check behind `check_health` and its old name `doctor`.
+    async fn health(&self, p: GameParams) -> Result<CallToolResult, McpError> {
+        let r = self.run(true, move |s| s.doctor(&p.game)).await?;
+        Ok(from_session(r, |d| {
+            let bad = d
+                .checks
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        c.state,
+                        upscaler_core::session::CheckState::Warn
+                            | upscaler_core::session::CheckState::Fail
+                    )
+                })
+                .count();
+            format!(
+                "{}: {} ({} check(s) need attention).",
+                d.game.name,
+                if d.healthy {
+                    "healthy"
+                } else {
+                    "problems found"
+                },
+                bad
+            )
+        }))
+    }
+
     /// Runs a blocking session call on the blocking pool. The game list is scanned first
     /// when nothing has scanned yet, because every game tool needs it.
     async fn run<T, F>(&self, scan_first: bool, f: F) -> Result<T, McpError>
@@ -369,36 +398,25 @@ impl UpscalerServer {
     }
 
     #[tool(
+        name = "check_health",
         description = "Health check of one game: folder, files, install record and OptiScaler.ini, each ok, warn or fail with a plain explanation."
+    )]
+    async fn check_health(
+        &self,
+        Parameters(p): Parameters<GameParams>,
+    ) -> Result<CallToolResult, McpError> {
+        self.health(p).await
+    }
+
+    #[tool(
+        name = "doctor",
+        description = "Deprecated: the old name of check_health, which does the same. Health check of one game."
     )]
     async fn doctor(
         &self,
         Parameters(p): Parameters<GameParams>,
     ) -> Result<CallToolResult, McpError> {
-        let r = self.run(true, move |s| s.doctor(&p.game)).await?;
-        Ok(from_session(r, |d| {
-            let bad = d
-                .checks
-                .iter()
-                .filter(|c| {
-                    matches!(
-                        c.state,
-                        upscaler_core::session::CheckState::Warn
-                            | upscaler_core::session::CheckState::Fail
-                    )
-                })
-                .count();
-            format!(
-                "{}: {} ({} check(s) need attention).",
-                d.game.name,
-                if d.healthy {
-                    "healthy"
-                } else {
-                    "problems found"
-                },
-                bad
-            )
-        }))
+        self.health(p).await
     }
 
     #[tool(
@@ -841,6 +859,26 @@ mod tests {
             }
         }
         assert!(changes_note().contains("undo_swap"));
+    }
+
+    #[test]
+    fn check_health_is_offered_and_doctor_is_a_deprecated_alias() {
+        let s = server(false);
+        let names = s.tool_names();
+        assert!(names.contains(&"check_health".to_string()));
+        assert!(names.contains(&"doctor".to_string()));
+        let tools = s.tool_router.list_all();
+        let doc = |n: &str| {
+            tools
+                .iter()
+                .find(|t| t.name == n)
+                .and_then(|t| t.description.as_deref())
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(doc("doctor").contains("Deprecated"));
+        assert!(!doc("check_health").contains("Deprecated"));
+        assert!(INSTRUCTIONS.contains("check_health"));
     }
 
     #[test]

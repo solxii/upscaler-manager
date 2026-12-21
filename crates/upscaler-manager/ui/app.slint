@@ -45,10 +45,13 @@ export component AppWindow inherits Window {
     in property <ResultData> hero-result;
     in property <bool> hero-busy;
     in property <float> hero-progress: -1;
+    in property <string> hero-progress-text;
+    in property <bool> hero-can-cancel;
     in property <int> hero-done: 0;
     // A batch running, in the toolbar of the list and grid views.
     in property <string> bulk-text;
     in property <float> bulk-value: -1;
+    in property <bool> bulk-can-stop;
     in property <ToastData> toast;
     in property <bool> results-open;
     in property <ResultsData> results;
@@ -232,6 +235,8 @@ export component AppWindow inherits Window {
                         result: root.hero-result;
                         busy: root.hero-busy;
                         progress: root.hero-progress;
+                        progress-text: root.hero-progress-text;
+                        can-cancel: root.hero-can-cancel;
                         done-seq: root.hero-done;
                     }
                     if library.alive && root.section != 4 && root.view == 1: Grid {
@@ -258,9 +263,12 @@ export component AppWindow inherits Window {
                         result: root.hero-result;
                         busy: root.hero-busy;
                         progress: root.hero-progress;
+                        progress-text: root.hero-progress-text;
+                        can-cancel: root.hero-can-cancel;
                         done-seq: root.hero-done;
                         bulk-text: root.bulk-text;
                         bulk-value: root.bulk-value;
+                        bulk-can-stop: root.bulk-can-stop;
                         cols-changed(n) => {
                             root.grid-columns(n);
                         }
@@ -275,6 +283,7 @@ export component AppWindow inherits Window {
                         update-enabled: root.update-enabled;
                         bulk-text: root.bulk-text;
                         bulk-value: root.bulk-value;
+                        bulk-can-stop: root.bulk-can-stop;
                         menu: root.menu;
                         menu-open: root.menu-open;
                         menu-row: root.menu-row;

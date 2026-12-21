@@ -7,7 +7,7 @@ import { Ids } from "ids.slint";
 import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData, ResultData } from "types.slint";
 import { Choices } from "choices.slint";
 import { ResultBanner } from "results.slint";
-import { NavItem, MonoLabel, Cover, Tag, Btn, Card, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
+import { NavItem, MonoLabel, Cover, Tag, Btn, Card, OpLine, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
 
 export component GamePage inherits Rectangle {
     in property <GameItem> game;
@@ -374,24 +374,10 @@ export component GamePage inherits Rectangle {
                             progress: root.progress;
                             done-seq: root.done-seq;
                         }
-                        if root.busy: HorizontalLayout {
-                            height: Theme.control-s;
-                            spacing: Theme.space-2;
-                            Text {
-                                horizontal-stretch: 1;
-                                text: root.progress-text;
-                                font-family: Theme.sans;
-                                font-size: Theme.text-s;
-                                color: Theme.muted;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            if root.can-cancel: Btn {
-                                nav-id: Ids.op-cancel;
-                                text: "Cancel";
-                                description: "Stop the download. Nothing is changed in the game.";
-                                kind: 2;
-                            }
+                        if root.busy: OpLine {
+                            text: root.progress-text;
+                            can-cancel: root.can-cancel;
+                            cancel-id: Ids.op-cancel;
                         }
                     }
                     ActionMenu {

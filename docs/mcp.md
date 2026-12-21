@@ -57,7 +57,7 @@ Read-only (always available):
 | --- | --- |
 | `list_games` | Games found, with filters (`search`, `only_installed`, `hide_without_upscaler`, `hide_anti_cheat`) |
 | `game_info` | Everything known about one game |
-| `doctor` | The health check: ok, warn or fail per item |
+| `check_health` | The health check: ok, warn or fail per item. `doctor` is the old name and still works, but is deprecated |
 | `list_optiscaler_versions` | Versions that can be installed (`channel`: stable, beta, nightly) |
 | `install_preview` | What an install would change, without changing anything |
 | `swap_slots` | A game's swappable DLLs and their versions |

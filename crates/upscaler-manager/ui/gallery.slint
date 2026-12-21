@@ -5,7 +5,7 @@ import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem, ResultData } from "types.slint";
 import { ResultBanner } from "results.slint";
-import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card } from "widgets.slint";
+import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine } from "widgets.slint";
 
 export component Gallery inherits Rectangle {
     in property <[GameItem]> games;
@@ -31,6 +31,8 @@ export component Gallery inherits Rectangle {
     in property <ResultData> result;
     in property <bool> busy;
     in property <float> progress: -1;
+    in property <string> progress-text;
+    in property <bool> can-cancel;
     in property <int> done-seq: 0;
     // Cover height: what the window leaves after the strip and the paddings.
     // Hero change: `arrive` runs 0 to 1 each time a different game is shown. `prev` is the
@@ -86,7 +88,7 @@ export component Gallery inherits Rectangle {
     // shrinks: the recipe's second line, the tags, the recipe card, the runtime label. The
     // title and the buttons always stay; the title takes one line when it is tight, never more
     // than two.
-    property <length> hero-room: root.height - (root.strip-h + Theme.control-m + 12px + Theme.space-3 + Theme.space-4) - (Theme.space-5 + Theme.space-3) - (root.result.kind != 0 ? Theme.s(124px) : 0px);
+    property <length> hero-room: root.height - (root.strip-h + Theme.control-m + 12px + Theme.space-3 + Theme.space-4) - (Theme.space-5 + Theme.space-3) - (root.result.kind != 0 ? Theme.s(124px) : 0px) - (root.busy ? Theme.s(24px) : 0px);
     property <length> title-size: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
     property <int> title-lines: root.hero-room >= Theme.s(400px) ? 2 : 1;
 
@@ -177,8 +179,11 @@ export component Gallery inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    height: Theme.row-h;
+                    // Room under the buttons for the progress bar and its words while it runs.
+                    height: Theme.row-h + (root.busy ? Theme.s(48px) : 0px);
                     HorizontalLayout {
+                        y: 0;
+                        height: Theme.row-h;
                         spacing: Theme.space-3;
                         alignment: start;
                         SplitButton {
@@ -214,6 +219,14 @@ export component Gallery inherits Rectangle {
                                 }
                             }
                         }
+                    }
+                    if root.busy: OpLine {
+                        x: 0;
+                        y: Theme.row-h + 14px;
+                        width: Theme.s(352px);
+                        text: root.progress-text;
+                        can-cancel: root.can-cancel;
+                        cancel-id: Ids.hero-cancel;
                     }
                     ActionMenu {
                         open: root.menu-open;

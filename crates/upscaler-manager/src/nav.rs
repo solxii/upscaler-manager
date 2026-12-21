@@ -21,6 +21,8 @@ pub mod ids {
     pub const HERO_MAIN: Id = 100;
     pub const HERO_DROP: Id = 101;
     pub const HERO_CUSTOMISE: Id = 102;
+    /// Stops a running download on the gallery hero.
+    pub const HERO_CANCEL: Id = 103;
     pub const SEARCH: Id = 200;
     pub const FILTER_STORE: Id = 201;
     pub const FILTER_ANTICHEAT: Id = 202;
@@ -36,6 +38,8 @@ pub mod ids {
     pub const SIDE_MAIN: Id = 320;
     pub const SIDE_DROP: Id = 321;
     pub const SIDE_INI: Id = 322;
+    /// Stops a running download in the grid side panel.
+    pub const SIDE_CANCEL: Id = 323;
     /// The banner on a game that shows what the last change did: its action, Details, Dismiss.
     pub const RESULT_ACTION: Id = 340;
     pub const RESULT_DETAILS: Id = 341;
@@ -95,6 +99,8 @@ pub mod ids {
     pub const BULK_CUSTOM: Id = 721;
     pub const BULK_CANCEL: Id = 722;
     pub const BULK_GO: Id = 723;
+    /// Stops a running batch (on the strip above the games).
+    pub const BULK_STOP: Id = 724;
     /// The list of how each game of a batch went.
     pub const RESULTS_CLOSE: Id = 745;
     /// The small yes-or-no dialog.
@@ -401,6 +407,7 @@ mod tests {
             ("HERO_MAIN", ids::HERO_MAIN),
             ("HERO_DROP", ids::HERO_DROP),
             ("HERO_CUSTOMISE", ids::HERO_CUSTOMISE),
+            ("HERO_CANCEL", ids::HERO_CANCEL),
             ("SEARCH", ids::SEARCH),
             ("FILTER_STORE", ids::FILTER_STORE),
             ("FILTER_ANTICHEAT", ids::FILTER_ANTICHEAT),
@@ -414,6 +421,7 @@ mod tests {
             ("SIDE_MAIN", ids::SIDE_MAIN),
             ("SIDE_DROP", ids::SIDE_DROP),
             ("SIDE_INI", ids::SIDE_INI),
+            ("SIDE_CANCEL", ids::SIDE_CANCEL),
             ("RESULT_ACTION", ids::RESULT_ACTION),
             ("RESULT_DETAILS", ids::RESULT_DETAILS),
             ("RESULT_DISMISS", ids::RESULT_DISMISS),
@@ -450,6 +458,7 @@ mod tests {
             ("BULK_CUSTOM", ids::BULK_CUSTOM),
             ("BULK_CANCEL", ids::BULK_CANCEL),
             ("BULK_GO", ids::BULK_GO),
+            ("BULK_STOP", ids::BULK_STOP),
             ("CONFIRM_CANCEL", ids::CONFIRM_CANCEL),
             ("CONFIRM_GO", ids::CONFIRM_GO),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
