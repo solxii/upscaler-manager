@@ -10,6 +10,7 @@
 //! the add-ons); and only then does [`Installer::install`] write to the game, all or nothing.
 
 use super::types::*;
+use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4::{self, Fsr4IniSchema};
 use crate::components::registry::{self, DEFAULT_INJECTION_DLL, InstallPreviewRequest};
@@ -301,7 +302,7 @@ impl Session {
         let release_dir = {
             let message = format!("Downloading OptiScaler {version}...");
             progress(&Progress::step(message.clone()));
-            let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+            let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
             self.components()
                 .ensure_optiscaler(&version, Some(&mut report), cancel)?
         };
@@ -459,7 +460,7 @@ impl Session {
             if !cached {
                 progress(&Progress::step(message.clone()));
             }
-            let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+            let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
             match self
                 .components()
                 .ensure_fakenvapi(&version, Some(&mut report), cancel)
@@ -492,7 +493,7 @@ impl Session {
         if let Some(version) = latest {
             let message = format!("Downloading OptiPatcher {version}...");
             progress(&Progress::step(message.clone()));
-            let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+            let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
             match self
                 .components()
                 .ensure_optipatcher(&version, Some(&mut report), cancel)

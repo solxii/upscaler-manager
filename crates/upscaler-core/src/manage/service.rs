@@ -3,6 +3,7 @@
 //! release lists and their caches, the update check with its cooldown, the cache folders
 //! and what is already downloaded. The downloads are in `download.rs`.
 
+use crate::net::download::Transfer;
 use super::error::Result;
 use super::extract::{ARCHIVE_LISTING_NAME, optiscaler_cache_has_main_dll};
 use super::listing::{
@@ -35,8 +36,8 @@ pub const FORCED_COOLDOWN_MINUTES: i64 = 1;
 
 pub const VERSIONS_FILE: &str = "versions.json";
 
-/// Reports progress as a percentage, 0 to 100.
-pub type Progress<'a> = Option<&'a mut dyn FnMut(f64)>;
+/// Reports a download's progress: bytes done and the length the server declared.
+pub type Progress<'a> = Option<&'a mut dyn FnMut(Transfer)>;
 
 /// A version list and the newest of it, for a single-stream component.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

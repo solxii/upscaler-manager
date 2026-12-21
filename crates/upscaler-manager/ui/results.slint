@@ -106,12 +106,51 @@ export component Toast inherits Rectangle {
     width: min(Theme.s(560px), root.area-w - 32px);
     height: card.height;
     x: (root.area-w - self.width) / 2;
-    y: root.area-h - root.floor - self.height - 16px;
+    // Kept all the time and driven by `p`: it rises and fades in, and sinks and fades out
+    // quicker when it is closed or its time is up. `kept` holds the last toast so the words
+    // stay while it leaves (the app clears `t` at once).
+    property <ToastData> kept;
+    property <float> p: 0;
+    states [
+        on when root.t.kind != 0: {
+            p: 1;
+            in {
+                animate p {
+                    duration: Motion.enter;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            out {
+                animate p {
+                    duration: Motion.exit;
+                    easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
+    init => {
+        root.kept = root.t;
+    }
+    changed t => {
+        if root.t.kind != 0 {
+            root.kept = root.t;
+        }
+    }
+    // Gone: the control that holds the focus marker takes the keyboard focus back.
+    changed p => {
+        if root.p == 0 {
+            Nav.refocus += 1;
+        }
+    }
+    visible: root.p > 0;
+    opacity: root.p;
+    y: root.area-h - root.floor - self.height - 16px + (1 - root.p) * 12px;
     accessible-role: AccessibleRole.groupbox;
-    accessible-label: (root.t.kind == 3 ? "Problem: " : root.t.kind == 2 ? "Note: " : "") + root.t.text;
+    accessible-label: (root.kept.kind == 3 ? "Problem: " : root.kept.kind == 2 ? "Note: " : "") + root.kept.text;
     Appear {
-        key: root.t.seq;
+        key: root.kept.seq;
         dy: 12px;
+        skip-first: true;
         card := Rectangle {
             width: parent.width;
             height: row.preferred-height + 2 * Theme.s(12px);
@@ -136,23 +175,23 @@ export component Toast inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     KindIcon {
-                        kind: root.t.kind;
+                        kind: root.kept.kind;
                     }
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: root.t.text;
+                    text: root.kept.text;
                     wrap: word-wrap;
                     font-family: Theme.sans;
                     font-size: Theme.text-l;
                     color: Theme.text;
                     vertical-alignment: center;
                 }
-                if root.t.view != "": VerticalLayout {
+                if root.kept.view != "": VerticalLayout {
                     alignment: center;
                     Btn {
                         nav-id: Ids.toast-view;
-                        text: root.t.view;
+                        text: root.kept.view;
                         description: "See how each game went";
                     }
                 }

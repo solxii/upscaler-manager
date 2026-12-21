@@ -19,6 +19,7 @@ export component SetupRow inherits NavItem {
     height: Theme.row-h;
     border-radius: Theme.radius;
     background: self.hovered ? Theme.surface-2 : Theme.surface;
+    as-row: true;
     accessible-expandable: expandable;
     accessible-expanded: open;
     label: title + ": " + (tag != "" ? tag + " " : "") + value;
@@ -347,6 +348,7 @@ export component Choices inherits VerticalLayout {
         border-radius: Theme.radius;
         accessible-expandable: true;
         accessible-expanded: root.c.adv-open;
+        as-row: true;
         label: "Advanced. " + root.c.adv-summary;
         background: self.hovered ? Theme.surface : transparent;
         HorizontalLayout {
@@ -388,6 +390,7 @@ export component Choices inherits VerticalLayout {
             border-radius: Theme.radius;
             label: r.group + ": " + r.label + ", " + r.value;
             description: "Press to change";
+            as-row: true;
             background: self.hovered ? Theme.surface-2 : Theme.surface;
             HorizontalLayout {
                 padding-left: Theme.space-4;

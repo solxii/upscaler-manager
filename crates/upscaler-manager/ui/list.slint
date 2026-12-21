@@ -5,7 +5,7 @@ import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
 import { GameItem, MenuItem } from "types.slint";
 import { BulkStrip } from "results.slint";
-import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover } from "widgets.slint";
+import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover, RowMark } from "widgets.slint";
 
 component Cell inherits Rectangle {
     in property <string> text;
@@ -225,12 +225,12 @@ export component ListView inherits Rectangle {
                         y: i * root.row-h;
                         height: root.row-h;
                         width: parent.width;
-                        // Two looks that differ on purpose. Ticked: the raised fill and a 3px accent
-                        // bar on the left edge. Focus on any control in the row (and not ticked): a
-                        // lighter fill and a 3px bar in the focus colour; the control itself shows
-                        // the focus line. Ticked and focused: raised, accent bar, and the line.
+                        // Two looks that differ on purpose, and both show when both apply. Ticked:
+                        // a quiet fill, a filled tick and a 3px accent bar at the start. Focus on any
+                        // control in the row: a raised fill and a 3px bar in the focus colour (beside
+                        // the accent bar when ticked too); no ring and no scale.
                         property <bool> row-lit: Nav.ring && Nav.focus-id >= 2000 + i * 4 && Nav.focus-id <= 2003 + i * 4;
-                        background: g.checked ? Theme.raised : self.row-lit ? Theme.surface-2 : transparent;
+                        background: g.checked ? Theme.selected : transparent;
                         animate background {
                             duration: Motion.micro;
                             easing: cubic-bezier(0.2, 0, 0, 1);
@@ -240,15 +240,9 @@ export component ListView inherits Rectangle {
                             height: 1px;
                             background: Theme.border;
                         }
-                        Rectangle {
-                            width: 3px;
-                            x: 0;
-                            background: g.checked ? Theme.chosen : Theme.focus;
-                            opacity: g.checked || parent.row-lit ? 1 : 0;
-                            animate opacity {
-                                duration: Motion.micro;
-                                easing: cubic-bezier(0.2, 0, 0, 1);
-                            }
+                        RowMark {
+                            lit: parent.row-lit;
+                            chosen: g.checked;
                         }
                         HorizontalLayout {
                             Rectangle {
@@ -267,22 +261,13 @@ export component ListView inherits Rectangle {
                                     height: parent.height;
                                     ring-width: 0px;
                                     Rectangle {
-                                        x: 11px;
-                                        y: (parent.height - self.height) / 2;
-                                        width: 30px;
-                                        height: 30px;
-                                        border-radius: Theme.radius + 3px;
-                                        border-width: cb.lit ? Theme.focus-width : 0px;
-                                        border-color: Theme.focus;
-                                    }
-                                    Rectangle {
                                         x: 18px;
                                         y: (parent.height - self.height) / 2;
                                         width: 16px;
                                         height: 16px;
                                         border-radius: Theme.radius;
-                                        border-width: 1.5px;
-                                        border-color: g.checked ? Theme.rust : Theme.control-border;
+                                        border-width: cb.lit ? 2.5px : 1.5px;
+                                        border-color: cb.lit ? Theme.focus : g.checked ? Theme.rust : Theme.control-border;
                                         background: g.checked ? Theme.rust : transparent;
                                         if g.checked: CheckMark {
                                             tint: Theme.on-accent;
@@ -425,7 +410,8 @@ export component ListView inherits Rectangle {
                             }
                         }
                     }
-                    if root.menu-open: ActionMenu {
+                    ActionMenu {
+                        open: root.menu-open;
                         x: parent.width - self.width - 14px;
                         y: (root.menu-row + 1) * root.row-h - 6px;
                         items: root.menu;

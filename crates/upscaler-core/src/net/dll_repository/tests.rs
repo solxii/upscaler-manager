@@ -360,7 +360,7 @@ fn a_good_download_is_verified_extracted_and_handed_to_the_importer() {
     let dir = tempfile::tempdir().unwrap();
     let build = build_for(&server, &zip, b"the dll");
     let mut seen = 0.0;
-    let mut cb = |p: f64| seen = p;
+    let mut cb = |t: Transfer| seen = t.fraction();
     let got = service(&server, dir.path(), true)
         .download(&build, Some(&mut cb), &CancelToken::new(), |p| {
             Ok(fs::read(p).unwrap())

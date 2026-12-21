@@ -45,6 +45,7 @@ export component AppWindow inherits Window {
     in property <ResultData> hero-result;
     in property <bool> hero-busy;
     in property <float> hero-progress: -1;
+    in property <int> hero-done: 0;
     // A batch running, in the toolbar of the list and grid views.
     in property <string> bulk-text;
     in property <float> bulk-value: -1;
@@ -156,12 +157,47 @@ export component AppWindow inherits Window {
             }
         }
         VerticalLayout {
-            if root.screen == 0: TopBar {
-                avail: root.width;
-                view: root.view;
-                section: root.section;
-                device: root.device;
-                show-hints: true;
+            // The top bar belongs to the library: it slides and fades away when a game page or
+            // Settings opens, and comes back the same way.
+            top := Rectangle {
+                property <float> t: 0;
+                states [
+                    on when root.screen == 0: {
+                        t: 1;
+                        in {
+                            animate t {
+                                delay: Motion.handover;
+                                duration: Motion.enter;
+                                easing: cubic-bezier(0.2, 0, 0, 1);
+                            }
+                        }
+                        out {
+                            animate t {
+                                duration: Motion.exit;
+                                easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                            }
+                        }
+                    }
+                ]
+                changed t => {
+                    if self.t == 0 {
+                        Nav.refocus += 1;
+                    }
+                }
+                height: Theme.s(62px) * self.t;
+                visible: self.t > 0;
+                clip: true;
+                TopBar {
+                    y: -(1 - top.t) * self.height;
+                    opacity: top.t;
+                    avail: root.width;
+                    view: root.view;
+                    section: root.section;
+                    device: root.device;
+                    show-hints: true;
+                }
+                // While it leaves, nothing in it can be pressed.
+                if root.screen != 0: TouchArea { }
             }
             Rectangle {
                 library := Layer {
@@ -196,6 +232,7 @@ export component AppWindow inherits Window {
                         result: root.hero-result;
                         busy: root.hero-busy;
                         progress: root.hero-progress;
+                        done-seq: root.hero-done;
                     }
                     if library.alive && root.section != 4 && root.view == 1: Grid {
                         games: root.games;
@@ -221,6 +258,7 @@ export component AppWindow inherits Window {
                         result: root.hero-result;
                         busy: root.hero-busy;
                         progress: root.hero-progress;
+                        done-seq: root.hero-done;
                         bulk-text: root.bulk-text;
                         bulk-value: root.bulk-value;
                         cols-changed(n) => {
@@ -269,6 +307,8 @@ export component AppWindow inherits Window {
                         busy: root.page.busy;
                         progress: root.page.progress;
                         progress-text: root.page.progress-text;
+                        can-cancel: root.page.can-cancel;
+                        done-seq: root.page.done-seq;
                         swaps: root.page.swaps;
                         swaps-note: root.page.swaps-note;
                         anti-name: root.page.anti-name;
@@ -312,7 +352,7 @@ export component AppWindow inherits Window {
                 note: root.footer-note;
             }
         }
-        if root.toast.kind != 0: Toast {
+        Toast {
             t: root.toast;
             area-w: root.width;
             area-h: root.height;

@@ -360,3 +360,38 @@ pub fn session() -> Session {
         ..Default::default()
     })
 }
+
+/// `--fixture-slow`: installs do not touch the network or the game; they play a download of
+/// 18 MB that takes a few seconds, so the progress bar, its words and Cancel can be shown.
+pub fn slow() -> bool {
+    std::env::args().any(|a| a == "--fixture-slow")
+}
+
+/// The made-up download: `secs` seconds long, reporting bytes as it goes, stoppable.
+pub fn slow_job(
+    progress: &mut dyn FnMut(&upscaler_core::session::Progress),
+    cancel: &upscaler_core::session::CancelToken,
+    secs: u64,
+) -> Result<(), upscaler_core::session::SessionError> {
+    use upscaler_core::net::download::Transfer;
+    use upscaler_core::session::{Progress, SessionError};
+    const TOTAL: u64 = 18 * 1024 * 1024;
+    let steps = secs * 10;
+    progress(&Progress::step("Downloading OptiScaler 0.9.5..."));
+    for i in 1..=steps {
+        if cancel.is_cancelled() {
+            return Err(SessionError::Cancelled);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        progress(&Progress::transfer(
+            "Downloading OptiScaler 0.9.5...",
+            Transfer {
+                done: TOTAL * i / steps,
+                total: TOTAL,
+            },
+        ));
+    }
+    progress(&Progress::step("Installing OptiScaler 0.9.5..."));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    Ok(())
+}

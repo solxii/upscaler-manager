@@ -4,6 +4,7 @@
 //! omniloader install and by FSR 4 without OptiScaler.
 
 use super::types::*;
+use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4_shader_overrides as faster;
 use crate::components::omniloader::{self, OmniBuildKind};
@@ -296,7 +297,7 @@ impl Session {
             release.tag
         );
         progress(&Progress::step(message.clone()));
-        let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+        let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
         let dll = components.ensure_fsr4_override(
             &release.tag,
             asset,
@@ -360,7 +361,7 @@ impl Session {
     ) -> Result<PathBuf> {
         let message = format!("Downloading FSR 4 INT8 community build {version}...");
         progress(&Progress::step(message.clone()));
-        let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+        let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
         Ok(self
             .components()
             .ensure_extras_dll(version, Some(&mut report), cancel)?)

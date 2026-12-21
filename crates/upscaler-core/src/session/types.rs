@@ -8,6 +8,7 @@
 use crate::components::{FasterFsr4Kind, Fsr4Backend, Fsr4ModelChoice, SpoofMethod};
 use crate::ini::IniKeyChange;
 use crate::models::{Game, GamePlatform};
+use crate::net::download::Transfer;
 use crate::swap::dll::{SwapSlot, SwapStanding};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -22,6 +23,8 @@ pub struct Progress {
     pub message: String,
     /// 0 to 100 while a download runs, otherwise `None`.
     pub percent: Option<f64>,
+    /// Bytes done and bytes expected while a download runs with a declared length.
+    pub bytes: Option<(u64, u64)>,
 }
 
 impl Progress {
@@ -29,12 +32,22 @@ impl Progress {
         Self {
             message: message.into(),
             percent: None,
+            bytes: None,
         }
     }
     pub fn percent(message: impl Into<String>, percent: f64) -> Self {
         Self {
             message: message.into(),
             percent: Some(percent),
+            bytes: None,
+        }
+    }
+    /// A download that knows its length: the percentage and the byte counts.
+    pub fn transfer(message: impl Into<String>, t: Transfer) -> Self {
+        Self {
+            message: message.into(),
+            percent: Some(t.percent()),
+            bytes: Some((t.done, t.total)),
         }
     }
 }

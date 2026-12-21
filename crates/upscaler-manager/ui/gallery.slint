@@ -31,6 +31,7 @@ export component Gallery inherits Rectangle {
     in property <ResultData> result;
     in property <bool> busy;
     in property <float> progress: -1;
+    in property <int> done-seq: 0;
     // Cover height: what the window leaves after the strip and the paddings.
     // Hero change: `arrive` runs 0 to 1 each time a different game is shown. `prev` is the
     // game that was shown before, kept so its cover can fade out under the new one.
@@ -189,6 +190,7 @@ export component Gallery inherits Rectangle {
                             expanded: root.menu-open;
                             busy: root.busy;
                             progress: root.progress;
+                            done-seq: root.done-seq;
                         }
                         NavItem {
                             nav-id: Ids.hero-customise;
@@ -213,7 +215,8 @@ export component Gallery inherits Rectangle {
                             }
                         }
                     }
-                    if root.menu-open: ActionMenu {
+                    ActionMenu {
+                        open: root.menu-open;
                         x: 0;
                         y: -self.height - 6px;
                         items: root.menu;
@@ -390,6 +393,7 @@ export component Gallery inherits Rectangle {
                             }
                             Cover {
                                 lift: ti.lit;
+                                chosen: i == root.cur;
                                 hover: ti.hovered;
                                 down: ti.down;
                                 title: g.short;
@@ -402,7 +406,7 @@ export component Gallery inherits Rectangle {
                             // bottom; the placeholder title is at the bottom, so it goes on top.
                             Rectangle {
                                 x: 6px;
-                                y: g.has-cover ? parent.height - self.height - 6px : 6px;
+                                y: g.has-cover ? parent.height - self.height - 11px : 6px;
                                 width: bd.preferred-width;
                                 height: bd.preferred-height;
                                 bd := Badge {

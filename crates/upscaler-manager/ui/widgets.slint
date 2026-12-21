@@ -47,6 +47,50 @@ export component MonoLabel inherits Text {
     font-size: Theme.text-s;
 }
 
+// The focus and chosen marks of a row (a list row, a menu item, a picker row, a settings row):
+// focus is a filled raised surface and a 3px bar at the start in the focus colour; chosen (ticked,
+// picked, the current one) is a 3px bar in the accent colour that stays on. Both show together,
+// side by side. No ring, no scale: it reads the same on every renderer.
+export component RowMark inherits Rectangle {
+    in property <bool> lit;
+    in property <bool> chosen;
+    Rectangle {
+        background: Theme.raised;
+        border-radius: Theme.radius;
+        opacity: root.lit ? 1 : 0;
+        animate opacity {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: 5px;
+        width: 3px;
+        height: root.height - 10px;
+        border-radius: 1.5px;
+        background: Theme.chosen;
+        opacity: root.chosen ? 1 : 0;
+        animate opacity {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+    }
+    Rectangle {
+        x: root.chosen ? 4px : 0px;
+        y: 5px;
+        width: 3px;
+        height: root.height - 10px;
+        border-radius: 1.5px;
+        background: Theme.focus;
+        opacity: root.lit ? 1 : 0;
+        animate opacity, x {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+    }
+}
+
 // A focusable control. Draws the focus ring and takes real keyboard focus when it gets the
 // marker, so screen readers follow along. Unused keys go on to the window.
 export component NavItem inherits Rectangle {
@@ -63,6 +107,10 @@ export component NavItem inherits Rectangle {
     // How far the control grows while it holds the focus marker (1.0 stays put).
     in property <float> focus-scale: 1.0;
     in property <bool> disabled: false;
+    // A row, not a control: focus shows as a raised fill and a bar at the start (see RowMark),
+    // with no ring and no scale. `marked` adds the always-on accent bar of a chosen row.
+    in property <bool> as-row: false;
+    in property <bool> marked: false;
     out property <bool> focused: Nav.focus-id == nav-id;
     out property <bool> lit: focused && Nav.ring;
     out property <bool> hovered: ta.has-hover && !disabled;
@@ -77,7 +125,7 @@ export component NavItem inherits Rectangle {
         fs.focus();
     }
 
-    transform-scale: root.down ? root.press-scale : root.lit ? root.focus-scale : 1.0;
+    transform-scale: root.down ? root.press-scale : root.lit && !root.as-row ? root.focus-scale : 1.0;
     animate transform-scale {
         duration: root.down ? Motion.micro : Motion.small;
         easing: cubic-bezier(0.2, 0, 0, 1);
@@ -101,6 +149,10 @@ export component NavItem inherits Rectangle {
         key-pressed(e) => {
             reject
         }
+    }
+    if root.as-row: RowMark {
+        lit: root.lit;
+        chosen: root.marked;
     }
     @children
     Rectangle {
@@ -129,7 +181,7 @@ export component NavItem inherits Rectangle {
         border-width: root.ring-width;
         border-color: Theme.focus;
         border-radius: root.ring-radius + root.ring-gap + root.ring-width;
-        opacity: root.lit ? 1 : 0;
+        opacity: root.lit && !root.as-row ? 1 : 0;
         animate opacity {
             duration: Motion.micro;
             easing: cubic-bezier(0.2, 0, 0, 1);
@@ -303,6 +355,9 @@ export component Cover inherits Rectangle {
     in property <bool> has-source;
     // True while the tile holds the focus marker: rounder corners and a soft shadow.
     in property <bool> lift: false;
+    // The game this view is showing (the hero, the side pane): an accent edge along the bottom
+    // that stays on while the focus is elsewhere. Apart from `lift`, which is the focus.
+    in property <bool> chosen: false;
     // The pointer is over it, or holds it down: a faint light or shade over the picture.
     in property <bool> hover: false;
     in property <bool> down: false;
@@ -360,6 +415,22 @@ export component Cover inherits Rectangle {
             border-width: Theme.focus-width;
             border-color: Theme.focus;
             border-radius: root.border-radius - 1px;
+        }
+    }
+    // A dark hairline above the bar keeps it visible on an orange picture too.
+    Rectangle {
+        y: root.height - self.height;
+        height: 7px;
+        background: #0E0F13B0;
+        opacity: root.chosen ? 1 : 0;
+        animate opacity {
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+        Rectangle {
+            y: 2px;
+            height: parent.height - 2px;
+            background: Theme.chosen;
         }
     }
 }
@@ -507,6 +578,21 @@ export component SplitButton inherits Rectangle {
     // A change to the game runs: a progress bar shows just under the button (see OpBar).
     in property <bool> busy;
     in property <float> progress: -1;
+    // Counts up when the change finished well: the label gives way to a check mark for a moment.
+    in property <int> done-seq: 0;
+    property <bool> flash: false;
+    changed done-seq => {
+        if root.done-seq > 0 {
+            root.flash = true;
+        }
+    }
+    Timer {
+        interval: 700ms;
+        running: root.flash;
+        triggered => {
+            root.flash = false;
+        }
+    }
     // Secondary tier (bordered, not filled): for an action that carries a warning.
     in property <bool> secondary: false;
     callback main-pressed();
@@ -555,6 +641,21 @@ export component SplitButton inherits Rectangle {
                 font-size: root.font;
                 color: root.secondary ? Theme.text : Theme.on-accent;
                 vertical-alignment: center;
+            }
+        }
+        // Done: the label gives way to a check mark for a moment.
+        Rectangle {
+            background: root.secondary ? Theme.surface : Theme.rust;
+            border-radius: Theme.radius;
+            opacity: root.flash ? 1 : 0;
+            animate opacity {
+                duration: Motion.micro;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
+            CheckMark {
+                tint: root.secondary ? Theme.good : Theme.on-accent;
+                size: 20px;
+                stroke-width: 2.6px;
             }
         }
     }
@@ -694,19 +795,51 @@ export component Layer inherits Rectangle {
 }
 
 // Pop-up menu for the split button.
+// It stays in its place all the time and is driven by `open`: it fades in with a small grow,
+// and on the way out it fades and shrinks again, quicker, on an accelerating curve. The rows
+// are only there while it is shown or leaving (`shown`), kept from the last open because the
+// app empties `items` the moment it closes. While it leaves it takes no clicks, and when it is
+// gone the control that holds the focus marker takes the keyboard focus back.
 export component ActionMenu inherits Rectangle {
     in property <[MenuItem]> items;
-    // Arrives with a fade and a small grow, from its bottom-left corner.
+    in property <bool> open: true;
+    out property <bool> alive: root.open || root.t > 0;
+    property <[MenuItem]> shown;
     property <float> t: 0;
-    animate t {
-        duration: Motion.small;
-        easing: cubic-bezier(0.2, 0, 0, 1);
-    }
+    states [
+        on when root.open: {
+            t: 1;
+            in {
+                animate t {
+                    duration: Motion.enter;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            out {
+                animate t {
+                    duration: Motion.exit;
+                    easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     init => {
-        self.t = 1;
+        root.shown = root.items;
     }
-    opacity: self.t;
-    transform-scale: 0.96 + 0.04 * self.t;
+    changed items => {
+        if root.items.length > 0 {
+            root.shown = root.items;
+        }
+    }
+    changed alive => {
+        if !root.alive {
+            root.shown = [];
+            Nav.refocus += 1;
+        }
+    }
+    visible: root.t > 0;
+    opacity: root.t;
+    transform-scale: 0.96 + 0.04 * root.t;
     width: 320px;
     height: col.preferred-height + 12px;
     background: Theme.surface;
@@ -718,7 +851,7 @@ export component ActionMenu inherits Rectangle {
     col := VerticalLayout {
         padding: 6px;
         spacing: 2px;
-        for it in root.items: VerticalLayout {
+        for it in root.shown: VerticalLayout {
             if it.sep: Rectangle {
                 height: 9px;
                 Rectangle {
@@ -736,6 +869,9 @@ export component ActionMenu inherits Rectangle {
                 height: Theme.s(46px);
                 border-radius: Theme.radius;
                 background: it.on || self.hovered ? Theme.selected : transparent;
+                as-row: true;
+                marked: it.on;
+                clickable: root.open;
                 group: 9;
                 HorizontalLayout {
                     padding-left: 10px;
@@ -871,6 +1007,8 @@ export component PickerRow inherits NavItem {
     height: Theme.control-s;
     border-radius: Theme.radius;
     ring-gap: 0px;
+    as-row: true;
+    marked: root.picked;
     background: root.picked ? Theme.selected : self.hovered ? Theme.surface-2 : transparent;
     HorizontalLayout {
         padding-left: Theme.space-3;

@@ -17,7 +17,7 @@
 //! DLL library (a closure) and `DescribeBuild` (needs the FidelityFX version module).
 
 use super::client::{CancelToken, HttpClient};
-use super::download::{DownloadOptions, download_to_file};
+use super::download::{DownloadOptions, Transfer, download_to_file};
 use super::{NetError, Result};
 use crate::archive::{self, ScratchDir};
 use crate::log;
@@ -400,7 +400,7 @@ impl DllRepositoryService {
     pub fn download<T>(
         &self,
         build: &RepositoryBuild,
-        progress: Option<&mut dyn FnMut(f64)>,
+        progress: Option<&mut dyn FnMut(Transfer)>,
         cancel: &CancelToken,
         import: impl FnOnce(&Path) -> Result<T>,
     ) -> Result<T> {

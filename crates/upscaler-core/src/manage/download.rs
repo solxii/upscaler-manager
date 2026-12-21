@@ -25,7 +25,7 @@ use crate::components::fsr4::int8_build;
 use crate::components::fsr4_shader_overrides::{self as overrides, FasterFsr4Kind};
 use crate::log;
 use crate::models::RepositoryConfig;
-use crate::net::download::{DownloadOptions, download_to_file};
+use crate::net::download::{DownloadOptions, Transfer, download_to_file};
 use crate::net::github::package_url;
 use crate::net::{CancelToken, NetError, VersionUnavailable};
 use std::collections::HashSet;
@@ -109,9 +109,9 @@ impl ComponentManager {
                 let _ = fs::remove_file(dest);
             }
             let result = {
-                let mut adapter = |f: f64| {
+                let mut adapter = |t: Transfer| {
                     if let Some(p) = progress.as_mut() {
-                        p(f * 100.0);
+                        p(t);
                     }
                 };
                 download_to_file(
@@ -126,9 +126,9 @@ impl ComponentManager {
                 )
             };
             match result {
-                Ok(_) => {
+                Ok(n) => {
                     if let Some(p) = progress.as_mut() {
-                        p(100.0);
+                        p(Transfer { done: n, total: n });
                     }
                     return Ok(());
                 }

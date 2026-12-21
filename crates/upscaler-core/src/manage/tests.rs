@@ -5,6 +5,7 @@ use super::*;
 use crate::components::FasterFsr4Kind;
 use crate::models::{AppConfiguration, RepositoryConfig};
 use crate::net::client::RetryPolicy;
+use crate::net::download::Transfer;
 use crate::net::test_server::{Reply, Request, TestServer};
 use crate::net::{CancelToken, GitHubClient, HttpClient, NetError, VersionUnavailable};
 use crate::pe::test_data::{TEST_AMD64, TEST_I386, build_pe};
@@ -357,7 +358,7 @@ fn optiscaler_is_downloaded_unpacked_and_remembered() {
         .mgr
         .ensure_optiscaler(
             "0.9.5-pre1",
-            Some(&mut |p| seen.push(p)),
+            Some(&mut |t: Transfer| seen.push(t.percent())),
             &CancelToken::new(),
         )
         .unwrap();

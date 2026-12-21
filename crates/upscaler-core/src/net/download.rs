@@ -24,10 +24,33 @@ use std::time::{Duration, Instant};
 /// How long the transfer may go without a byte before it is given up on.
 pub const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How far a download has got: bytes written and the length the server declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transfer {
+    pub done: u64,
+    pub total: u64,
+}
+
+impl Transfer {
+    /// 0.0 to 1.0.
+    pub fn fraction(&self) -> f64 {
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.done as f64 / self.total as f64).min(1.0)
+        }
+    }
+
+    /// 0.0 to 100.0.
+    pub fn percent(&self) -> f64 {
+        self.fraction() * 100.0
+    }
+}
+
 /// What to check and report while downloading.
 pub struct DownloadOptions<'a> {
-    /// Called with a fraction (0.0 to 1.0) when the server declares a length.
-    pub progress: Option<&'a mut dyn FnMut(f64)>,
+    /// Called as bytes arrive, when the server declares a length.
+    pub progress: Option<&'a mut dyn FnMut(Transfer)>,
     pub cancel: CancelToken,
     pub stall: Duration,
     /// Lowercase hex SHA-256 the finished file must have.
@@ -138,7 +161,10 @@ pub fn download_to_file(
                 // Progress means the connection is alive, so the clock starts again.
                 last_data = Instant::now();
                 if let (Some(total), Some(cb)) = (total, opts.progress.as_mut()) {
-                    cb((written as f64 / total as f64).min(1.0));
+                    cb(Transfer {
+                        done: written,
+                        total,
+                    });
                 }
             }
             Ok(Err(e)) => return Err(NetError::Transport(e.to_string())),
@@ -196,7 +222,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("sub/f.bin");
         let mut seen = Vec::new();
-        let mut cb = |p: f64| seen.push(p);
+        let mut cb = |t: Transfer| seen.push(t);
         let n = download_to_file(
             &HttpClient::new(None),
             &server.url("/f"),
@@ -211,8 +237,11 @@ mod tests {
         assert_eq!(n, data.len() as u64);
         assert_eq!(fs::read(&dest).unwrap(), data);
         assert!(!part_path(&dest).exists());
-        assert!(seen.windows(2).all(|w| w[0] <= w[1]));
-        assert!((seen.last().unwrap() - 1.0).abs() < 1e-9);
+        assert!(seen.windows(2).all(|w| w[0].done <= w[1].done));
+        let last = seen.last().unwrap();
+        assert_eq!((last.done, last.total), (data.len() as u64, data.len() as u64));
+        assert!((last.fraction() - 1.0).abs() < 1e-9);
+        assert!((last.percent() - 100.0).abs() < 1e-9);
     }
 
     #[test]

@@ -393,7 +393,14 @@ pub struct App {
     /// What the last change to a game said, by game id: shown with that game only.
     results: HashMap<String, GameResult>,
     /// How far a running change to a game is, by game id: the words and the percent if known.
-    ops: HashMap<String, (String, Option<f64>)>,
+    ops: HashMap<String, Op>,
+    /// The way to stop a running change that can be stopped (its downloads), by game id.
+    cancels: HashMap<String, CancelToken>,
+    /// The last change that finished well: a counter, the game and when, so its button can
+    /// show a check mark for a moment.
+    done_seq: i32,
+    done_game: String,
+    done_at: Option<std::time::Instant>,
     /// What an install would be again, by game id, for Retry when it fails.
     retry_of: HashMap<String, Retry>,
     /// The toast showing now, if any. One at a time: a newer one replaces it.
@@ -489,6 +496,10 @@ impl App {
             footer_note: "Starting...".into(),
             results: HashMap::new(),
             ops: HashMap::new(),
+            cancels: HashMap::new(),
+            done_seq: 0,
+            done_game: String::new(),
+            done_at: None,
             retry_of: HashMap::new(),
             toast: None,
             toast_seq: 0,
@@ -1340,7 +1351,11 @@ impl App {
                         }
                     }
                 }
-                l.regions = vec![rows, vec![vec![ids::GAME_MAIN, ids::GAME_DROP]]];
+                let mut foot = vec![vec![ids::GAME_MAIN, ids::GAME_DROP]];
+                if self.ops.get(&self.games[p.game].id).is_some_and(|o| o.cancellable) {
+                    foot.push(vec![ids::OP_CANCEL]);
+                }
+                l.regions = vec![rows, foot];
             }
             Screen::Settings => {
                 let mut rows = vec![
@@ -1894,6 +1909,15 @@ struct Toast {
     seq: i32,
 }
 
+/// A change to a game that is running: the words for it, how far it is (percent, when the
+/// length is known), the bytes done and expected, and whether stopping it is safe now (only
+/// while it downloads: once files go into the game it runs to the end).
+struct Op {
+    text: String,
+    pct: Option<f64>,
+    cancellable: bool,
+}
+
 /// A batch running: which game is being done, and how far the whole batch is.
 struct BulkRun {
     n: usize,
@@ -1914,6 +1938,8 @@ struct Outcome {
     message: Result<Done, (String, String)>,
     /// The game as it is now.
     game: Option<Game>,
+    /// The player stopped it.
+    cancelled: bool,
 }
 
 impl App {
@@ -2063,6 +2089,16 @@ impl App {
             + Send
             + 'static,
     {
+        self.run_op_cancel(gi, working, play_after, move |s, p, _| job(s, p));
+    }
+
+    /// `run_op` for a change whose downloads can be stopped: the job gets the token to check.
+    fn run_op_cancel<F>(&mut self, gi: usize, working: &str, play_after: bool, job: F)
+    where
+        F: FnOnce(&Session, &mut dyn FnMut(&Progress), &CancelToken) -> Result<Done, SessionError>
+            + Send
+            + 'static,
+    {
         let Some(game) = self.games.get(gi) else {
             return;
         };
@@ -2072,7 +2108,16 @@ impl App {
             return self.say(msg);
         }
         self.busy.insert(id.clone(), working.to_string());
-        self.ops.insert(id.clone(), (working.to_string(), None));
+        self.ops.insert(
+            id.clone(),
+            Op {
+                text: working.to_string(),
+                pct: None,
+                cancellable: false,
+            },
+        );
+        let cancel = CancelToken::new();
+        self.cancels.insert(id.clone(), cancel.clone());
         // A new change clears what the last one said.
         self.results.remove(&id);
         self.sync_focus_after_change();
@@ -2080,21 +2125,25 @@ impl App {
             let mut last: (String, i64) = (String::new(), -1);
             let result = {
                 let id = id.clone();
-                job(s, &mut |p: &Progress| {
-                    let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
-                    if p.message == last.0 && step == last.1 {
-                        return;
-                    }
-                    last = (p.message.clone(), step);
-                    let text = match p.percent {
-                        Some(x) => format!("{} {:.0}%", p.message.trim_end_matches('.'), x),
-                        None => p.message.clone(),
-                    };
-                    let pct = p.percent;
-                    let id = id.clone();
-                    post(move |a| a.op_progress(&id, text, pct));
-                })
+                job(
+                    s,
+                    &mut |p: &Progress| {
+                        let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
+                        if p.message == last.0 && step == last.1 {
+                            return;
+                        }
+                        last = (p.message.clone(), step);
+                        let text = progress_words(p);
+                        // Stopping is safe while it downloads, not once files go into the game.
+                        let cancellable = p.percent.is_some() || p.message.starts_with("Downloading");
+                        let pct = p.percent;
+                        let id = id.clone();
+                        post(move |a| a.op_progress(&id, text, pct, cancellable));
+                    },
+                    &cancel,
+                )
             };
+            let cancelled = result.as_ref().err().is_some_and(|e| e.is_cancelled());
             let message = result.map_err(|e| {
                 let raw = plain_error(&e);
                 (explain_error(&raw), raw)
@@ -2105,21 +2154,53 @@ impl App {
                 .ok()
                 .and_then(|_| s.game(&id).ok())
                 .map(|g| glue::game_from_core(&g));
-            post(move |a| a.op_finished(&id, Outcome { message, game }, play_after));
+            post(move |a| {
+                a.op_finished(
+                    &id,
+                    Outcome {
+                        message,
+                        game,
+                        cancelled,
+                    },
+                    play_after,
+                )
+            });
         });
     }
 
-    fn op_progress(&mut self, id: &str, text: String, pct: Option<f64>) {
+    fn op_progress(&mut self, id: &str, text: String, pct: Option<f64>, cancellable: bool) {
         if !self.busy.contains_key(id) {
             return;
         }
-        self.ops.insert(id.to_string(), (text, pct));
+        // Once stopping was asked for, the words stay "Stopping".
+        let stopping = self.cancels.get(id).is_some_and(|c| c.is_cancelled());
+        self.ops.insert(
+            id.to_string(),
+            Op {
+                text: if stopping { "Stopping...".into() } else { text },
+                pct,
+                cancellable: cancellable && !stopping,
+            },
+        );
+        self.sync();
+    }
+
+    /// Stops the running change to a game whose downloads can be stopped.
+    fn cancel_op(&mut self, id: &str) {
+        if let Some(c) = self.cancels.get(id) {
+            c.cancel();
+        }
+        if let Some(op) = self.ops.get_mut(id) {
+            op.text = "Stopping...".into();
+            op.cancellable = false;
+        }
         self.sync();
     }
 
     fn op_finished(&mut self, id: &str, outcome: Outcome, play_after: bool) {
         self.busy.remove(id);
         self.ops.remove(id);
+        self.cancels.remove(id);
         let retry = self.retry_of.remove(id);
         let Some(gi) = self.games.iter().position(|g| g.id == id) else {
             return self.sync();
@@ -2127,7 +2208,24 @@ impl App {
         if let Some(g) = outcome.game {
             self.games[gi] = g;
         }
+        if outcome.cancelled {
+            // Stopped on purpose: no error to read, nothing was written to the game.
+            self.rebuild_visible();
+            if self.screen == Screen::Game && self.page.game == gi {
+                self.load_page();
+            }
+            if self.screen == Screen::Game {
+                self.focus = ids::GAME_MAIN;
+            }
+            self.toast(4, "Stopped. Nothing was changed in the game.");
+            return self.sync_focus_after_change();
+        }
         let ok = outcome.message.is_ok();
+        if ok {
+            self.done_seq += 1;
+            self.done_game = id.to_string();
+            self.done_at = Some(std::time::Instant::now());
+        }
         let result = match outcome.message {
             Ok(d) => GameResult {
                 kind: if d.warn { 2 } else { 1 },
@@ -2234,8 +2332,19 @@ impl App {
             return self.say(format!("{name} is busy: {}", self.busy[&id]));
         }
         self.retry_of.insert(id, again);
-        self.run_op(gi, &working, play, move |s, progress| {
-            let r = s.install(&req, progress, &CancelToken::new())?;
+        #[cfg(feature = "screenshots")]
+        if crate::fixture::slow() {
+            return self.run_op_cancel(gi, &working, play, move |_, progress, cancel| {
+                crate::fixture::slow_job(progress, cancel, 6)?;
+                Ok(Done {
+                    text: format!("OptiScaler is on {name}."),
+                    details: "3 files written.".into(),
+                    warn: false,
+                })
+            });
+        }
+        self.run_op_cancel(gi, &working, play, move |s, progress, cancel| {
+            let r = s.install(&req, progress, cancel)?;
             let v = r
                 .optiscaler_version
                 .map(|v| format!("OptiScaler {v}"))
@@ -2722,19 +2831,23 @@ impl App {
                     ..template.clone()
                 };
                 let mut last = -1i64;
-                let result = s.install(
-                    &req,
-                    &mut |p: &Progress| {
-                        let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
-                        if step == last {
-                            return;
-                        }
-                        last = step;
-                        let pct = p.percent;
-                        post(move |a| a.bulk_percent(pct));
-                    },
-                    &CancelToken::new(),
-                );
+                let mut report = |p: &Progress| {
+                    let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
+                    if step == last {
+                        return;
+                    }
+                    last = step;
+                    let pct = p.percent;
+                    post(move |a| a.bulk_percent(pct));
+                };
+                #[cfg(feature = "screenshots")]
+                let result = if crate::fixture::slow() {
+                    crate::fixture::slow_job(&mut report, &CancelToken::new(), 3)
+                } else {
+                    s.install(&req, &mut report, &CancelToken::new()).map(|_| ())
+                };
+                #[cfg(not(feature = "screenshots"))]
+                let result = s.install(&req, &mut report, &CancelToken::new()).map(|_| ());
                 let failure = result.as_ref().err().map(|e| {
                     let raw = plain_error(e);
                     (explain_error(&raw), raw)
@@ -3282,6 +3395,10 @@ impl App {
             ids::GAME_RESET => return self.reset_page(),
             ids::GAME_MAIN => return self.run_primary(false),
             ids::GAME_DROP => return self.open_menu(g, 0),
+            ids::OP_CANCEL => {
+                let id = self.games[g].id.clone();
+                return self.cancel_op(&id);
+            }
             x if (ids::SWAP..ids::SWAP + 40).contains(&x) => {
                 return self.run_swap_button(x - ids::SWAP);
             }
@@ -3405,15 +3522,8 @@ impl App {
         match action {
             SwapAction::Update(file) => {
                 let working = format!("Updating {file} in {name}...");
-                self.run_op(gi, &working, false, move |s, progress| {
-                    let r = s.swap_dll(
-                        &id,
-                        &file,
-                        "latest",
-                        download,
-                        progress,
-                        &CancelToken::new(),
-                    )?;
+                self.run_op_cancel(gi, &working, false, move |s, progress, cancel| {
+                    let r = s.swap_dll(&id, &file, "latest", download, progress, cancel)?;
                     Ok(format!("{} is now {} ({}).", r.file_name, r.version, r.source).into())
                 });
             }
@@ -3919,6 +4029,37 @@ impl App {
     }
 }
 
+/// The words under a running change: the step, and how far a download is. With the length
+/// known it says "Downloading OptiScaler 0.9.5 · 4.2 of 18 MB"; with only a percentage, "42%".
+fn progress_words(p: &Progress) -> String {
+    let step = p.message.trim_end_matches('.').trim_end_matches('\u{2026}');
+    match (p.bytes, p.percent) {
+        (Some((done, total)), _) if total > 0 => {
+            format!("{step} \u{00B7} {}", bytes_of(done, total))
+        }
+        (_, Some(x)) => format!("{step} {x:.0}%"),
+        _ => p.message.clone(),
+    }
+}
+
+/// "4.2 of 18 MB": both in the unit of the total, one decimal below 10.
+fn bytes_of(done: u64, total: u64) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    if total < 1024 * 1024 {
+        let kb = |n: u64| (n as f64 / 1024.0).round() as u64;
+        return format!("{} of {} KB", kb(done), kb(total));
+    }
+    let n = |v: u64| {
+        let m = v as f64 / MB;
+        if total as f64 / MB < 10.0 {
+            format!("{m:.1}")
+        } else {
+            format!("{m:.0}")
+        }
+    };
+    format!("{} of {} MB", n(done), n(total))
+}
+
 /// An error as it is shown: the core writes them in plain words already.
 fn plain_error(e: &SessionError) -> String {
     if e.is_cancelled() {
@@ -4356,6 +4497,8 @@ impl App {
             busy: self.busy.contains_key(&g.id),
             progress,
             progress_text: progress_text.into(),
+            can_cancel: self.ops.get(&g.id).is_some_and(|o| o.cancellable),
+            done_seq: self.done_seq_for(&g.id),
             swaps: ModelRc::new(VecModel::from(swaps)),
             swaps_note: if self.cfg.swap_repository_downloads {
                 "Swap a game's own DLL for a newer build. The game's file is backed up first and Undo puts it back.".into()
@@ -4369,11 +4512,23 @@ impl App {
     /// and the words for it.
     fn op_state(&self, id: &str) -> (f32, String) {
         match self.ops.get(id) {
-            Some((text, pct)) => (
-                pct.map_or(-1.0, |p| (p / 100.0).clamp(0.0, 1.0) as f32),
-                text.clone(),
+            Some(op) => (
+                op.pct.map_or(-1.0, |p| (p / 100.0).clamp(0.0, 1.0) as f32),
+                op.text.clone(),
             ),
             None => (-1.0, String::new()),
+        }
+    }
+
+    /// The counter that makes a game's main button show a check mark: it is the current one
+    /// only for the game that just finished well, for a second, so a page opened later does
+    /// not flash.
+    fn done_seq_for(&self, id: &str) -> i32 {
+        match self.done_at {
+            Some(t) if self.done_game == id && t.elapsed() < std::time::Duration::from_secs(1) => {
+                self.done_seq
+            }
+            _ => 0,
         }
     }
 
@@ -4510,9 +4665,10 @@ impl App {
                 .is_some_and(|id| self.busy.contains_key(id)),
         );
         ui.set_hero_progress(progress);
+        ui.set_hero_done(shown.as_deref().map_or(0, |id| self.done_seq_for(id)));
         match &self.bulk_run {
             Some(b) => {
-                let line = format!("{} {} of {}: {}", b.verb, b.n, b.total, b.name);
+                let line = format!("{} {} of {} games: {}", b.verb, b.n, b.total, b.name);
                 // The bar is the finished games plus how far this one is.
                 let done = (b.n - 1) as f64 + b.pct.map_or(0.0, |p| p / 100.0);
                 ui.set_bulk_text(line.into());

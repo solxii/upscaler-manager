@@ -123,6 +123,10 @@ export struct PageData {
     // 0 to 1 while a download reports how far it is, otherwise -1 (unknown length).
     progress: float,
     progress-text: string,
+    // Stopping the running change is safe now (it is still downloading).
+    can-cancel: bool,
+    // Counts up when a change finished well, so the main button can show a check mark.
+    done-seq: int,
     swaps: [SwapItem],
     swaps-note: string,
     // The anti-cheat found in the game, or empty. The main button is then a secondary one.

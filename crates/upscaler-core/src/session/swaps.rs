@@ -8,6 +8,7 @@
 
 use super::omni::split_id;
 use super::types::*;
+use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fidelityfx_files;
 use crate::components::fidelityfx_layout::FidelityFxRole;
@@ -238,7 +239,7 @@ impl Session {
                     dll_repository::SOURCE_NAME
                 );
                 progress(&Progress::step(message.clone()));
-                let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+                let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
                 return match self
                     .repository()
                     .download(build, Some(&mut report), cancel, |p| {
@@ -519,7 +520,7 @@ impl Session {
             })?;
         let message = format!("Downloading OptiScaler {version}...");
         progress(&Progress::step(message.clone()));
-        let mut report = |pct: f64| progress(&Progress::percent(message.clone(), pct));
+        let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
         self.components()
             .ensure_optiscaler(&version, Some(&mut report), cancel)?;
         Ok(version)

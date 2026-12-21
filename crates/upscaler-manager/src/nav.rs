@@ -60,6 +60,8 @@ pub mod ids {
     pub const ADV: Id = 460;
     pub const GAME_MAIN: Id = 500;
     pub const GAME_DROP: Id = 501;
+    /// Stops a running download on the game page.
+    pub const OP_CANCEL: Id = 505;
     /// Pop-up menu items: MENU + 0..6.
     pub const MENU: Id = 510;
     pub const SET_BACK: Id = 600;
@@ -426,6 +428,7 @@ mod tests {
             ("ADV_ROW", ids::ADV_ROW),
             ("GAME_MAIN", ids::GAME_MAIN),
             ("GAME_DROP", ids::GAME_DROP),
+            ("OP_CANCEL", ids::OP_CANCEL),
             ("SET_BACK", ids::SET_BACK),
             ("SET_UPDATE_NOW", ids::SET_UPDATE_NOW),
             ("SET_DONATE", ids::SET_DONATE),

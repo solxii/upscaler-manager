@@ -36,7 +36,8 @@
 //! let asi    = components.ensure_optipatcher("rolling", None, &cancel)?; // OptiPatcher.asi
 //! ```
 //!
-//! * Progress is a percentage from 0 to 100, through `Option<&mut dyn FnMut(f64)>`.
+//! * Progress is bytes done and bytes expected (`Transfer`, with `percent()`), through
+//!   `Option<&mut dyn FnMut(Transfer)>`.
 //! * Cancelling a [`CancelToken`] stops a listing or download between chunks and between
 //!   retries; the error answers [`ManageError::is_cancelled`]. A GitHub rate limit answers
 //!   [`ManageError::is_rate_limited`] and is the one listing failure `check_for_updates`

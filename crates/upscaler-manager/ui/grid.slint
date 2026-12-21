@@ -31,6 +31,7 @@ export component Grid inherits Rectangle {
     in property <ResultData> result;
     in property <bool> busy;
     in property <float> progress: -1;
+    in property <int> done-seq: 0;
     // A batch running: what it is doing and how far.
     in property <string> bulk-text;
     in property <float> bulk-value: -1;
@@ -113,6 +114,7 @@ export component Grid inherits Rectangle {
                         ring-gap: 0px;
                         Cover {
                             lift: ti.lit;
+                            chosen: g.id == root.sel.id;
                             hover: ti.hovered;
                             down: ti.down;
                             title: g.short;
@@ -313,11 +315,13 @@ export component Grid inherits Rectangle {
                         show-pad: false;
                         busy: root.busy;
                         progress: root.progress;
+                        done-seq: root.done-seq;
                         font: Theme.text-xl;
                         description: "Main action for " + root.sel.name;
                         expanded: root.menu-open;
                     }
-                    if root.menu-open: ActionMenu {
+                    ActionMenu {
+                        open: root.menu-open;
                         x: 0;
                         width: parent.width;
                         y: -self.height - 8px;

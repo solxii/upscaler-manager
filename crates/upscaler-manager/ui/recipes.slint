@@ -53,6 +53,8 @@ export component RecipesPage inherits Rectangle {
                 label: c.name + (c.is-default ? ", default" : "") + ". " + c.line;
                 checkable: true;
                 checked: c.on;
+                as-row: true;
+                marked: c.on;
                 height: card.preferred-height;
                 border-radius: Theme.radius;
                 border-width: 1px;

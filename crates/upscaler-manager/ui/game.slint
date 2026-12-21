@@ -28,6 +28,8 @@ export component GamePage inherits Rectangle {
     in property <bool> busy;
     in property <float> progress: -1;
     in property <string> progress-text;
+    in property <bool> can-cancel;
+    in property <int> done-seq: 0;
     in property <[SwapItem]> swaps;
     in property <string> swaps-note;
     in property <string> anti-name;
@@ -352,29 +354,47 @@ export component GamePage inherits Rectangle {
                 }
                 Rectangle {
                     // Room under the button for the progress bar and its words while it runs.
-                    height: Theme.s(58px) + (root.busy ? 30px : 0px);
-                    SplitButton {
-                        height: Theme.row-h;
-                        secondary: root.anti-name != "";
-                        text: root.primary;
-                        main-id: Ids.game-main;
-                        drop-id: Ids.game-drop;
-                        description: "Main action for " + root.game.name;
-                        expanded: root.menu-open;
-                        busy: root.busy;
-                        progress: root.progress;
-                    }
-                    if root.busy: Text {
+                    height: Theme.s(58px) + (root.busy ? 48px : 0px);
+                    VerticalLayout {
                         x: 0;
-                        y: Theme.s(58px) + 20px;
+                        y: 0;
                         width: parent.width;
-                        text: root.progress-text;
-                        font-family: Theme.sans;
-                        font-size: Theme.text-s;
-                        color: Theme.muted;
-                        overflow: elide;
+                        spacing: 14px;
+                        alignment: start;
+                        SplitButton {
+                            height: Theme.row-h;
+                            secondary: root.anti-name != "";
+                            text: root.primary;
+                            main-id: Ids.game-main;
+                            drop-id: Ids.game-drop;
+                            description: "Main action for " + root.game.name;
+                            expanded: root.menu-open;
+                            busy: root.busy;
+                            progress: root.progress;
+                            done-seq: root.done-seq;
+                        }
+                        if root.busy: HorizontalLayout {
+                            height: Theme.control-s;
+                            spacing: Theme.space-2;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.progress-text;
+                                font-family: Theme.sans;
+                                font-size: Theme.text-s;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.can-cancel: Btn {
+                                nav-id: Ids.op-cancel;
+                                text: "Cancel";
+                                description: "Stop the download. Nothing is changed in the game.";
+                                kind: 2;
+                            }
+                        }
                     }
-                    if root.menu-open: ActionMenu {
+                    ActionMenu {
+                        open: root.menu-open;
                         x: 0;
                         width: parent.width;
                         y: -self.height - 8px;
