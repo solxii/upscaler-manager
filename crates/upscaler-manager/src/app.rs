@@ -1361,7 +1361,11 @@ impl App {
                     }
                 }
                 let mut foot = vec![vec![ids::GAME_MAIN, ids::GAME_DROP]];
-                if self.ops.get(&self.games[p.game].id).is_some_and(|o| o.cancellable) {
+                if self
+                    .ops
+                    .get(&self.games[p.game].id)
+                    .is_some_and(|o| o.cancellable)
+                {
                     foot.push(vec![ids::OP_CANCEL]);
                 }
                 l.regions = vec![rows, foot];
@@ -2162,7 +2166,8 @@ impl App {
                         last = (p.message.clone(), step);
                         let text = progress_words(p);
                         // Stopping is safe while it downloads, not once files go into the game.
-                        let cancellable = p.percent.is_some() || p.message.starts_with("Downloading");
+                        let cancellable =
+                            p.percent.is_some() || p.message.starts_with("Downloading");
                         let pct = p.percent;
                         let id = id.clone();
                         post(move |a| a.op_progress(&id, text, pct, cancellable));
@@ -2872,10 +2877,13 @@ impl App {
                 let result = if crate::fixture::slow() {
                     crate::fixture::slow_job(&mut report, &CancelToken::new(), 3)
                 } else {
-                    s.install(&req, &mut report, &CancelToken::new()).map(|_| ())
+                    s.install(&req, &mut report, &CancelToken::new())
+                        .map(|_| ())
                 };
                 #[cfg(not(feature = "screenshots"))]
-                let result = s.install(&req, &mut report, &CancelToken::new()).map(|_| ());
+                let result = s
+                    .install(&req, &mut report, &CancelToken::new())
+                    .map(|_| ());
                 let failure = result.as_ref().err().map(|e| {
                     let raw = plain_error(e);
                     (explain_error(&raw), raw)

@@ -239,7 +239,10 @@ mod tests {
         assert!(!part_path(&dest).exists());
         assert!(seen.windows(2).all(|w| w[0].done <= w[1].done));
         let last = seen.last().unwrap();
-        assert_eq!((last.done, last.total), (data.len() as u64, data.len() as u64));
+        assert_eq!(
+            (last.done, last.total),
+            (data.len() as u64, data.len() as u64)
+        );
         assert!((last.fraction() - 1.0).abs() < 1e-9);
         assert!((last.percent() - 100.0).abs() < 1e-9);
     }
@@ -371,5 +374,43 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, NetError::Cancelled));
+    }
+
+    #[test]
+    fn transfer_reports_bytes_and_percent() {
+        let t = Transfer { done: 3, total: 12 };
+        assert!((t.fraction() - 0.25).abs() < 1e-9);
+        assert!((t.percent() - 25.0).abs() < 1e-9);
+        assert_eq!(Transfer { done: 5, total: 0 }.fraction(), 0.0);
+        let p = crate::session::Progress::transfer("Downloading", t);
+        assert_eq!(p.bytes, Some((3, 12)));
+        assert_eq!(p.percent, Some(25.0));
+    }
+
+    #[test]
+    fn cancelling_after_bytes_arrived_leaves_no_file() {
+        let server = TestServer::start(|_| {
+            let mut r = Reply::ok(vec![7u8; 10_000]);
+            r.stall_after = Some(100);
+            r
+        });
+        let cancel = CancelToken::new();
+        let c2 = cancel.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("f");
+        let mut cb = |_t: Transfer| c2.cancel();
+        let err = download_to_file(
+            &HttpClient::new(None),
+            &server.url("/f"),
+            &dest,
+            DownloadOptions {
+                progress: Some(&mut cb),
+                cancel,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, NetError::Cancelled));
+        assert!(!dest.exists() && !part_path(&dest).exists());
     }
 }

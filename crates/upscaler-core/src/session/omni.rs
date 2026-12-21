@@ -4,7 +4,6 @@
 //! omniloader install and by FSR 4 without OptiScaler.
 
 use super::types::*;
-use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4_shader_overrides as faster;
 use crate::components::omniloader::{self, OmniBuildKind};
@@ -13,6 +12,7 @@ use crate::components::{FasterFsr4Kind, amd_driver_files, extras_builds};
 use crate::gpu;
 use crate::install::OmniBuildInput;
 use crate::manage::AmdDriverFile;
+use crate::net::download::Transfer;
 use crate::pe;
 use std::path::{Path, PathBuf};
 

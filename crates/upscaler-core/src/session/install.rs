@@ -10,7 +10,6 @@
 //! the add-ons); and only then does [`Installer::install`] write to the game, all or nothing.
 
 use super::types::*;
-use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4::{self, Fsr4IniSchema};
 use crate::components::registry::{self, DEFAULT_INJECTION_DLL, InstallPreviewRequest};
@@ -21,6 +20,7 @@ use crate::install::ini_select::nukem_frame_generation_keys;
 use crate::install::{DriverFileInput, ForcedIni, Fsr4Source, InstallPlan};
 use crate::manage::AmdDriverFile;
 use crate::models::{Game, OptiScalerProfile};
+use crate::net::download::Transfer;
 use std::path::{Path, PathBuf};
 
 fn backend_name(kind: BackendKind) -> &'static str {

@@ -3,7 +3,6 @@
 //! release lists and their caches, the update check with its cooldown, the cache folders
 //! and what is already downloaded. The downloads are in `download.rs`.
 
-use crate::net::download::Transfer;
 use super::error::Result;
 use super::extract::{ARCHIVE_LISTING_NAME, optiscaler_cache_has_main_dll};
 use super::listing::{
@@ -21,6 +20,7 @@ use crate::models::{
     FakenvapiReleasesCache, IsoDateTime, OptiPatcherReleasesCache, OptiScalerReleasesCache,
     RepositoryConfig, json, version_order,
 };
+use crate::net::download::Transfer;
 use crate::net::{CancelToken, GitHubClient, HttpClient, NetError};
 use crate::paths;
 use std::fs;

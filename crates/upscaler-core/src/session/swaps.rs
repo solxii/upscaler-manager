@@ -8,7 +8,6 @@
 
 use super::omni::split_id;
 use super::types::*;
-use crate::net::download::Transfer;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fidelityfx_files;
 use crate::components::fidelityfx_layout::FidelityFxRole;
@@ -18,6 +17,7 @@ use crate::models::version_order::compare_descending;
 use crate::models::{Game, SwappedFile};
 use crate::net::NetError;
 use crate::net::dll_repository::{self, RepositoryBuild};
+use crate::net::download::Transfer;
 use crate::swap::dll::{SwapBuild, SwapSlot, describe_build};
 use crate::swap::fsr4::{self, read_upscaler};
 
