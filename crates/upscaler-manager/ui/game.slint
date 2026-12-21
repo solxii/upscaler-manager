@@ -56,6 +56,7 @@ export component GamePage inherits Rectangle {
     in property <string> progress-text;
     in property <[SwapItem]> swaps;
     in property <string> swaps-note;
+    in property <string> anti-name;
 
     VerticalLayout {
         // Header
@@ -294,19 +295,28 @@ export component GamePage inherits Rectangle {
                         spacing: 14px;
                         alignment: start;
                 Card {
-                    title: "Doctor";
+                    title: "Health";
                     for c in root.checks: HorizontalLayout {
                         spacing: 10px;
                         alignment: start;
                         accessible-role: text;
-                        accessible-label: (c.ok ? "OK: " : "Note: ") + c.text;
+                        accessible-label: (c.note ? "Note: " : c.ok ? "OK: " : "Problem: ") + c.text;
                         Rectangle {
                             width: 18px;
                             height: 18px;
                             y: 1px;
                             border-radius: 9px;
-                            background: c.ok ? Theme.good : Theme.warn;
-                            Text {
+                            // A note is neutral: a muted dot, not a tick or a warning.
+                            background: c.note ? Theme.surface-2 : c.ok ? Theme.good : Theme.warn;
+                            if c.note: Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                x: 6px;
+                                y: 6px;
+                                border-radius: 3px;
+                                background: Theme.muted;
+                            }
+                            if !c.note: Text {
                                 text: c.ok ? "\u{2713}" : "!";
                                 font-family: Theme.sans;
                                 font-weight: 600;
@@ -342,11 +352,31 @@ export component GamePage inherits Rectangle {
                 }
                     }
                 }
+                // Anti-cheat: the warning sits right above the button it is about.
+                if root.anti-name != "": Rectangle {
+                    background: Theme.tag-bg(2);
+                    border-radius: 4px;
+                    height: band.preferred-height + 20px;
+                    accessible-role: text;
+                    accessible-label: band.text;
+                    band := Text {
+                        x: 12px;
+                        y: 10px;
+                        width: parent.width - 24px;
+                        text: root.anti-name + ": injecting a DLL can get you banned in online play.";
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.s(14px);
+                        color: Theme.tag-fg(2);
+                    }
+                }
                 Rectangle {
                     // Room under the button for the progress bar and its words while it runs.
                     height: Theme.s(58px) + (root.busy ? 30px : 0px);
                     SplitButton {
                         height: Theme.s(58px);
+                        secondary: root.anti-name != "";
                         text: root.primary;
                         main-id: Ids.game-main;
                         drop-id: Ids.game-drop;

@@ -433,22 +433,27 @@ export component Choices inherits VerticalLayout {
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
-                Text {
+                // "Name: value": the name is muted, the value is the normal text colour.
+                HorizontalLayout {
                     horizontal-stretch: 1;
-                    text: r.label;
-                    font-family: Theme.sans;
-                    font-size: Theme.s(15px);
-                    color: Theme.text;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                Text {
-                    text: r.value;
-                    font-family: Theme.sans;
-                    font-weight: 600;
-                    font-size: Theme.s(14px);
-                    color: r.tone == 1 ? Theme.tag-fg(1) : r.tone == 2 ? Theme.muted : Theme.text;
-                    vertical-alignment: center;
+                    spacing: 0px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: r.label + ":";
+                        font-family: Theme.sans;
+                        font-size: Theme.s(15px);
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: " " + r.value;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.s(15px);
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }

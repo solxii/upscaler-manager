@@ -1,0 +1,72 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// A small yes-or-no dialog: remove OptiScaler, install in a game with anti-cheat.
+import { Theme, Motion } from "theme.slint";
+import { Ids } from "ids.slint";
+import { ConfirmData } from "types.slint";
+import { Btn } from "widgets.slint";
+
+export component ConfirmDialog inherits Rectangle {
+    in property <ConfirmData> data;
+    background: #000000a0;
+    // The scrim fades in and the card grows from 0.96 as it fades in. It closes at once.
+    property <float> t: 0;
+    animate t {
+        duration: Motion.enter;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    opacity: self.t;
+    // Clicks outside the card do nothing: it closes with its buttons or Escape.
+    TouchArea { }
+    card := Rectangle {
+        transform-scale: 0.96 + 0.04 * root.t;
+        width: min(480px, root.width - 32px);
+        height: col.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-2;
+        border-radius: 6px;
+        accessible-role: groupbox;
+        accessible-label: root.data.title;
+        col := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Text {
+                text: root.data.title;
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.s(20px);
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.data.body;
+                font-family: Theme.sans;
+                font-size: Theme.s(14px);
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+                padding-top: 6px;
+                Btn {
+                    nav-id: Ids.confirm-cancel;
+                    text: "Cancel";
+                    kind: 2;
+                    pad: 16px;
+                    font: Theme.s(15px);
+                }
+                Btn {
+                    nav-id: Ids.confirm-go;
+                    text: root.data.go;
+                    kind: root.data.danger ? 3 : 1;
+                    pad: 22px;
+                    font: Theme.s(15px);
+                }
+            }
+        }
+    }
+}

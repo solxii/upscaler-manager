@@ -130,6 +130,7 @@ pub fn game_from_core(g: &CoreGame) -> Game {
             .then(|| s.optiscaler_version.clone().unwrap_or_else(|| "?".into())),
         fsr_from,
         anti_cheat: s.anti_cheat.is_some(),
+        anti_cheat_name: s.anti_cheat.clone().unwrap_or_default(),
         has_upscaler: s.has_upscaler,
         launchable: s.launchable,
         path: s.install_path.clone(),

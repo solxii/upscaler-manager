@@ -17,9 +17,9 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Status::Update => "Update",
+            Status::Update => "Update available",
             Status::Installed => "Installed",
-            Status::Ready => "Ready",
+            Status::Ready => "Not installed",
             Status::NoUpscaler => "No upscaler",
             Status::AntiCheat => "Anti-cheat",
         }
@@ -78,6 +78,8 @@ pub struct Game {
     /// Where FSR 4 comes from, for the list column.
     pub fsr_from: String,
     pub anti_cheat: bool,
+    /// Which anti-cheat was found (empty without one).
+    pub anti_cheat_name: String,
     pub has_upscaler: bool,
     pub launchable: bool,
     /// The game's folder, for "Open folder".
@@ -147,10 +149,24 @@ mod tests {
             installed: installed.map(Into::into),
             fsr_from: String::new(),
             anti_cheat: anti,
+            anti_cheat_name: if anti {
+                "Easy Anti-Cheat".into()
+            } else {
+                String::new()
+            },
             has_upscaler: upscaler,
             launchable: true,
             path: String::new(),
         }
+    }
+
+    #[test]
+    fn one_name_per_state() {
+        assert_eq!(Status::Ready.label(), "Not installed");
+        assert_eq!(Status::Installed.label(), "Installed");
+        assert_eq!(Status::Update.label(), "Update available");
+        assert_eq!(Status::NoUpscaler.label(), "No upscaler");
+        assert_eq!(Status::AntiCheat.label(), "Anti-cheat");
     }
 
     #[test]

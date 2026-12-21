@@ -30,9 +30,9 @@ use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
-    DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData, Recipe,
-    RecipeCard, RecipesData, ResultData, ResultRow, ResultsData, SourceItem, StorageItem, SwapItem,
-    TagItem, Theme, ToastData, VersionItem,
+    ConfirmData, DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem,
+    PageData, Recipe, RecipeCard, RecipesData, ResultData, ResultRow, ResultsData, SourceItem,
+    StorageItem, SwapItem, TagItem, Theme, ToastData, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -287,8 +287,59 @@ struct BulkState {
     back_to: Id,
 }
 
+/// What the small yes-or-no dialog is about.
+#[derive(Clone, Debug, PartialEq)]
+enum ConfirmAction {
+    /// Remove OptiScaler from game `.0`.
+    Remove(usize),
+    /// Put a swapped file back (the swap button number `.0`).
+    Swap(Id),
+    /// Install or update the open page's game, though it has anti-cheat.
+    Anyway { play: bool, repair: bool },
+}
+
+struct ConfirmState {
+    action: ConfirmAction,
+    title: String,
+    body: String,
+    go: String,
+    danger: bool,
+    /// Where focus goes back to when the dialog closes.
+    back_to: Id,
+}
+
+/// "Install" and "Update to ..." read "Install anyway" and "Update anyway" for a game with
+/// anti-cheat. Other labels (Play, Repair, Apply changes) stay as they are.
+fn anyway_label(label: &str) -> Option<&'static str> {
+    if label == "Install" {
+        Some("Install anyway")
+    } else if label.starts_with("Update") {
+        Some("Update anyway")
+    } else {
+        None
+    }
+}
+
+/// What the Remove dialog says: `record` is how many original files the backup record
+/// lists, or `None` when the app has no record for the game.
+fn remove_body(record: Option<usize>) -> String {
+    match record {
+        None => "This app has no backup for this game, so only OptiScaler's own files are removed; the game's original files can't be put back.".into(),
+        Some(0) => "Files OptiScaler replaced are put back from the backup.".into(),
+        Some(1) => "1 original file is put back from the backup.".into(),
+        Some(n) => format!("{n} original files are put back from the backup."),
+    }
+}
+
+/// The first install in a game with anti-cheat each run asks once.
+fn needs_anyway_confirm(anti_cheat: bool, asked: &HashSet<String>, id: &str) -> bool {
+    anti_cheat && !asked.contains(id)
+}
+
 struct MenuState {
     game: usize,
+    /// The control that opened it; focus goes back there when it closes.
+    back_to: Id,
     /// Position in the shown list (list view) so the pop-up sits under its row.
     row: usize,
 }
@@ -383,6 +434,12 @@ pub struct App {
     welcome_return: Id,
     /// The install confirmation, when it is open.
     bulk: Option<BulkState>,
+    /// The small yes-or-no dialog, when it is open.
+    confirm: Option<ConfirmState>,
+    /// Games with anti-cheat whose install was already confirmed in this run.
+    anyway_asked: HashSet<String>,
+    /// Nothing was pressed yet, so focus follows the first cover as the library loads.
+    fresh_focus: bool,
 }
 
 impl App {
@@ -461,6 +518,9 @@ impl App {
             page_custom: false,
             welcome_return: ids::HERO_MAIN,
             bulk: None,
+            confirm: None,
+            anyway_asked: HashSet::new(),
+            fresh_focus: true,
             cfg,
         };
         app.recipe_sel = app.default_recipe();
@@ -470,9 +530,34 @@ impl App {
             app.open_welcome();
         }
         app.rebuild_visible();
+        app.park_focus_on_cover();
         app.apply_look();
         app.sync();
         app
+    }
+
+    /// The control of a game's cover (gallery, grid) or row (list) in the current view.
+    fn cover_focus(&self, game: usize) -> Id {
+        let pos = self.pos_of(game);
+        match self.view {
+            View::List => self.row_id(pos, 1),
+            _ => self.tile_id(pos),
+        }
+    }
+
+    /// Before anything is pressed, focus sits on the selected game's cover, never on an
+    /// Install or Update button; the welcome screen gives it back there when it closes.
+    fn park_focus_on_cover(&mut self) {
+        if !self.fresh_focus || self.screen != Screen::Home || self.section == 4 {
+            return;
+        }
+        let c = self.cover_focus(self.selected);
+        self.return_focus = c;
+        if self.welcome {
+            self.welcome_return = c;
+        } else if self.confirm.is_none() && self.bulk.is_none() {
+            self.focus = c;
+        }
     }
 
     pub fn attach_gamepad(&mut self, source: GamepadSource) {
@@ -581,6 +666,7 @@ impl App {
             self.selected = self.visible[0];
         }
         self.check_games();
+        self.park_focus_on_cover();
         let n = self.games.len();
         self.footer_note = match n {
             0 => "No games found. Check Settings if a launcher is missing.".into(),
@@ -902,20 +988,6 @@ impl App {
             .count()
     }
 
-    /// The version the page would install or keep: what was picked, else what is in the
-    /// game, else the newest stable.
-    fn picked_version(&self) -> Option<String> {
-        let installed = self
-            .games
-            .get(self.page.game)
-            .and_then(|g| g.installed.clone());
-        self.page
-            .picked
-            .clone()
-            .or(installed)
-            .or_else(|| self.target.clone())
-    }
-
     fn page_damaged(&self) -> bool {
         self.games
             .get(self.page.game)
@@ -947,13 +1019,21 @@ impl App {
         if self.busy.contains_key(&g.id) {
             return "Working...".into();
         }
-        let target = self.picked_version().unwrap_or_else(|| "latest".into());
         match &g.installed {
             None => "Install".into(),
             Some(_) if self.page_damaged() => "Repair".into(),
-            Some(v) if !v.eq_ignore_ascii_case(&target) => format!("Update to {target}"),
-            Some(_) if self.page.dirty => "Apply changes".into(),
-            Some(_) => "Play".into(),
+            Some(v) => {
+                // A version picked on the page wins. Otherwise the game is out of date
+                // exactly when the list says "Update available", so both agree.
+                match self.page.picked.as_deref() {
+                    Some(p) if !v.eq_ignore_ascii_case(p) => format!("Update to {p}"),
+                    None if self.status_of(self.page.game) == Status::Update => {
+                        format!("Update to {}", self.target().unwrap_or("latest"))
+                    }
+                    _ if self.page.dirty => "Apply changes".into(),
+                    _ => "Play".into(),
+                }
+            }
         }
     }
 
@@ -1033,7 +1113,7 @@ impl App {
         }
         m.push(item(
             3,
-            "Check with Doctor".into(),
+            "Check health".into(),
             "Look for missing or changed files",
             false,
             can_install,
@@ -1094,6 +1174,10 @@ impl App {
         let mut l = Layout::default();
         if self.welcome {
             l.modal = Some(vec![vec![ids::WELCOME_PAD], vec![ids::WELCOME_GO]]);
+            return l;
+        }
+        if self.confirm.is_some() {
+            l.modal = Some(vec![vec![ids::CONFIRM_CANCEL, ids::CONFIRM_GO]]);
             return l;
         }
         if self.results_open {
@@ -1382,8 +1466,9 @@ impl App {
     }
 
     pub fn command(&mut self, cmd: Command) {
-        // The install confirmation takes only movement, a press and Back.
-        if self.bulk.is_some()
+        self.fresh_focus = false;
+        // The dialogs take only movement, a press and Back.
+        if (self.bulk.is_some() || self.confirm.is_some())
             && !matches!(
                 cmd,
                 Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back
@@ -1432,12 +1517,14 @@ impl App {
     /// Mouse click on a control: focus it and press it.
     /// A click on empty space: an open menu closes.
     pub fn dismiss(&mut self) {
-        if self.menu.take().is_some() {
+        if let Some(m) = self.menu.take() {
+            self.restore_after_menu(Some(m.back_to));
             self.sync();
         }
     }
 
     pub fn click(&mut self, id: Id) {
+        self.fresh_focus = false;
         self.ring = false;
         // The toast is clicked, never focused: the focus stays where it was.
         if id == ids::TOAST_CLOSE {
@@ -1490,28 +1577,75 @@ impl App {
         if self.welcome {
             return self.close_welcome();
         }
+        if self.confirm.is_some() {
+            return self.close_confirm();
+        }
         if self.results_open {
             return self.close_results();
         }
-        if self.bulk.is_some() {
+        if let Some(b) = self.bulk.as_mut() {
+            // One layer at a time: the picker first, then the dialog.
+            if let Some(opener) = b.page.close_picker(self.focus) {
+                self.focus = opener;
+                return self.sync();
+            }
+            if b.picker {
+                b.picker = false;
+                self.focus = ids::BULK_SETUP;
+                return self.sync();
+            }
             return self.close_bulk();
         }
-        if self.menu.is_some() {
-            self.menu = None;
-            self.restore_after_menu();
+        if let Some(m) = self.menu.take() {
+            self.restore_after_menu(Some(m.back_to));
         } else if self.editing {
             self.editing = false;
         } else {
-            match self.screen {
-                Screen::Game | Screen::Settings => self.leave_screen(),
-                Screen::Home if self.section != 0 => self.set_section(0),
-                Screen::Home => {}
+            let screen = self.screen;
+            let closed = match screen {
+                Screen::Game => self.close_page_picker(),
+                Screen::Home if self.section == 4 => self.close_recipe_picker(),
+                _ => false,
+            };
+            if !closed {
+                match screen {
+                    Screen::Game | Screen::Settings => self.leave_screen(),
+                    Screen::Home if self.section != 0 => self.set_section(0),
+                    Screen::Home => {}
+                }
             }
         }
         self.sync();
     }
 
-    fn restore_after_menu(&mut self) {
+    /// Back with a picker open on the game page closes just that picker.
+    fn close_page_picker(&mut self) -> bool {
+        match self.page.close_picker(self.focus) {
+            Some(opener) => {
+                self.focus = opener;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn close_recipe_picker(&mut self) -> bool {
+        match self.rpage.close_picker(self.focus) {
+            Some(opener) => {
+                self.focus = opener;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn restore_after_menu(&mut self, opener: Option<Id>) {
+        if let Some(b) = opener
+            && self.layout().contains(b)
+        {
+            self.focus = b;
+            return;
+        }
         let l = self.layout();
         if !l.contains(self.focus) {
             self.focus = match self.screen {
@@ -1629,8 +1763,9 @@ impl App {
         if game >= self.games.len() {
             return;
         }
-        self.return_focus = self.focus;
         self.selected = game;
+        // Coming back lands on this game's cover or row, wherever it was opened from.
+        self.return_focus = self.cover_focus(game);
         self.page = self.default_page(game);
         self.page_recipe = None;
         self.page_custom = false;
@@ -2069,6 +2204,14 @@ impl App {
     fn install_page(&mut self, play: bool) {
         let gi = self.page.game;
         let Some(g) = self.games.get(gi) else { return };
+        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+            let verb = if self.page_primary().starts_with("Update") {
+                "Update"
+            } else {
+                "Install"
+            };
+            return self.ask_anyway(gi, verb, play, false);
+        }
         let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
         let verb = match self.page_primary().as_str() {
             "Update to" => "Updating",
@@ -2116,6 +2259,9 @@ impl App {
 
     fn repair(&mut self, gi: usize) {
         let Some(g) = self.games.get(gi) else { return };
+        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+            return self.ask_anyway(gi, "Repair", false, true);
+        }
         let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
         let name = g.name.clone();
         let id = g.id.clone();
@@ -2154,6 +2300,100 @@ impl App {
                 });
             }
         });
+    }
+
+    // ----- the small yes-or-no dialog ----------------------------------------------------
+
+    fn open_confirm(
+        &mut self,
+        action: ConfirmAction,
+        title: String,
+        body: &str,
+        go: &str,
+        danger: bool,
+    ) {
+        self.confirm = Some(ConfirmState {
+            action,
+            title,
+            body: body.into(),
+            go: go.into(),
+            danger,
+            back_to: self.focus,
+        });
+        // Cancel first: pressing Return by accident changes nothing.
+        self.focus = ids::CONFIRM_CANCEL;
+        self.sync();
+    }
+
+    fn close_confirm(&mut self) {
+        if let Some(c) = self.confirm.take() {
+            self.focus = c.back_to;
+        }
+        self.sync_focus_after_change();
+    }
+
+    fn activate_confirm(&mut self, id: Id) {
+        match id {
+            ids::CONFIRM_CANCEL => self.close_confirm(),
+            ids::CONFIRM_GO => {
+                let Some(c) = self.confirm.take() else { return };
+                self.focus = c.back_to;
+                match c.action {
+                    ConfirmAction::Remove(g) => self.remove(g),
+                    ConfirmAction::Swap(k) => self.run_swap(k, true),
+                    ConfirmAction::Anyway { play, repair } => {
+                        let gi = self.page.game;
+                        if let Some(g) = self.games.get(gi) {
+                            self.anyway_asked.insert(g.id.clone());
+                        }
+                        if repair {
+                            self.repair(gi);
+                        } else {
+                            self.install_page(play);
+                        }
+                    }
+                }
+                self.sync_focus_after_change();
+            }
+            _ => {}
+        }
+    }
+
+    fn confirm_data(&self) -> ConfirmData {
+        match &self.confirm {
+            Some(c) => ConfirmData {
+                title: c.title.as_str().into(),
+                body: c.body.as_str().into(),
+                go: c.go.as_str().into(),
+                danger: c.danger,
+            },
+            None => ConfirmData::default(),
+        }
+    }
+
+    fn ask_remove(&mut self, gi: usize) {
+        let Some(g) = self.games.get(gi) else { return };
+        let title = format!("Remove OptiScaler from {}?", g.name);
+        let body = remove_body(self.session.backup_record_files(&g.id));
+        self.open_confirm(ConfirmAction::Remove(gi), title, &body, "Remove", true);
+    }
+
+    /// The once-per-game question before writing OptiScaler into a game with anti-cheat.
+    fn ask_anyway(&mut self, gi: usize, verb: &str, play: bool, repair: bool) {
+        let Some(g) = self.games.get(gi) else { return };
+        let title = format!("{verb} OptiScaler in {}?", g.name);
+        let body = format!(
+            "{} may treat the injected DLL as cheating, and you can be banned in online play. Files OptiScaler replaces are backed up first.",
+            g.anti_cheat_name
+        );
+        let go = format!("{verb} anyway");
+        self.open_confirm(
+            ConfirmAction::Anyway { play, repair },
+            title,
+            &body,
+            &go,
+            false,
+        );
     }
 
     fn remove(&mut self, gi: usize) {
@@ -2348,8 +2588,8 @@ impl App {
                 )
             });
             let (kind, text) = match first {
-                None => (1, format!("The Doctor found no problems in {name}.")),
-                Some(c) => (2, format!("{}: {}", c.label, c.detail)),
+                None => (1, format!("Health: {name} looks fine.")),
+                Some(c) => (2, format!("Health: {}: {}", c.label, c.detail)),
             };
             self.set_result(
                 id,
@@ -2840,8 +3080,10 @@ impl App {
     fn run_menu(&mut self, k: Id) {
         let on_page = self.screen == Screen::Game;
         let g = self.menu.as_ref().map_or(self.selected, |m| m.game);
+        let opener = self.menu.as_ref().map(|m| m.back_to);
         self.menu = None;
-        if on_page {
+        self.restore_after_menu(opener);
+        if on_page && !self.layout().contains(self.focus) {
             self.focus = ids::GAME_DROP;
         }
         if g < self.games.len() {
@@ -2854,15 +3096,21 @@ impl App {
                 (3, _) => self.doctor(g),
                 (k @ 10..=19, false) => self.install_recipe(g, (k - 10) as usize),
                 (k @ 10..=19, true) => self.page_from_recipe((k - 10) as usize),
-                _ => self.remove(g),
+                _ => self.ask_remove(g),
             }
         }
-        self.restore_after_menu();
+        if self.confirm.is_none() {
+            self.restore_after_menu(None);
+        }
         self.sync();
     }
 
     fn open_menu(&mut self, game: usize, row: usize) {
-        self.menu = Some(MenuState { game, row });
+        self.menu = Some(MenuState {
+            game,
+            row,
+            back_to: self.focus,
+        });
         self.focus = self.layout().first();
         self.sync();
     }
@@ -2895,6 +3143,9 @@ impl App {
                 _ => {}
             }
             return;
+        }
+        if self.confirm.is_some() {
+            return self.activate_confirm(id);
         }
         if self.results_open {
             if id == ids::RESULTS_CLOSE {
@@ -3118,6 +3369,11 @@ impl App {
     }
 
     fn run_swap_button(&mut self, k: Id) {
+        self.run_swap(k, false);
+    }
+
+    /// `confirmed`: the person already agreed to putting a file back.
+    fn run_swap(&mut self, k: Id, confirmed: bool) {
         let gi = self.page.game;
         let Some(info) = self.page.info.as_ref() else {
             return;
@@ -3132,6 +3388,20 @@ impl App {
         let Some(g) = self.games.get(gi) else { return };
         let (id, name) = (g.id.clone(), g.name.clone());
         let download = self.cfg.swap_repository_downloads;
+        if !confirmed && let SwapAction::Undo(_) | SwapAction::Fsr4Undo = &action {
+            let what = match &action {
+                SwapAction::Undo(file) => file.clone(),
+                _ => "the game's FSR files".into(),
+            };
+            self.open_confirm(
+                ConfirmAction::Swap(k),
+                format!("Put back {what} in {name}?"),
+                "The game's own file is put back from the backup. The newer one is no longer used.",
+                "Put back",
+                false,
+            );
+            return;
+        }
         match action {
             SwapAction::Update(file) => {
                 let working = format!("Updating {file} in {name}...");
@@ -3707,7 +3977,7 @@ impl App {
             bg: rgb(g.bg),
             fg: rgb(g.fg),
             badge: match self.health_of(&g.id) {
-                Some(_) => "Needs a look".into(),
+                Some(_) => "Needs attention".into(),
                 None => st.label().into(),
             },
             badge_kind: self.health_of(&g.id).unwrap_or_else(|| st.kind()),
@@ -3908,17 +4178,11 @@ impl App {
             .map(|(n, &i)| {
                 let a = &self.opts.adv[i];
                 let value = a.options.get(p.adv[i]).cloned().unwrap_or_default();
-                let tone = match value.as_str() {
-                    "On" => 1,
-                    "Off" => 2,
-                    _ => 0,
-                };
                 AdvItem {
                     id: ids::ADV + n as Id,
                     group: a.group.into(),
                     label: a.label.as_str().into(),
                     value: value.into(),
-                    tone,
                 }
             })
             .collect();
@@ -3989,6 +4253,18 @@ impl App {
     fn page_data(&self) -> PageData {
         let p = &self.page;
         let g = &self.games[p.game];
+        let label = self.page_primary();
+        // A game with anti-cheat: the warning is shown and the button is a secondary one.
+        let warn = g.anti_cheat && !matches!(label.as_str(), "Play" | "Working...");
+        let shown_primary = match anyway_label(&label) {
+            Some(l) if warn => l.to_string(),
+            _ => label,
+        };
+        let anti_name = if warn {
+            g.anti_cheat_name.clone()
+        } else {
+            String::new()
+        };
         let mut checks: Vec<CheckItem> = match &p.doctor {
             Some(d) => {
                 use upscaler_core::session::CheckState;
@@ -3999,6 +4275,7 @@ impl App {
                     .filter(|c| matches!(c.state, CheckState::Warn | CheckState::Fail))
                     .map(|c| CheckItem {
                         ok: false,
+                        note: false,
                         text: format!("{}: {}", c.label, c.detail).into(),
                     })
                     .collect();
@@ -4010,6 +4287,7 @@ impl App {
                         .filter(|c| c.state == CheckState::Note)
                         .map(|c| CheckItem {
                             ok: true,
+                            note: true,
                             text: format!("{}: {}", c.label, c.detail).into(),
                         }),
                 );
@@ -4020,6 +4298,7 @@ impl App {
                     .count();
                 v.push(CheckItem {
                     ok: true,
+                    note: false,
                     text: match (problems == 0, passed) {
                         (true, _) => format!("No problems found ({passed} checks)."),
                         (false, 1) => "1 other check passed.".to_string(),
@@ -4031,6 +4310,7 @@ impl App {
             }
             None => vec![CheckItem {
                 ok: true,
+                note: false,
                 text: "Checking this game...".into(),
             }],
         };
@@ -4067,7 +4347,8 @@ impl App {
             },
             can_reset: self.page_custom || self.page_recipe.is_some(),
             choices: self.choice_data(p, g.installed.as_deref(), None),
-            primary: self.page_primary().into(),
+            primary: shown_primary.into(),
+            anti_name: anti_name.into(),
             checks: ModelRc::new(VecModel::from(checks)),
             files: files.into(),
             files_note: files_note.into(),
@@ -4162,7 +4443,13 @@ impl App {
             note.push("Backed up first. Remove puts everything back.".to_string());
         }
         note.extend(pv.conflicts.iter().cloned());
-        note.extend(pv.notes.iter().cloned());
+        // The anti-cheat warning has its own band above the button.
+        note.extend(
+            pv.notes
+                .iter()
+                .filter(|n| !n.contains("can get you banned in online play"))
+                .cloned(),
+        );
         (lines.join("\n"), note.join(" "))
     }
 
@@ -4396,9 +4683,9 @@ impl App {
         )));
         ui.set_doctor_line(
             match sel_game.map(|_| self.status_of(self.selected)) {
-                Some(Status::Ready) => "Ready to install",
-                Some(Status::Update) => "A newer OptiScaler is ready",
-                Some(Status::Installed) => "OptiScaler is installed",
+                Some(Status::Ready) => "Not installed",
+                Some(Status::Update) => "Update available",
+                Some(Status::Installed) => "Installed",
                 Some(Status::AntiCheat) => "Anti-cheat found, installing is not advised",
                 Some(Status::NoUpscaler) => "No upscaler in this game",
                 None => "",
@@ -4443,6 +4730,10 @@ impl App {
         ui.set_update_label(self.bulk_label(&picked).into());
         ui.set_update_enabled(!picked.is_empty());
         ui.set_bulk_open(self.bulk.is_some());
+        ui.set_confirm_open(self.confirm.is_some());
+        if self.confirm.is_some() {
+            ui.set_confirm(self.confirm_data());
+        }
         if self.bulk.is_some() {
             ui.set_bulk(self.bulk_data());
         }
@@ -4813,6 +5104,41 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_text_follows_the_backup_record() {
+        assert!(remove_body(None).contains("no backup"));
+        assert_eq!(
+            remove_body(Some(0)),
+            "Files OptiScaler replaced are put back from the backup."
+        );
+        assert_eq!(
+            remove_body(Some(1)),
+            "1 original file is put back from the backup."
+        );
+        assert_eq!(
+            remove_body(Some(3)),
+            "3 original files are put back from the backup."
+        );
+    }
+
+    #[test]
+    fn anti_cheat_games_say_anyway() {
+        assert_eq!(anyway_label("Install"), Some("Install anyway"));
+        assert_eq!(anyway_label("Update to 0.9.6"), Some("Update anyway"));
+        assert_eq!(anyway_label("Play"), None);
+        assert_eq!(anyway_label("Repair"), None);
+    }
+
+    #[test]
+    fn anti_cheat_install_asks_once_per_game() {
+        let mut asked = HashSet::new();
+        assert!(needs_anyway_confirm(true, &asked, "steam:1"));
+        assert!(!needs_anyway_confirm(false, &asked, "steam:1"));
+        asked.insert("steam:1".to_string());
+        assert!(!needs_anyway_confirm(true, &asked, "steam:1"));
+        assert!(needs_anyway_confirm(true, &asked, "steam:2"));
+    }
 
     #[test]
     fn bulk_button_says_what_will_happen() {

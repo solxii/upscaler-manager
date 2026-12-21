@@ -387,6 +387,46 @@ impl Page {
         }
     }
 
+    /// Escape or B with a picker open: closes one picker and says which row opened it, so
+    /// the focus can go back there. The one that holds the focus goes first.
+    pub fn close_picker(&mut self, focus: crate::nav::Id) -> Option<crate::nav::Id> {
+        use crate::nav::ids;
+        let (v, s, a) = (self.ver_open, self.src_open, self.adv_open);
+        let in_ver = (ids::CHIP..ids::CHIP + 4).contains(&focus)
+            || (ids::VERSION..ids::VERSION + 10).contains(&focus);
+        let in_src = (ids::SOURCE..ids::SOURCE + 16).contains(&focus);
+        let in_adv = (ids::ADV..ids::ADV + 16).contains(&focus);
+        let pick = if v && in_ver {
+            0
+        } else if s && in_src {
+            1
+        } else if a && in_adv {
+            2
+        } else if v {
+            0
+        } else if s {
+            1
+        } else if a {
+            2
+        } else {
+            return None;
+        };
+        Some(match pick {
+            0 => {
+                self.ver_open = false;
+                ids::VER_ROW
+            }
+            1 => {
+                self.src_open = false;
+                ids::SRC_ROW
+            }
+            _ => {
+                self.adv_open = false;
+                ids::ADV_ROW
+            }
+        })
+    }
+
     pub fn choice<'a>(&self, opts: &'a Options) -> &'a Choice {
         opts.upscalers
             .get(self.up)
@@ -588,6 +628,20 @@ pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>) -> Vec<SwapRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_closes_one_picker_at_a_time() {
+        use crate::nav::ids;
+        let mut p = Page::new(0, &Options::basic(None));
+        assert_eq!(p.close_picker(ids::VER_ROW), None);
+        p.ver_open = true;
+        p.adv_open = true;
+        assert_eq!(p.close_picker(ids::ADV), Some(ids::ADV_ROW));
+        assert!(p.ver_open && !p.adv_open);
+        assert_eq!(p.close_picker(ids::VER_ROW), Some(ids::VER_ROW));
+        assert!(!p.ver_open);
+        assert_eq!(p.close_picker(ids::VER_ROW), None);
+    }
 
     fn builds() -> Vec<OmniBuildOption> {
         let b = |id: &str| OmniBuildOption {
