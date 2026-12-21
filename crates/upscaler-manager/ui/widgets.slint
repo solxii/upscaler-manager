@@ -677,6 +677,13 @@ export component Layer inherits Rectangle {
             }
         }
     ]
+    // Content that held the keyboard focus goes with the page: the control that holds the
+    // marker takes the focus again.
+    changed alive => {
+        if !root.alive {
+            Nav.refocus += 1;
+        }
+    }
     visible: root.t > 0;
     opacity: root.t * root.r;
     // Arrives from (dx, dy) and leaves towards the opposite side.
@@ -919,6 +926,12 @@ export component DialogShell inherits Rectangle {
             }
         }
     ]
+    // A dialog that held the keyboard focus gives it back to the control that holds the marker.
+    changed alive => {
+        if !root.alive {
+            Nav.refocus += 1;
+        }
+    }
     visible: root.t > 0;
     opacity: root.t;
     TouchArea { }
