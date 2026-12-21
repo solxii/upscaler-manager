@@ -45,21 +45,21 @@ export component ListView inherits Rectangle {
     in property <string> updates-label;
     property <length> row-h: Theme.s(56px);
     // Three looks, by width (the text size scales the limits too). Wide: every column. Compact
-    // (under about 1100px): Store and the versions fold into a second line under the name.
+    // (under about 1150px): Store and the versions fold into a second line under the name.
     // Narrow: the "FSR 4 from" column goes as well, so the Action column always fits.
-    property <bool> compact: root.width < Theme.s(1130px);
+    property <bool> compact: root.width < Theme.s(1160px);
     property <bool> narrow: root.width < Theme.s(900px);
     // Column limits. Name and the versions take spare room (the versions twice as much, up to
     // a cap); the rest keep one width. Action is wide enough for the button plus a gap on each
     // side, so a Status badge never touches it.
     property <length> w-check: 44px;
     property <length> w-name: root.narrow ? Theme.s(150px) : root.compact ? Theme.s(190px) : Theme.s(190px);
-    property <length> w-store: Theme.s(100px);
+    property <length> w-store: Theme.s(84px);
     property <length> w-has: Theme.s(160px);
     property <length> w-has-max: Theme.s(560px);
     property <length> w-opti: Theme.s(120px);
-    property <length> w-fsr: Theme.s(148px);
-    property <length> w-status: Theme.s(140px);
+    property <length> w-fsr: Theme.s(172px);
+    property <length> w-status: Theme.s(132px);
     property <length> btn-w: Theme.s(110px) + 28px;
     property <length> w-action: root.btn-w + 28px;
     property <length> side: root.narrow ? Theme.space-4 : 28px;

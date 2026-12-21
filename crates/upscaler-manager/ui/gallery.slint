@@ -237,6 +237,7 @@ export component Gallery inherits Rectangle {
                     width: parent.width;
                     y: (parent.height - self.height) / 2;
                     title: root.hero.short;
+                    longest: root.hero.short-longest;
                     tint: root.hero.bg;
                     ink: root.hero.fg;
                     font: Theme.title-l;
@@ -252,6 +253,7 @@ export component Gallery inherits Rectangle {
                     width: parent.width;
                     y: (parent.height - self.height) / 2;
                     title: root.prev.short;
+                    longest: root.prev.short-longest;
                     tint: root.prev.bg;
                     ink: root.prev.fg;
                     font: Theme.title-l;
@@ -397,6 +399,7 @@ export component Gallery inherits Rectangle {
                                 hover: ti.hovered;
                                 down: ti.down;
                                 title: g.short;
+                                longest: g.short-longest;
                                 tint: g.bg;
                                 ink: g.fg;
                                 source: g.cover;

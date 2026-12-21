@@ -37,7 +37,7 @@ fn main() {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Upscaler Manager {}\n\nOptions:\n  --software   use the software renderer\n  -h, --help   show this text\n\nRun with a command (scan, info, doctor, install, ...) for the command line; `UpscalerManager help` lists them.",
+            "Upscaler Manager {}\n\nOptions:\n  --software   use the software renderer\n  -h, --help   show this text\n\nRun with a command (scan, info, health, install, ...) for the command line; `UpscalerManager help` lists them.",
             app::app_version()
         );
         return;

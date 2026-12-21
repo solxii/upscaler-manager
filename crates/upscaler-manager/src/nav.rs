@@ -43,6 +43,7 @@ pub mod ids {
     /// The toast's View button, and a click on the toast itself (never focused).
     pub const TOAST_VIEW: Id = 343;
     pub const TOAST_CLOSE: Id = 344;
+    pub const RESULT_CHOOSE: Id = 345;
     pub const GAME_BACK: Id = 390;
     pub const GAME_RESET: Id = 391;
     pub const VER_ROW: Id = 400;
@@ -418,6 +419,7 @@ mod tests {
             ("RESULT_DISMISS", ids::RESULT_DISMISS),
             ("TOAST_VIEW", ids::TOAST_VIEW),
             ("TOAST_CLOSE", ids::TOAST_CLOSE),
+            ("RESULT_CHOOSE", ids::RESULT_CHOOSE),
             ("RESULTS_CLOSE", ids::RESULTS_CLOSE),
             ("GAME_BACK", ids::GAME_BACK),
             ("GAME_RESET", ids::GAME_RESET),

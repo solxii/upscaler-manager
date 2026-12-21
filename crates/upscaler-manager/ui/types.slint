@@ -6,6 +6,8 @@ export struct GameItem {
     id: int,
     name: string,
     short: string,
+    // Letters in the longest word of `short`, so a cover can shrink the title to fit it.
+    short-longest: int,
     bg: color,
     fg: color,
     badge: string,
@@ -83,6 +85,8 @@ export struct ResultData {
     details: string,
     details-open: bool,
     action: string,
+    // A second button ("Choose version") or "".
+    choose: string,
     // Counts up so a new result plays the arrival again.
     seq: int,
 }
