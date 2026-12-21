@@ -58,6 +58,13 @@ pub fn explain_error(raw: &str) -> String {
     raw.to_string()
 }
 
+/// True when the text says there is no download for the chosen OptiScaler version, so the
+/// fix is another version, not trying again.
+pub fn is_missing_version(raw: &str) -> bool {
+    raw.to_lowercase()
+        .contains("no downloadable asset found for the specified optiscaler version")
+}
+
 /// "Cannot install OptiScaler v0.9.5: ..." names the version.
 fn version_in(raw: &str) -> Option<String> {
     let rest = raw.split("OptiScaler v").nth(1)?;
@@ -87,6 +94,14 @@ mod tests {
             explain_error(raw),
             "Couldn't find a download for OptiScaler 0.9.5. Pick another version, or check your connection."
         );
+    }
+
+    #[test]
+    fn a_missing_version_is_told_apart() {
+        assert!(is_missing_version(
+            "Cannot install OptiScaler v0.9.5: No downloadable asset found for the specified OptiScaler version."
+        ));
+        assert!(!is_missing_version("Could not reach the server: dns error"));
     }
 
     #[test]

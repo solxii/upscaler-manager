@@ -299,6 +299,10 @@ export component Cover inherits Rectangle {
     in property <color> ink;
     in property <length> font: Theme.text-l;
     in property <length> pad: 10px;
+    // Letters in the longest word of the title. A word is never split: the title shrinks
+    // until that word fits the width (to half the size at most).
+    in property <int> longest: 0;
+    property <length> fit: root.longest > 0 ? max(root.font / 2, min(root.font, (root.width - 2 * root.pad) / (root.longest * 0.72))) : root.font;
     in property <image> source;
     in property <bool> has-source;
     // True while the tile holds the focus marker: rounder corners and a soft shadow.
@@ -330,7 +334,7 @@ export component Cover inherits Rectangle {
         wrap: word-wrap;
         font-family: Theme.sans;
         font-weight: 600;
-        font-size: root.font;
+        font-size: root.fit;
         color: root.ink;
     }
     Rectangle {

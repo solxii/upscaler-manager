@@ -95,6 +95,16 @@ export component FilterRow inherits Rectangle {
     property <length> vpad: 6px;
     height: Theme.control-m + 2 * self.vpad;
     min-width: Theme.s(120px);
+    // A vertical mouse wheel over the row scrolls it sideways (a wheel that already is
+    // horizontal, or a drag, is the Flickable's own). The chips take clicks as before.
+    TouchArea {
+        scroll-event(e) => {
+            if flick.content-width <= flick.width {
+                return EventResult.reject;
+            }
+            flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x + (e.delta-x != 0px ? e.delta-x : e.delta-y)));
+            return EventResult.accept;
+        }
     flick := RevealFlick {
         group: 12;
         margin: 40px;
@@ -119,6 +129,7 @@ export component FilterRow inherits Rectangle {
             at-end: root.at-end;
             @children
         }
+    }
     }
     // Edge fades, only where chips are cut.
     Rectangle {

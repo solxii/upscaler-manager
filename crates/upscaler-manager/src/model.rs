@@ -14,6 +14,9 @@ pub enum Status {
     AntiCheat,
 }
 
+/// The one name for an installed game with a failed health check.
+pub const NEEDS_ATTENTION: &str = "Needs attention";
+
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
@@ -42,6 +45,22 @@ impl Status {
             Status::Ready => "Install",
             _ => "Play",
         }
+    }
+
+    /// The name and colour kind shown for a game. `broken` is a failed health check on an
+    /// installed game: only that, something to act on, beats the plain status. Warnings and
+    /// notes stay on the game's page, so "Update available" always wins over "Installed".
+    pub fn shown(self, broken: bool) -> (&'static str, i32) {
+        if broken {
+            (NEEDS_ATTENTION, 3)
+        } else {
+            (self.label(), self.kind())
+        }
+    }
+
+    /// Button text for the game's primary action; the game page says the same.
+    pub fn primary(self, broken: bool) -> &'static str {
+        if broken { "Repair" } else { self.action() }
     }
 
     /// Sort rank for "needs attention first".
@@ -167,6 +186,21 @@ mod tests {
         assert_eq!(Status::Update.label(), "Update available");
         assert_eq!(Status::NoUpscaler.label(), "No upscaler");
         assert_eq!(Status::AntiCheat.label(), "Anti-cheat");
+    }
+
+    #[test]
+    fn needs_attention_only_when_broken() {
+        // Update wins over Installed; a broken game is the only thing that beats both.
+        assert_eq!(Status::Update.shown(false), ("Update available", 2));
+        assert_eq!(Status::Installed.shown(false), ("Installed", 1));
+        assert_eq!(Status::Update.shown(true), ("Needs attention", 3));
+        assert_eq!(Status::Installed.shown(true), ("Needs attention", 3));
+        // The button follows the state.
+        assert_eq!(Status::Update.primary(false), "Update");
+        assert_eq!(Status::Ready.primary(false), "Install");
+        assert_eq!(Status::Installed.primary(false), "Play");
+        assert_eq!(Status::Update.primary(true), "Repair");
+        assert_eq!(Status::Installed.primary(true), "Repair");
     }
 
     #[test]

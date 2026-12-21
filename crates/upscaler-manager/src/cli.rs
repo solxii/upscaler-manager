@@ -19,6 +19,8 @@ pub const DECLINED: i32 = 4;
 const COMMANDS: &[&str] = &[
     "scan",
     "info",
+    "health",
+    // The old name of `health`, still accepted and not listed in the help.
     "doctor",
     "versions",
     "install",
@@ -51,7 +53,7 @@ Without a command the window opens (--software forces the software renderer).
 Commands (<game> is an id such as steam:1245620, or part of its name):
   scan [--json]                       List the games found.
   info <game>                         Show a game's upscalers and what the Manager changed.
-  doctor <game>                       Check an install and say what is wrong.
+  health <game>                       Check an install and say what is wrong.
   versions [--channel stable|beta|nightly]
                                       List OptiScaler versions.
   install <game> [--version V] [--upscaler auto|ffx|dlss|xess|fsr22|fsr21]
@@ -74,7 +76,7 @@ Options for every command:
   --verbose    Also print the log lines on the terminal.
   --yes, -y    Do not ask for confirmation.
 
-Exit codes: 0 done, 1 failed (or a doctor check failed), 2 wrong usage,
+Exit codes: 0 done, 1 failed (or a health check failed), 2 wrong usage,
             3 no game or more than one game matches, 4 you answered no.
 Games are only ever changed by install, remove, swap, unswap and uninstall-app; every
 change can be undone. Log: the Logs folder in the Manager's data folder.",
@@ -196,7 +198,7 @@ pub fn run(args: &[String]) -> i32 {
     let outcome = match command.as_str() {
         "scan" => scan(&parsed, json),
         "info" => info(&parsed, json),
-        "doctor" => doctor(&parsed, json),
+        "health" | "doctor" => health(&parsed, json),
         "versions" => versions(&parsed, json),
         "install" => install(&parsed, json),
         "remove" => remove(&parsed, json),
@@ -419,9 +421,9 @@ fn info(args: &Args, json: bool) -> Result<i32, Failure> {
     Ok(OK)
 }
 
-fn doctor(args: &Args, json: bool) -> Result<i32, Failure> {
+fn health(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
-    let query = one_game(args, "doctor <game>")?;
+    let query = one_game(args, "health <game>")?;
     let session = scanned(json);
     let report = session.doctor(&query)?;
     if json {

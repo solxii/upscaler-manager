@@ -87,7 +87,7 @@ pub const WRITE_TOOLS: &[&str] = &[
 
 const INSTRUCTIONS: &str = "\
 Upscaler Manager manages OptiScaler and DLSS/FSR/XeSS files in PC games. These tools list \
-the games it found, check a game's health (doctor), show what an install would change, \
+the games it found, check a game's health (the `doctor` tool, kept under its old name), show what an install would change, \
 which DLLs can be swapped, what is stored on disk, the game's OptiScaler.ini and the app \
 log. Name a game by id (for example steam:1245620) or by name; if a name matches several \
 games you get the candidates back. The server is read-only unless it was started with \

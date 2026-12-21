@@ -67,6 +67,12 @@ export component ResultBanner inherits Rectangle {
                 text: root.r.action;
                 group: root.group;
             }
+            if root.r.choose != "": Btn {
+                nav-id: Ids.result-choose;
+                text: root.r.choose;
+                group: root.group;
+                description: "Pick another OptiScaler version for this game";
+            }
             if root.r.details != "": Btn {
                 nav-id: Ids.result-details;
                 text: root.r.details-open ? "Hide details" : "Details";

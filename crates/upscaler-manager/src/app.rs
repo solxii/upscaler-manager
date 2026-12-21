@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use upscaler_core::input::{GamepadAction, GamepadEvent, GamepadSource};
 use upscaler_core::models::UpscalerFilterMode;
 use upscaler_core::models::{AppConfiguration, InstallRecipe, UpdateChannel};
@@ -22,7 +22,7 @@ use upscaler_core::session::{
     InstallRequest, Progress, Session, SessionError, StorageEntry, VersionEntry,
 };
 
-use crate::errors::explain_error;
+use crate::errors::{explain_error, is_missing_version};
 use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
@@ -992,7 +992,8 @@ impl App {
         self.games
             .get(self.page.game)
             .is_some_and(|g| g.installed.is_some())
-            && self.page.doctor.as_ref().is_some_and(|d| !d.healthy)
+            && (self.page.doctor.as_ref().is_some_and(|d| !d.healthy)
+                || self.broken(self.page.game))
     }
 
     // ----- menus and labels ----------------------------------------------------------
@@ -1001,6 +1002,9 @@ impl App {
     fn home_primary(&self, game: usize) -> String {
         if self.busy.contains_key(&self.games[game].id) {
             return "Working...".into();
+        }
+        if self.broken(game) {
+            return "Repair".into();
         }
         match self.status_of(game) {
             Status::Update => match &self.target {
@@ -1073,6 +1077,11 @@ impl App {
             }
         } else {
             match self.status_of(game) {
+                _ if self.broken(game) => (
+                    "Repair".into(),
+                    "Open the game to put back what is missing",
+                    "Repair",
+                ),
                 Status::Update => (
                     self.home_primary(game),
                     "Keep your settings, swap in the new files",
@@ -1784,6 +1793,7 @@ impl App {
                     return;
                 }
                 match self.status_of(g) {
+                    _ if self.broken(g) => self.open_game(g),
                     Status::Update | Status::Ready => self.install_default(g, false),
                     _ => {
                         let name = self.games[g].name.clone();
@@ -1867,6 +1877,8 @@ struct GameResult {
     /// Details are open.
     open: bool,
     retry: Option<Retry>,
+    /// There is no download for the version: the banner offers "Choose version".
+    choose: bool,
     /// The game's folder can be opened from the banner.
     folder: bool,
     seq: i32,
@@ -2002,6 +2014,11 @@ impl App {
         (g < self.games.len()).then_some(g)
     }
 
+    /// True when the banner of the game shown is on screen (the list has none).
+    fn banner_on_screen(&self) -> bool {
+        self.screen == Screen::Game || (self.screen == Screen::Home && self.view != View::List)
+    }
+
     fn banner_result(&self) -> Option<&GameResult> {
         let g = self.banner_game()?;
         self.results.get(&self.games[g].id)
@@ -2015,6 +2032,9 @@ impl App {
         let mut v = Vec::new();
         if r.action().is_some() {
             v.push(ids::RESULT_ACTION);
+        }
+        if r.choose {
+            v.push(ids::RESULT_CHOOSE);
         }
         if !r.details.is_empty() {
             v.push(ids::RESULT_DETAILS);
@@ -2030,6 +2050,13 @@ impl App {
             ids::RESULT_DISMISS => {
                 self.results.remove(&gid);
                 self.focus = self.after_banner_focus();
+            }
+            ids::RESULT_CHOOSE => {
+                // The game's page with the OptiScaler version list open.
+                self.results.remove(&gid);
+                self.open_game(gi);
+                self.page.ver_open = true;
+                self.focus = ids::VER_ROW;
             }
             ids::RESULT_DETAILS => {
                 if let Some(r) = self.results.get_mut(&gid) {
@@ -2138,6 +2165,7 @@ impl App {
             },
             Err((text, raw)) => GameResult {
                 kind: 3,
+                choose: is_missing_version(&raw),
                 // Details only when the raw text says more than the sentence does.
                 details: if raw == text { String::new() } else { raw },
                 text,
@@ -2789,6 +2817,7 @@ impl App {
                 id,
                 GameResult {
                     kind: 3,
+                    choose: is_missing_version(&raw),
                     details: if raw == text { String::new() } else { raw },
                     text,
                     retry: Some(Retry {
@@ -2823,8 +2852,20 @@ impl App {
             _ => (2, format!("{ok} {word}, {failed} failed")),
         };
         let many = rows.len() > 1;
+        // One game that failed already has its banner with the way forward; saying it again
+        // in a toast would be the same error twice. Where no banner is on screen (the list),
+        // the toast says what went wrong.
+        let single_fail = if let [(name, false, why)] = rows.as_slice() {
+            Some((name.clone(), why.clone()))
+        } else {
+            None
+        };
         self.summary = Some(BulkSummary { rows });
-        self.show_toast(kind, text, many);
+        match single_fail {
+            Some(_) if self.banner_on_screen() => self.sync(),
+            Some((name, why)) => self.show_toast(3, format!("{name}: {why}"), false),
+            None => self.show_toast(kind, text, many),
+        }
     }
 
     fn open_results(&mut self) {
@@ -3070,10 +3111,19 @@ impl App {
             if g >= self.games.len() {
                 return;
             }
-            match self.status_of(g) {
-                Status::Update | Status::Ready => self.install_default(g, play),
-                _ => self.play(g),
-            }
+            self.row_action(g, play);
+        }
+    }
+
+    /// The primary action of a game on the library screens, the one its button says.
+    fn row_action(&mut self, g: usize, play: bool) {
+        if self.broken(g) {
+            // Repair needs the game's own settings, which live on its page.
+            return self.open_game(g);
+        }
+        match self.status_of(g) {
+            Status::Update | Status::Ready => self.install_default(g, play),
+            _ => self.play(g),
         }
     }
 
@@ -3090,6 +3140,7 @@ impl App {
             match (k, on_page) {
                 (0, true) => self.run_primary(false),
                 (1, true) => self.install_page(true),
+                (0, false) if self.broken(g) => self.open_game(g),
                 (0, false) => self.install_default(g, false),
                 (1, false) => self.install_default(g, true),
                 (2, _) => self.play(g),
@@ -3159,7 +3210,7 @@ impl App {
         match id {
             ids::TOAST_VIEW => return self.open_results(),
             ids::TOAST_CLOSE => return self.close_toast(),
-            ids::RESULT_ACTION | ids::RESULT_DETAILS | ids::RESULT_DISMISS => {
+            ids::RESULT_ACTION | ids::RESULT_CHOOSE | ids::RESULT_DETAILS | ids::RESULT_DISMISS => {
                 return self.activate_banner(id);
             }
             _ => {}
@@ -3257,10 +3308,7 @@ impl App {
                         self.sync();
                     }
                     1 => self.open_game(g),
-                    2 => match self.status_of(g) {
-                        Status::Update | Status::Ready => self.install_default(g, false),
-                        _ => self.play(g),
-                    },
+                    2 => self.row_action(g, false),
                     _ => self.open_menu(g, pos),
                 }
             }
@@ -3957,30 +4005,36 @@ impl App {
         }
     }
 
-    /// The badge kind for an installed game the Doctor found a problem in (2 worth a look,
-    /// 3 broken), or None when it looks fine or was not checked.
-    fn health_of(&self, id: &str) -> Option<i32> {
-        self.health
-            .iter()
-            .find(|(g, _, _)| g == id)
-            .and_then(|(_, st, _)| (*st >= DR_WARN).then_some(if *st == DR_FAIL { 3 } else { 2 }))
+    /// True for an installed game whose health check failed: the only thing that shows
+    /// "Needs attention" (warnings and notes stay on the game's page).
+    fn broken(&self, gi: usize) -> bool {
+        let g = &self.games[gi];
+        g.installed.is_some()
+            && self
+                .health
+                .iter()
+                .any(|(id, st, _)| *id == g.id && *st == DR_FAIL)
     }
 
     fn game_item(&self, gi: usize, pos: usize) -> GameItem {
         let g = &self.games[gi];
         let st = self.status_of(gi);
         let cover = self.covers.get(&g.id);
+        let broken = self.broken(gi);
         GameItem {
             id: self.tile_id(pos),
             name: g.name.as_str().into(),
             short: g.short.as_str().into(),
+            short_longest: g
+                .short
+                .split_whitespace()
+                .map(|w| w.chars().count())
+                .max()
+                .unwrap_or(0) as i32,
             bg: rgb(g.bg),
             fg: rgb(g.fg),
-            badge: match self.health_of(&g.id) {
-                Some(_) => "Needs attention".into(),
-                None => st.label().into(),
-            },
-            badge_kind: self.health_of(&g.id).unwrap_or_else(|| st.kind()),
+            badge: st.shown(broken).0.into(),
+            badge_kind: st.shown(broken).1,
             store: g.store.as_str().into(),
             runtime: g.runtime.as_str().into(),
             has: g.has_list.as_str().into(),
@@ -3990,7 +4044,7 @@ impl App {
                 _ => "\u{2014}".into(),
             },
             fsr: g.fsr_from.as_str().into(),
-            action: st.action().into(),
+            action: st.primary(broken).into(),
             checked: self.checked.contains(&gi),
             selected: gi == self.selected,
             cover: cover.cloned().unwrap_or_default(),
@@ -4331,8 +4385,12 @@ impl App {
             )),
             subtitle: g.runtime.as_str().into(),
             installed_label: match &g.installed {
-                Some(v) => format!("OptiScaler {v} installed").into(),
-                None => "OptiScaler not installed".into(),
+                Some(v) => format!(
+                    "{} \u{B7} OptiScaler {v}",
+                    self.status_of(p.game).shown(self.broken(p.game)).0
+                )
+                .into(),
+                None => "Not installed".into(),
             },
             origin: {
                 let list = self.recipes();
@@ -4386,6 +4444,7 @@ impl App {
                 details: r.details.as_str().into(),
                 details_open: r.open && !r.details.is_empty(),
                 action: r.action().unwrap_or("").into(),
+                choose: if r.choose { "Choose version" } else { "" }.into(),
                 seq: r.seq,
             },
             None => ResultData::default(),
@@ -4573,7 +4632,9 @@ impl App {
             .enumerate()
             .map(|(pos, &g)| self.game_item(g, pos))
             .collect();
-        ui.set_games(ModelRc::new(VecModel::from(items)));
+        if let Some(m) = fill_model(&ui.get_games(), items) {
+            ui.set_games(m);
+        }
         let sel_ok = !self.visible.is_empty() && self.selected < self.games.len();
         if sel_ok {
             let sel = self.selected;
@@ -4586,7 +4647,9 @@ impl App {
                 tags.truncate(1);
                 tags.extend(last);
             }
-            ui.set_hero_tags(ModelRc::new(VecModel::from(tags)));
+            if let Some(m) = fill_model(&ui.get_hero_tags(), tags) {
+                ui.set_hero_tags(m);
+            }
         }
         let total = self.games.len();
         let stores = {
@@ -4624,7 +4687,11 @@ impl App {
             line: recipe_line.as_str().into(),
             detail: recipe_detail.as_str().into(),
         });
-        ui.set_update_ready(sel_ok && self.status_of(self.selected) == Status::Update);
+        ui.set_update_ready(
+            sel_ok
+                && self.status_of(self.selected) == Status::Update
+                && !self.broken(self.selected),
+        );
         ui.set_primary(if sel_ok {
             self.home_primary(self.selected).into()
         } else {
@@ -4685,6 +4752,7 @@ impl App {
         )));
         ui.set_doctor_line(
             match sel_game.map(|_| self.status_of(self.selected)) {
+                Some(_) if self.broken(self.selected) => "Needs attention",
                 Some(Status::Ready) => "Not installed",
                 Some(Status::Update) => "Update available",
                 Some(Status::Installed) => "Installed",
@@ -5007,6 +5075,41 @@ fn health_line(r: &DoctorReport) -> (u8, String) {
     }
 }
 
+/// Brings the rows of `current` to `new` without replacing the model: only rows whose data
+/// changed are set, and rows are pushed or removed at the end when the length differs. Slint
+/// then updates just those rows, so a focus change does not rebuild every row. Returns a
+/// fresh model only when `current` is not a `VecModel` (the first call), for the caller to set.
+fn fill_model<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    new: Vec<T>,
+) -> Option<ModelRc<T>> {
+    match current.as_any().downcast_ref::<VecModel<T>>() {
+        Some(vm) => {
+            diff_rows(vm, new);
+            None
+        }
+        None => Some(ModelRc::new(VecModel::from(new))),
+    }
+}
+
+/// The in-place part of `fill_model`.
+fn diff_rows<T: Clone + PartialEq + 'static>(vm: &VecModel<T>, new: Vec<T>) {
+    let have = vm.row_count();
+    let keep = have.min(new.len());
+    let mut new = new.into_iter();
+    for (i, row) in new.by_ref().take(keep).enumerate() {
+        if vm.row_data(i).as_ref() != Some(&row) {
+            vm.set_row_data(i, row);
+        }
+    }
+    for _ in keep..have {
+        vm.remove(vm.row_count() - 1);
+    }
+    for row in new {
+        vm.push(row);
+    }
+}
+
 fn rgb(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
@@ -5105,6 +5208,68 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// Records which rows a model tells its view about.
+    #[derive(Default)]
+    struct Heard(RefCell<Vec<String>>);
+    impl slint::private_unstable_api::re_exports::ModelChangeListener for Heard {
+        fn row_changed(self: std::pin::Pin<&Self>, row: usize) {
+            self.0.borrow_mut().push(format!("changed {row}"));
+        }
+        fn row_added(self: std::pin::Pin<&Self>, index: usize, count: usize) {
+            self.0.borrow_mut().push(format!("added {index}+{count}"));
+        }
+        fn row_removed(self: std::pin::Pin<&Self>, index: usize, count: usize) {
+            self.0.borrow_mut().push(format!("removed {index}+{count}"));
+        }
+        fn reset(self: std::pin::Pin<&Self>) {
+            self.0.borrow_mut().push("reset".into());
+        }
+    }
+
+    #[test]
+    fn rows_change_in_place() {
+        use slint::Model as _;
+        let vm = Rc::new(VecModel::from(vec![1, 2, 3]));
+        let heard = Box::pin(
+            slint::private_unstable_api::re_exports::ModelChangeListenerContainer::new(
+                Heard::default(),
+            ),
+        );
+        vm.model_tracker()
+            .attach_peer(std::pin::Pin::as_ref(&heard).model_peer());
+        let m: ModelRc<i32> = ModelRc::from(vm.clone());
+        // Nothing changed: nothing is told.
+        assert!(fill_model(&m, vec![1, 2, 3]).is_none());
+        assert!(heard.as_ref().get().0.borrow().is_empty());
+        // One row changed: only that row is told.
+        diff_rows(&vm, vec![1, 9, 3]);
+        assert_eq!(*heard.as_ref().get().0.borrow(), ["changed 1"]);
+        assert_eq!(vm.iter().collect::<Vec<_>>(), [1, 9, 3]);
+        // Longer and shorter: rows are added or removed at the end.
+        heard.as_ref().get().0.borrow_mut().clear();
+        diff_rows(&vm, vec![1, 9, 3, 4, 5]);
+        assert_eq!(*heard.as_ref().get().0.borrow(), ["added 3+1", "added 4+1"]);
+        heard.as_ref().get().0.borrow_mut().clear();
+        diff_rows(&vm, vec![1]);
+        assert_eq!(vm.iter().collect::<Vec<_>>(), [1]);
+        assert!(
+            heard
+                .as_ref()
+                .get()
+                .0
+                .borrow()
+                .iter()
+                .all(|e| e.starts_with("removed"))
+        );
+        diff_rows(&vm, vec![]);
+        assert_eq!(vm.row_count(), 0);
+        // A model that is not a VecModel is replaced.
+        let other: ModelRc<i32> = ModelRc::default();
+        assert!(fill_model(&other, vec![1]).is_some());
+    }
 
     #[test]
     fn remove_text_follows_the_backup_record() {
