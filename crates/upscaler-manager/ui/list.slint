@@ -153,8 +153,8 @@ export component ListView inherits Rectangle {
                         property <bool> row-lit: Nav.ring && Nav.focus-id >= 2000 + i * 4 && Nav.focus-id <= 2003 + i * 4;
                         background: g.checked ? Theme.raised : self.row-lit ? Theme.surface-2 : transparent;
                         animate background {
-                            duration: Motion.effect;
-                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                            duration: Motion.micro;
+                            easing: cubic-bezier(0.2, 0, 0, 1);
                         }
                         Rectangle {
                             y: parent.height - 1px;
@@ -167,8 +167,8 @@ export component ListView inherits Rectangle {
                             background: g.checked ? Theme.chosen : Theme.focus;
                             opacity: g.checked || parent.row-lit ? 1 : 0;
                             animate opacity {
-                                duration: Motion.effect;
-                                easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                                duration: Motion.micro;
+                                easing: cubic-bezier(0.2, 0, 0, 1);
                             }
                         }
                         HorizontalLayout {

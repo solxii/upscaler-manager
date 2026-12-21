@@ -5,26 +5,28 @@ import "../fonts/Inter-SemiBold.ttf";
 import "../fonts/IBMPlexMono-Regular.ttf";
 import "../fonts/IBMPlexMono-SemiBold.ttf";
 
-// Motion tokens, the one place durations live. Easings must be literals in `animate`
-// blocks, so the curves are written out where they are used; these are the three in use:
-//   spatial-fast    cubic-bezier(0.42, 1.67, 0.21, 0.90)  small overshoot, for focus scale and tabs
-//   spatial-default cubic-bezier(0.38, 1.21, 0.22, 1.00)  gentler overshoot, for strips and slides
-//   effect          cubic-bezier(0.34, 0.80, 0.34, 1.00)  no overshoot, for colour and opacity
-//   glide           cubic-bezier(0.2, 0.00, 0.00, 1.00)   no overshoot, 260ms: scrolling to a focused control, hero text
-//   decelerate      cubic-bezier(0.05, 0.70, 0.10, 1.00)  fast start, long soft landing, no overshoot:
-//                   things that arrive (pages, dialogs, menus) and the gallery strip
-// Set `reduce` to true to turn every animation into an instant change.
+// Motion tokens, the one place durations live. Easings must be literals in `animate` blocks,
+// so each curve is written out where it is used. The table:
+//   micro   100ms  cubic-bezier(0.2, 0, 0, 1)        hover, pressed, colour
+//   small   160ms  cubic-bezier(0.2, 0, 0, 1)        small enters, focus lift
+//   travel  260ms  spring(0)                         strip position, scroll reveal: no bounce,
+//                                                    and a new target keeps the velocity
+//   enter   220ms  cubic-bezier(0.2, 0, 0, 1)        pages and dialogs arriving
+//   exit    130ms  cubic-bezier(0.3, 0, 0.8, 0.15)   pages and dialogs leaving
+//   pill    200ms  spring(0.1)                       only the tab and view pills and the switch knob
+// One thing moves per gesture, and nothing overshoots except the pill.
+// Set `reduce` to true and every duration is 0, except colour and opacity changes (`micro`,
+// capped at 100ms), which stay so a change is still seen.
 export global Motion {
     in-out property <bool> reduce: false;
-    out property <duration> spatial-fast: reduce ? 0ms : 350ms;
-    out property <duration> spatial-default: reduce ? 0ms : 500ms;
-    out property <duration> effect: reduce ? 0ms : 180ms;
-    out property <duration> effect-slow: reduce ? 0ms : 280ms;
-    // The gallery strip glides to the chosen cover in this time.
-    out property <duration> glide: reduce ? 0ms : 260ms;
-    // Pages, dialogs and menus arriving.
+    out property <duration> micro: 100ms;
+    out property <duration> small: reduce ? 0ms : 160ms;
+    out property <duration> travel: reduce ? 0ms : 260ms;
     out property <duration> enter: reduce ? 0ms : 220ms;
-    out property <duration> enter-fast: reduce ? 0ms : 160ms;
+    out property <duration> exit: reduce ? 0ms : 130ms;
+    out property <duration> pill: reduce ? 0ms : 200ms;
+    // A page waits this long before it arrives, so the page leaving has mostly gone.
+    out property <duration> handover: reduce ? 0ms : 70ms;
 }
 
 export global Theme {

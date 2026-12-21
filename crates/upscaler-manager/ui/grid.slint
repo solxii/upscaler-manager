@@ -103,6 +103,8 @@ export component Grid inherits Rectangle {
                     width: root.tile-w;
                     height: root.row-h - 16px;
                     ti := NavItem {
+                        press-scale: 0.97;
+                        press-shade: false;
                         nav-id: g.id;
                         focus-scale: 1.06;
                         ring-radius: self.lit ? Theme.radius-lit : Theme.radius;
@@ -115,6 +117,8 @@ export component Grid inherits Rectangle {
                         ring-gap: 0px;
                         Cover {
                             lift: ti.lit;
+                            hover: ti.hovered;
+                            down: ti.down;
                             title: g.short;
                             tint: g.bg;
                             ink: g.fg;
@@ -141,8 +145,8 @@ export component Grid inherits Rectangle {
                         color: ti.lit ? Theme.text : Theme.text-2;
                         overflow: elide;
                         animate color {
-                            duration: Motion.effect;
-                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                            duration: Motion.micro;
+                            easing: cubic-bezier(0.2, 0, 0, 1);
                         }
                     }
                     Text {

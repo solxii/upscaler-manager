@@ -37,12 +37,12 @@ export component Gallery inherits Rectangle {
     property <float> arrive: 1;
     property <float> settle: 1;
     animate arrive {
-        duration: root.jump ? 0ms : Motion.effect-slow;
-        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        duration: root.jump ? 0ms : Motion.enter;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     animate settle {
-        duration: root.jump ? 0ms : Motion.glide;
-        easing: cubic-bezier(0.2, 0, 0, 1);
+        duration: root.jump ? 0ms : Motion.travel;
+        easing: spring(0);
     }
     property <bool> jump: false;
     property <GameItem> prev: root.hero;
@@ -304,8 +304,8 @@ export component Gallery inherits Rectangle {
                     // The one moving thing: the whole strip slides, and a new target starts from
                     // wherever it is now, so a held key glides on without a jump or a wobble.
                     animate content-x {
-                        duration: Motion.glide;
-                        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+                        duration: Motion.travel;
+                        easing: spring(0);
                     }
                     // The mouse wheel moves the strip sideways. The tiles sit above this and
                     // pass the wheel on to it.
@@ -331,8 +331,8 @@ export component Gallery inherits Rectangle {
                         // so nothing is laid out again) and the others are a little dimmer.
                         opacity: self.chosen ? 1.0 : 0.72;
                         animate opacity {
-                            duration: Motion.effect;
-                            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                            duration: Motion.micro;
+                            easing: cubic-bezier(0.2, 0, 0, 1);
                         }
                         init => {
                             if self.is-hero {
@@ -347,14 +347,16 @@ export component Gallery inherits Rectangle {
                         grow := Rectangle {
                             property <float> s: parent.chosen ? 1.0 : 0.0;
                             animate s {
-                                duration: Motion.enter-fast;
-                                easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+                                duration: Motion.small;
+                                easing: cubic-bezier(0.2, 0, 0, 1);
                             }
                             transform-scale: 1 + 0.1 * self.s;
                             y: -root.lift-px * self.s;
                             width: parent.width;
                             height: root.tile-h + 2 * root.lead;
                         ti := NavItem {
+                            press-scale: 0.97;
+                            press-shade: false;
                             nav-id: g.id;
                             ring-radius: self.lit ? Theme.radius-lit : Theme.radius;
                             label: g.name + ", " + g.badge;
@@ -375,6 +377,8 @@ export component Gallery inherits Rectangle {
                             }
                             Cover {
                                 lift: ti.lit;
+                                hover: ti.hovered;
+                                down: ti.down;
                                 title: g.short;
                                 tint: g.bg;
                                 ink: g.fg;
@@ -405,8 +409,8 @@ export component Gallery inherits Rectangle {
                             color: parent.chosen ? Theme.text : Theme.text-2;
                             overflow: elide;
                             animate color {
-                                duration: Motion.effect;
-                                easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                                duration: Motion.micro;
+                                easing: cubic-bezier(0.2, 0, 0, 1);
                             }
                         }
                     }

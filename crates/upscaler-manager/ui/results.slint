@@ -190,8 +190,8 @@ export component BulkStrip inherits Rectangle {
                 width: parent.width * clamp(root.value, 0, 1);
                 background: Theme.rust;
                 animate width {
-                    duration: Motion.effect-slow;
-                    easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                    duration: Motion.enter;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
                 }
             }
         }

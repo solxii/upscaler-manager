@@ -62,7 +62,7 @@ export component BulkDialog inherits DialogShell {
             }
         }
     }
-    RevealFlick {
+    if root.alive: RevealFlick {
         group: 5;
         // Whatever is left of the window; the choices scroll inside it.
         height: min(body.preferred-height + 4px, max(Theme.s(110px), root.height - 32px - 48px - Theme.s(380px)));

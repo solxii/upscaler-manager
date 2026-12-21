@@ -37,17 +37,17 @@ export component Switch inherits NavItem {
     checked: on;
     focus-scale: 1.04;
     animate background, border-color {
-        duration: Motion.effect;
-        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        duration: Motion.micro;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
     Rectangle {
         animate x {
-            duration: Motion.spatial-fast;
-            easing: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+            duration: Motion.pill;
+            easing: spring(0.1);
         }
         animate background {
-            duration: Motion.effect;
-            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+            duration: Motion.micro;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
         width: root.on ? Theme.s(22px) : Theme.s(18px);
         height: self.width;
