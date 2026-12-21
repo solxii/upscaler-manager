@@ -3,7 +3,8 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
-import { GameItem, TagItem, Recipe, MenuItem } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, ResultData } from "types.slint";
+import { ResultBanner } from "results.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron } from "widgets.slint";
 
 export component Gallery inherits Rectangle {
@@ -26,6 +27,10 @@ export component Gallery inherits Rectangle {
     in property <bool> installed-only;
     in property <bool> updates-only;
     in property <string> updates-label;
+    // What the last change to the shown game did, and whether one is running.
+    in property <ResultData> result;
+    in property <bool> busy;
+    in property <float> progress: -1;
     // Cover height: what the window leaves after the strip and the paddings.
     // Hero change: `arrive` runs 0 to 1 each time a different game is shown. `prev` is the
     // game that was shown before, kept so its cover can fade out under the new one.
@@ -179,6 +184,8 @@ export component Gallery inherits Rectangle {
                             drop-id: Ids.hero-drop;
                             description: "Main action for " + root.hero.name;
                             expanded: root.menu-open;
+                            busy: root.busy;
+                            progress: root.progress;
                         }
                         NavItem {
                             nav-id: Ids.hero-customise;
@@ -208,6 +215,9 @@ export component Gallery inherits Rectangle {
                         y: -self.height - 6px;
                         items: root.menu;
                     }
+                }
+                if root.result.kind != 0: ResultBanner {
+                    r: root.result;
                 }
               }
             }

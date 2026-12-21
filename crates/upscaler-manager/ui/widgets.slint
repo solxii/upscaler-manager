@@ -410,6 +410,58 @@ export component Btn inherits NavItem {
     }
 }
 
+// A thin progress bar in the rust colour. `progress` is 0 to 1 once the length is known;
+// below 0 a short bar sweeps along. It stays hidden for the first second, so a change that
+// is over at once shows nothing. With animations off it is a plain still bar.
+export component OpBar inherits Rectangle {
+    in property <float> progress: -1;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.surface-2;
+    clip: true;
+    property <float> shown: 0;
+    animate shown {
+        delay: 1000ms;
+        duration: Motion.effect;
+        easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+    }
+    init => {
+        self.shown = 1;
+    }
+    opacity: self.shown;
+    accessible-role: progress-indicator;
+    accessible-label: "Progress";
+    accessible-value: root.progress >= 0 ? Math.round(root.progress * 100) + "%" : "Working";
+    if root.progress >= 0: Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.progress, 0, 1);
+        background: Theme.rust;
+        animate width {
+            duration: Motion.effect-slow;
+            easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+        }
+    }
+    if root.progress < 0 && Motion.reduce: Rectangle {
+        background: Theme.rust;
+        opacity: 0.55;
+    }
+    if root.progress < 0 && !Motion.reduce: Rectangle {
+        property <float> phase: 0;
+        animate phase {
+            duration: 1400ms;
+            iteration-count: -1;
+            easing: cubic-bezier(0.45, 0.00, 0.55, 1.00);
+        }
+        init => {
+            self.phase = 1;
+        }
+        width: parent.width * 0.38;
+        x: -self.width + self.phase * (parent.width + self.width);
+        background: Theme.rust;
+        border-radius: 2px;
+    }
+}
+
 // Main action: label on the left, drop-down arrow on the right. Two focus targets.
 export component SplitButton inherits Rectangle {
     in property <string> text;
@@ -419,6 +471,9 @@ export component SplitButton inherits Rectangle {
     in property <bool> show-pad: true;
     in property <length> font: Theme.s(18px);
     in-out property <bool> expanded;
+    // A change to the game runs: a progress bar shows just under the button (see OpBar).
+    in property <bool> busy;
+    in property <float> progress: -1;
     callback main-pressed();
     callback drop-pressed();
     background: Theme.rust;
@@ -464,6 +519,12 @@ export component SplitButton inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+    }
+    if root.busy: OpBar {
+        x: 0;
+        y: root.height + 7px;
+        width: root.width;
+        progress: root.progress;
     }
     drop := NavItem {
         x: root.width - self.width;

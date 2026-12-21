@@ -402,14 +402,15 @@ export component Footer inherits Rectangle {
     // Game actions (install, play, change view) apply: not in Recipes or Doctor.
     in property <bool> games: true;
     in property <bool> filters;
-    in property <string> status;
+    // The count of games found (or the scan in progress), at the right.
+    in property <string> note;
     // Hints keep their words only where there is room; the buttons themselves always stay.
     in property <length> avail;
     property <bool> labelled: root.avail >= Theme.s(1180px);
     height: Theme.s(48px);
     background: Theme.panel;
     accessible-role: text;
-    accessible-label: Nav.pad ? "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings." : "Status";
+    accessible-label: Nav.pad ? "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings." : "Games found";
     Rectangle {
         y: 0;
         height: 1px;
@@ -464,7 +465,7 @@ export component Footer inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             min-width: 0px;
-            text: root.status;
+            text: root.note;
             font-family: Theme.sans;
             font-size: Theme.s(14px);
             color: Theme.muted;
@@ -472,7 +473,7 @@ export component Footer inherits Rectangle {
             horizontal-alignment: right;
             overflow: elide;
             accessible-role: text;
-            accessible-label: "Status: " + root.status;
+            accessible-label: root.note;
         }
     }
 }

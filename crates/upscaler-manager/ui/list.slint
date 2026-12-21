@@ -4,6 +4,7 @@ import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
 import { GameItem, MenuItem } from "types.slint";
+import { BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover } from "widgets.slint";
 
 component Cell inherits Rectangle {
@@ -30,6 +31,9 @@ export component ListView inherits Rectangle {
     in property <string> selected-label;
     in property <string> update-label;
     in property <bool> update-enabled;
+    // A batch running: what it is doing and how far.
+    in property <string> bulk-text;
+    in property <float> bulk-value: -1;
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
@@ -84,6 +88,11 @@ export component ListView inherits Rectangle {
                 disabled: !root.update-enabled;
                 y: (parent.height - self.height) / 2;
             }
+        }
+        if root.bulk-text != "": BulkStrip {
+            height: Theme.s(34px);
+            text: root.bulk-text;
+            value: root.bulk-value;
         }
         Rectangle {
             background: Theme.panel;

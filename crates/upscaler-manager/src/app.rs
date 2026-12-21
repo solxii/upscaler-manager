@@ -22,6 +22,7 @@ use upscaler_core::session::{
     InstallRequest, Progress, Session, SessionError, StorageEntry, VersionEntry,
 };
 
+use crate::errors::explain_error;
 use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
@@ -30,7 +31,8 @@ use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
     DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem, PageData, Recipe,
-    RecipeCard, RecipesData, SourceItem, StorageItem, SwapItem, TagItem, Theme, VersionItem,
+    RecipeCard, RecipesData, ResultData, ResultRow, ResultsData, SourceItem, StorageItem, SwapItem,
+    TagItem, Theme, ToastData, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -335,7 +337,23 @@ pub struct App {
     menu: Option<MenuState>,
     cols: usize,
     page: Page,
-    status: String,
+    /// The hint bar's right-hand text: the scan as it goes, then how many games were found.
+    footer_note: String,
+    /// What the last change to a game said, by game id: shown with that game only.
+    results: HashMap<String, GameResult>,
+    /// How far a running change to a game is, by game id: the words and the percent if known.
+    ops: HashMap<String, (String, Option<f64>)>,
+    /// What an install would be again, by game id, for Retry when it fails.
+    retry_of: HashMap<String, Retry>,
+    /// The toast showing now, if any. One at a time: a newer one replaces it.
+    toast: Option<Toast>,
+    toast_seq: i32,
+    toast_timer: slint::Timer,
+    /// A batch of installs running, and how each game of the last one went.
+    bulk_run: Option<BulkRun>,
+    summary: Option<BulkSummary>,
+    results_open: bool,
+    results_back_to: Id,
     source: Option<GamepadSource>,
     scanning: bool,
     app_update: Option<AppUpdateInfo>,
@@ -411,7 +429,17 @@ impl App {
             menu: None,
             cols: 5,
             page,
-            status: "Starting...".into(),
+            footer_note: "Starting...".into(),
+            results: HashMap::new(),
+            ops: HashMap::new(),
+            retry_of: HashMap::new(),
+            toast: None,
+            toast_seq: 0,
+            toast_timer: slint::Timer::default(),
+            bulk_run: None,
+            summary: None,
+            results_open: false,
+            results_back_to: ids::HERO_MAIN,
             source: None,
             scanning: false,
             app_update: None,
@@ -473,7 +501,7 @@ impl App {
             return;
         }
         self.scanning = true;
-        self.status = "Scanning your libraries...".into();
+        self.footer_note = "Scanning your libraries...".into();
         self.sync();
         spawn(&self.session, |s| {
             s.scan_games(&mut |p: &Progress| {
@@ -521,7 +549,7 @@ impl App {
 
     fn say_while_scanning(&mut self, message: String) {
         if self.scanning {
-            self.status = message;
+            self.footer_note = message;
             self.sync();
         }
     }
@@ -554,7 +582,7 @@ impl App {
         }
         self.check_games();
         let n = self.games.len();
-        self.status = match n {
+        self.footer_note = match n {
             0 => "No games found. Check Settings if a launcher is missing.".into(),
             1 => "1 game found.".into(),
             n => format!("{n} games found."),
@@ -606,13 +634,19 @@ impl App {
                 "You are up to date.".into()
             };
             if i.update_available && !asked {
-                self.status = if i.latest_is_testing {
-                    format!(
-                        "Testing build {latest} of this app is available (not recommended; see Settings)."
-                    )
+                if i.latest_is_testing {
+                    self.toast(
+                        4,
+                        format!(
+                            "Testing build {latest} of this app is available (not recommended; see Settings)."
+                        ),
+                    );
                 } else {
-                    format!("Version {latest} of this app is ready (Settings, Update now).")
-                };
+                    self.toast(
+                        4,
+                        format!("Version {latest} of this app is ready (Settings, Update now)."),
+                    );
+                }
             }
         } else if asked {
             self.update_line = "Could not check for updates.".into();
@@ -1047,9 +1081,23 @@ impl App {
     // ----- layout --------------------------------------------------------------------
 
     pub fn layout(&self) -> Layout {
+        let mut l = self.screen_layout();
+        // The toast's View button can be reached last, in a region of its own. The toast
+        // never takes the focus by itself.
+        if l.modal.is_none() && self.toast.as_ref().is_some_and(|t| t.view) {
+            l.regions.push(vec![vec![ids::TOAST_VIEW]]);
+        }
+        l
+    }
+
+    fn screen_layout(&self) -> Layout {
         let mut l = Layout::default();
         if self.welcome {
             l.modal = Some(vec![vec![ids::WELCOME_PAD], vec![ids::WELCOME_GO]]);
+            return l;
+        }
+        if self.results_open {
+            l.modal = Some(vec![vec![ids::RESULTS_CLOSE]]);
             return l;
         }
         if let Some(b) = &self.bulk {
@@ -1125,11 +1173,15 @@ impl App {
                             ids::FILTER_NOUP,
                         ];
                         l.regions = vec![if n > 0 {
-                            vec![
-                                vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE],
-                                filters,
-                                tiles,
-                            ]
+                            let mut rows =
+                                vec![vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE]];
+                            let banner = self.banner_ids();
+                            if !banner.is_empty() {
+                                rows.push(banner);
+                            }
+                            rows.push(filters);
+                            rows.push(tiles);
+                            rows
                         } else {
                             vec![filters]
                         }];
@@ -1148,6 +1200,10 @@ impl App {
                         main.extend(tiles.chunks(self.cols.max(1)).map(<[Id]>::to_vec));
                         let mut side: Vec<Vec<Id>> =
                             (0..5).map(|i| vec![ids::SIDE_FIELD + i]).collect();
+                        let banner = self.banner_ids();
+                        if !banner.is_empty() {
+                            side.push(banner);
+                        }
                         side.push(vec![ids::SIDE_MAIN, ids::SIDE_DROP]);
                         side.push(vec![ids::SIDE_INI]);
                         l.regions = vec![main];
@@ -1178,6 +1234,10 @@ impl App {
                 let mut rows: Vec<Vec<Id>> = vec![vec![ids::GAME_BACK]];
                 if self.page_custom {
                     rows.push(vec![ids::GAME_RESET]);
+                }
+                let banner = self.banner_ids();
+                if !banner.is_empty() {
+                    rows.push(banner);
                 }
                 rows.extend(self.choice_rows(p, 0));
                 if let Some(info) = &p.info {
@@ -1285,15 +1345,18 @@ impl App {
         self.ring = true;
         if self.key_capture {
             self.key_capture = false;
-            self.status = match (text, vk_from_key(text)) {
-                ("\u{1b}", _) => "Overlay key unchanged.".into(),
+            match (text, vk_from_key(text)) {
+                ("\u{1b}", _) => self.toast(4, "Overlay key unchanged."),
                 (_, Some(vk)) => {
                     let name = vk_name(&vk);
                     self.change(Change::OverlayKey(Some(vk)));
-                    format!("The OptiScaler overlay opens with {name} in games set up from now on.")
+                    self.toast(
+                        1,
+                        format!("The OptiScaler overlay opens with {name} in games set up from now on."),
+                    );
                 }
-                _ => "That key cannot open the overlay. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete.".into(),
-            };
+                _ => self.toast(2, "That key cannot open the overlay. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete."),
+            }
             self.sync();
             return;
         }
@@ -1307,8 +1370,7 @@ impl App {
             GamepadEvent::Input(i) if i.pressed => {
                 if self.key_capture {
                     self.key_capture = false;
-                    self.status = "Overlay key unchanged.".into();
-                    self.sync();
+                    self.toast(4, "Overlay key unchanged.");
                 } else if self.cfg.gamepad_navigation {
                     self.ring = true;
                     self.command(command_from_pad(i.action));
@@ -1377,6 +1439,10 @@ impl App {
 
     pub fn click(&mut self, id: Id) {
         self.ring = false;
+        // The toast is clicked, never focused: the focus stays where it was.
+        if id == ids::TOAST_CLOSE {
+            return self.close_toast();
+        }
         if self.menu.is_some() && !self.layout().contains(id) {
             self.menu = None;
         }
@@ -1423,6 +1489,9 @@ impl App {
     fn back(&mut self) {
         if self.welcome {
             return self.close_welcome();
+        }
+        if self.results_open {
+            return self.close_results();
         }
         if self.bulk.is_some() {
             return self.close_bulk();
@@ -1483,10 +1552,6 @@ impl App {
     }
 
     fn set_section(&mut self, n: usize) {
-        let changed = n != self.section;
-        if changed {
-            self.status.clear();
-        }
         self.section = n;
         if n == 4 {
             self.load_recipe_page(false);
@@ -1540,7 +1605,6 @@ impl App {
         self.menu = None;
         self.focus = ids::SET_BACK;
         self.armed = None;
-        self.status.clear();
         self.load_storage();
         self.sync();
     }
@@ -1632,10 +1696,87 @@ const DR_NOTE: u8 = 1;
 const DR_WARN: u8 = 2;
 const DR_FAIL: u8 = 3;
 
+/// What a change that worked says: one plain sentence, and more under Details.
+struct Done {
+    text: String,
+    details: String,
+    /// It worked, with something worth a look (shown as a warning).
+    warn: bool,
+}
+
+impl From<String> for Done {
+    fn from(text: String) -> Self {
+        Done {
+            text,
+            details: String::new(),
+            warn: false,
+        }
+    }
+}
+
+/// An install to run again from a failed one's banner.
+#[derive(Clone)]
+struct Retry {
+    req: InstallRequest,
+    verb: String,
+    play: bool,
+}
+
+/// What the last change to one game said. Kept per game until dismissed or replaced.
+/// kind: 1 done, 2 done with a warning, 3 failed.
+#[derive(Clone, Default)]
+struct GameResult {
+    kind: i32,
+    text: String,
+    details: String,
+    /// Details are open.
+    open: bool,
+    retry: Option<Retry>,
+    /// The game's folder can be opened from the banner.
+    folder: bool,
+    seq: i32,
+}
+
+impl GameResult {
+    /// The banner's one action button, if it has one.
+    fn action(&self) -> Option<&'static str> {
+        if self.retry.is_some() {
+            Some("Retry")
+        } else if self.folder {
+            Some("Open folder")
+        } else {
+            None
+        }
+    }
+}
+
+/// The toast: one at a time. kind: 1 done, 2 warning, 3 problem, 4 plain note.
+struct Toast {
+    kind: i32,
+    text: String,
+    /// It has a View button (the batch results).
+    view: bool,
+    seq: i32,
+}
+
+/// A batch running: which game is being done, and how far the whole batch is.
+struct BulkRun {
+    n: usize,
+    total: usize,
+    verb: String,
+    name: String,
+    pct: Option<f64>,
+}
+
+/// How each game of the last batch went: (name, worked, why not).
+struct BulkSummary {
+    rows: Vec<(String, bool, String)>,
+}
+
 /// What a finished change tells the window.
 struct Outcome {
-    /// The plain-words result (or problem).
-    message: Result<String, String>,
+    /// The plain-words result, or the problem: (a sentence with a next step, the raw text).
+    message: Result<Done, (String, String)>,
     /// The game as it is now.
     game: Option<Game>,
 }
@@ -1643,16 +1784,147 @@ struct Outcome {
 impl App {
     // ----- actions ---------------------------------------------------------------------
 
+    /// A plain note in a toast (see `toast`).
     fn say(&mut self, s: String) {
-        self.status = s;
+        self.toast(4, s);
+    }
+
+    /// Shows a toast: bottom centre, a few seconds, never takes focus. A newer one replaces
+    /// the one showing. kind: 1 done, 2 warning, 3 problem, 4 plain note.
+    fn toast(&mut self, kind: i32, text: impl Into<String>) {
+        self.show_toast(kind, text.into(), false);
+    }
+
+    fn show_toast(&mut self, kind: i32, text: String, view: bool) {
+        self.toast_seq += 1;
+        let seq = self.toast_seq;
+        self.toast = Some(Toast {
+            kind,
+            text,
+            view,
+            seq,
+        });
+        let wait = if view { 8 } else { 5 };
+        self.toast_timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_secs(wait),
+            move || {
+                with_app(|a| a.toast_expired(seq));
+            },
+        );
         self.sync();
+    }
+
+    fn toast_expired(&mut self, seq: i32) {
+        if self.toast.as_ref().is_some_and(|t| t.seq == seq) {
+            self.close_toast();
+        }
+    }
+
+    fn close_toast(&mut self) {
+        self.toast = None;
+        self.toast_timer.stop();
+        self.sync_focus_after_change();
+    }
+
+    /// Keeps what a change to one game said, for that game's page (and the gallery and grid
+    /// while that game is shown). Replaces the one before it.
+    fn set_result(&mut self, id: &str, mut r: GameResult) {
+        self.toast_seq += 1;
+        r.seq = self.toast_seq;
+        self.results.insert(id.to_string(), r);
+    }
+
+    /// A short finding about one game: no retry, no details.
+    fn note_game(&mut self, id: &str, kind: i32, text: String) {
+        self.set_result(
+            id,
+            GameResult {
+                kind,
+                text,
+                ..GameResult::default()
+            },
+        );
+        self.sync_focus_after_change();
+    }
+
+    /// The control that stays when the banner is gone.
+    fn after_banner_focus(&self) -> Id {
+        match (self.screen, self.view) {
+            (Screen::Game, _) => ids::GAME_MAIN,
+            (_, View::Grid) => ids::SIDE_MAIN,
+            _ => ids::HERO_MAIN,
+        }
+    }
+
+    /// The game the banner on screen is about: the open page's, or the one selected.
+    fn banner_game(&self) -> Option<usize> {
+        let g = if self.screen == Screen::Game {
+            self.page.game
+        } else {
+            self.selected
+        };
+        (g < self.games.len()).then_some(g)
+    }
+
+    fn banner_result(&self) -> Option<&GameResult> {
+        let g = self.banner_game()?;
+        self.results.get(&self.games[g].id)
+    }
+
+    /// The banner's buttons that are showing, left to right.
+    fn banner_ids(&self) -> Vec<Id> {
+        let Some(r) = self.banner_result() else {
+            return Vec::new();
+        };
+        let mut v = Vec::new();
+        if r.action().is_some() {
+            v.push(ids::RESULT_ACTION);
+        }
+        if !r.details.is_empty() {
+            v.push(ids::RESULT_DETAILS);
+        }
+        v.push(ids::RESULT_DISMISS);
+        v
+    }
+
+    fn activate_banner(&mut self, id: Id) {
+        let Some(gi) = self.banner_game() else { return };
+        let gid = self.games[gi].id.clone();
+        match id {
+            ids::RESULT_DISMISS => {
+                self.results.remove(&gid);
+                self.focus = self.after_banner_focus();
+            }
+            ids::RESULT_DETAILS => {
+                if let Some(r) = self.results.get_mut(&gid) {
+                    r.open = !r.open;
+                }
+            }
+            _ => {
+                let Some(r) = self.results.get(&gid).cloned() else {
+                    return;
+                };
+                if let Some(rt) = r.retry {
+                    self.start_install(gi, rt.req, rt.play, &rt.verb);
+                    return;
+                }
+                if r.folder {
+                    let path = self.games[gi].path.clone();
+                    if upscaler_core::desktop::open_with_system(&path).is_err() {
+                        self.toast(2, format!("The game's folder is {path}"));
+                    }
+                }
+            }
+        }
+        self.sync_focus_after_change();
     }
 
     /// Runs one change to a game on a worker thread, with progress and the result shown in
     /// plain words. One change per game at a time (the core refuses a second as well).
     fn run_op<F>(&mut self, gi: usize, working: &str, play_after: bool, job: F)
     where
-        F: FnOnce(&Session, &mut dyn FnMut(&Progress)) -> Result<String, SessionError>
+        F: FnOnce(&Session, &mut dyn FnMut(&Progress)) -> Result<Done, SessionError>
             + Send
             + 'static,
     {
@@ -1665,9 +1937,10 @@ impl App {
             return self.say(msg);
         }
         self.busy.insert(id.clone(), working.to_string());
-        self.set_notice(gi, 0, working.to_string());
-        self.status = working.to_string();
-        self.sync();
+        self.ops.insert(id.clone(), (working.to_string(), None));
+        // A new change clears what the last one said.
+        self.results.remove(&id);
+        self.sync_focus_after_change();
         spawn(&self.session, move |s| {
             let mut last: (String, i64) = (String::new(), -1);
             let result = {
@@ -1682,11 +1955,15 @@ impl App {
                         Some(x) => format!("{} {:.0}%", p.message.trim_end_matches('.'), x),
                         None => p.message.clone(),
                     };
+                    let pct = p.percent;
                     let id = id.clone();
-                    post(move |a| a.op_progress(&id, text));
+                    post(move |a| a.op_progress(&id, text, pct));
                 })
             };
-            let message = result.map_err(|e| plain_error(&e));
+            let message = result.map_err(|e| {
+                let raw = plain_error(&e);
+                (explain_error(&raw), raw)
+            });
             // The game's folder may have changed even when the change failed halfway.
             let game = s
                 .refresh_game(&id)
@@ -1697,25 +1974,18 @@ impl App {
         });
     }
 
-    fn set_notice(&mut self, gi: usize, kind: i32, text: String) {
-        if self.screen == Screen::Game && self.page.game == gi {
-            self.page.notice = Some((kind, text));
-        }
-    }
-
-    fn op_progress(&mut self, id: &str, text: String) {
+    fn op_progress(&mut self, id: &str, text: String, pct: Option<f64>) {
         if !self.busy.contains_key(id) {
             return;
         }
-        if let Some(gi) = self.games.iter().position(|g| g.id == id) {
-            self.set_notice(gi, 0, text.clone());
-        }
-        self.status = text;
+        self.ops.insert(id.to_string(), (text, pct));
         self.sync();
     }
 
     fn op_finished(&mut self, id: &str, outcome: Outcome, play_after: bool) {
         self.busy.remove(id);
+        self.ops.remove(id);
+        let retry = self.retry_of.remove(id);
         let Some(gi) = self.games.iter().position(|g| g.id == id) else {
             return self.sync();
         };
@@ -1723,12 +1993,24 @@ impl App {
             self.games[gi] = g;
         }
         let ok = outcome.message.is_ok();
-        let (kind, text) = match outcome.message {
-            Ok(t) => (1, t),
-            Err(t) => (2, t),
+        let result = match outcome.message {
+            Ok(d) => GameResult {
+                kind: if d.warn { 2 } else { 1 },
+                text: d.text,
+                details: d.details,
+                folder: retry.is_some(),
+                ..GameResult::default()
+            },
+            Err((text, raw)) => GameResult {
+                kind: 3,
+                // Details only when the raw text says more than the sentence does.
+                details: if raw == text { String::new() } else { raw },
+                text,
+                retry,
+                ..GameResult::default()
+            },
         };
-        self.set_notice(gi, kind, text.clone());
-        self.status = text;
+        self.set_result(id, result);
         self.rebuild_visible();
         if self.screen == Screen::Game && self.page.game == gi {
             self.page.dirty = !ok && self.page.dirty;
@@ -1774,9 +2056,12 @@ impl App {
         self.page_recipe = Some(i);
         self.page_custom = false;
         self.reload_preview();
-        self.status = format!(
-            "Choices set from the {} recipe. Press the main button to write them.",
-            r.name
+        self.toast(
+            4,
+            format!(
+                "Choices set from the {} recipe. Press the main button to write them.",
+                r.name
+            ),
         );
     }
 
@@ -1795,19 +2080,37 @@ impl App {
 
     fn start_install(&mut self, gi: usize, req: InstallRequest, play: bool, verb: &str) {
         let name = self.games[gi].name.clone();
+        let id = self.games[gi].id.clone();
         let working = format!("{verb} OptiScaler in {name}...");
+        let again = Retry {
+            req: req.clone(),
+            verb: verb.to_string(),
+            play,
+        };
+        if self.busy.contains_key(&id) {
+            return self.say(format!("{name} is busy: {}", self.busy[&id]));
+        }
+        self.retry_of.insert(id, again);
         self.run_op(gi, &working, play, move |s, progress| {
             let r = s.install(&req, progress, &CancelToken::new())?;
             let v = r
                 .optiscaler_version
                 .map(|v| format!("OptiScaler {v}"))
                 .unwrap_or_else(|| "OptiScaler".into());
-            let mut text = format!("{v} is on {name} ({} files written).", r.files_installed);
+            let mut details = format!(
+                "{} file{} written.",
+                r.files_installed,
+                if r.files_installed == 1 { "" } else { "s" }
+            );
             if !r.notes.is_empty() {
-                text.push(' ');
-                text.push_str(&r.notes.join(" "));
+                details.push(' ');
+                details.push_str(&r.notes.join(" "));
             }
-            Ok(text)
+            Ok(Done {
+                text: format!("{v} is on {name}."),
+                details,
+                warn: !r.notes.is_empty(),
+            })
         });
     }
 
@@ -1823,7 +2126,7 @@ impl App {
             move |s, progress| {
                 let summary = s.repair(&id)?;
                 if summary.issues.is_empty() && !summary.recovered_incomplete_install {
-                    return Ok(format!("Nothing to repair in {name}."));
+                    return Ok(format!("Nothing to repair in {name}.").into());
                 }
                 // Missing or changed files are written again from the same install.
                 s.install(&req, progress, &CancelToken::new())?;
@@ -1831,7 +2134,8 @@ impl App {
                     "Repaired {name}: {} file{} put back.",
                     summary.issues.len(),
                     if summary.issues.len() == 1 { "" } else { "s" }
-                ))
+                )
+                .into())
             },
         );
     }
@@ -1839,14 +2143,16 @@ impl App {
     fn play(&mut self, gi: usize) {
         let Some(g) = self.games.get(gi) else { return };
         let (id, name) = (g.id.clone(), g.name.clone());
-        self.status = format!("Starting {name}...");
-        self.sync();
-        spawn(&self.session, move |s| {
-            let text = match s.launch_game(&id) {
-                Ok(_) => format!("Asked the launcher to start {name}."),
-                Err(e) => plain_error(&e),
-            };
-            post(move |a| a.say(text));
+        self.toast(4, format!("Starting {name}..."));
+        spawn(&self.session, move |s| match s.launch_game(&id) {
+            Ok(_) => post(move |a| a.toast(1, format!("Asked the launcher to start {name}."))),
+            Err(e) => {
+                let raw = plain_error(&e);
+                post(move |a| {
+                    let text = explain_error(&raw);
+                    a.note_game(&id, 3, text);
+                });
+            }
         });
     }
 
@@ -1859,21 +2165,30 @@ impl App {
             false,
             move |s, _| {
                 let r = s.uninstall(&id)?;
-                let mut text = format!(
-                    "OptiScaler removed from {name}. {} file{} put back.",
+                let mut details = format!(
+                    "{} file{} put back.",
                     r.restored,
                     if r.restored == 1 { "" } else { "s" }
                 );
                 if !r.failed.is_empty() {
-                    text.push_str(&format!(" Could not remove: {}.", r.failed.join(", ")));
+                    details.push_str(&format!(" Could not remove: {}.", r.failed.join(", ")));
                 }
                 if !r.missing_backups.is_empty() {
-                    text.push_str(&format!(
+                    details.push_str(&format!(
                         " No backup was found for: {}.",
                         r.missing_backups.join(", ")
                     ));
                 }
-                Ok(text)
+                let warn = !r.failed.is_empty() || !r.missing_backups.is_empty();
+                Ok(Done {
+                    text: if warn {
+                        format!("OptiScaler was removed from {name}, with something left over.")
+                    } else {
+                        format!("OptiScaler removed from {name}.")
+                    },
+                    details,
+                    warn,
+                })
             },
         );
         self.page.dirty = false;
@@ -2011,13 +2326,13 @@ impl App {
     fn doctor(&mut self, gi: usize) {
         let Some(g) = self.games.get(gi) else { return };
         let (id, name) = (g.id.clone(), g.name.clone());
-        self.status = format!("Checking {name}...");
-        self.sync();
+        self.toast(4, format!("Checking {name}..."));
+        self.results.remove(&id);
         spawn(&self.session, move |s| match s.doctor(&id) {
             Ok(report) => post(move |a| a.doctor_done(&id, report, true)),
             Err(e) => {
-                let text = plain_error(&e);
-                post(move |a| a.say(text));
+                let text = explain_error(&plain_error(&e));
+                post(move |a| a.note_game(&id, 3, text));
             }
         });
     }
@@ -2032,10 +2347,18 @@ impl App {
                         | upscaler_core::session::CheckState::Fail
                 )
             });
-            self.status = match first {
-                None => format!("Doctor: {name} looks fine."),
-                Some(c) => format!("Doctor: {}: {}", c.label, c.detail),
+            let (kind, text) = match first {
+                None => (1, format!("The Doctor found no problems in {name}.")),
+                Some(c) => (2, format!("{}: {}", c.label, c.detail)),
             };
+            self.set_result(
+                id,
+                GameResult {
+                    kind,
+                    text,
+                    ..GameResult::default()
+                },
+            );
         }
         self.note_health(id, &report);
         if self.screen == Screen::Game && self.games.get(self.page.game).is_some_and(|g| g.id == id)
@@ -2109,78 +2432,177 @@ impl App {
         }
     }
 
-    /// A batch of updates, one game after another on one worker thread.
+    /// A batch of updates, one game after another on one worker thread. The toolbar shows
+    /// which game is being done; one toast tells how it went, with a list behind it.
     fn update_games(&mut self, list: Vec<usize>, template: InstallRequest) {
-        let list: Vec<(String, String)> = list
+        let list: Vec<(String, String, &'static str)> = list
             .into_iter()
-            .filter_map(|g| self.games.get(g))
-            .filter(|g| !self.busy.contains_key(&g.id))
-            .map(|g| (g.id.clone(), g.name.clone()))
+            .filter(|&g| {
+                self.games
+                    .get(g)
+                    .is_some_and(|g| !self.busy.contains_key(&g.id))
+            })
+            .map(|g| {
+                let verb = if self.status_of(g) == Status::Update {
+                    "Updating"
+                } else {
+                    "Installing"
+                };
+                (self.games[g].id.clone(), self.games[g].name.clone(), verb)
+            })
             .collect();
         if list.is_empty() {
             return self.say("Nothing to install or update.".into());
         }
-        for (id, _) in &list {
+        for (id, _, _) in &list {
             self.busy.insert(id.clone(), "updating".into());
+            self.results.remove(id);
         }
         let total = list.len();
-        self.status = format!(
-            "Setting up {total} game{}...",
-            if total == 1 { "" } else { "s" }
-        );
+        self.bulk_run = Some(BulkRun {
+            n: 1,
+            total,
+            verb: list[0].2.to_string(),
+            name: list[0].1.clone(),
+            pct: None,
+        });
+        self.summary = None;
         self.sync();
         spawn(&self.session, move |s| {
-            let mut done = 0;
-            let mut failed: Vec<(String, String)> = Vec::new();
-            for (n, (id, name)) in list.iter().enumerate() {
-                let label = format!("{} of {total}: {name}", n + 1);
+            let mut rows: Vec<(String, bool, String)> = Vec::new();
+            let mut all_updates = true;
+            for (n, (id, name, verb)) in list.iter().enumerate() {
+                all_updates &= *verb == "Updating";
                 post({
-                    let label = label.clone();
-                    move |a| a.say(label)
+                    let (verb, name) = (verb.to_string(), name.clone());
+                    move |a| a.bulk_started(n + 1, total, verb, name)
                 });
                 let req = InstallRequest {
                     game: id.clone(),
                     ..template.clone()
                 };
-                let shown = label.clone();
+                let mut last = -1i64;
                 let result = s.install(
                     &req,
                     &mut |p: &Progress| {
-                        let t = format!("{shown} ({})", p.message.trim_end_matches('.'));
-                        post(move |a| a.say(t));
+                        let step = p.percent.map_or(-1, |x| (x / 2.0) as i64);
+                        if step == last {
+                            return;
+                        }
+                        last = step;
+                        let pct = p.percent;
+                        post(move |a| a.bulk_percent(pct));
                     },
                     &CancelToken::new(),
                 );
-                let ok = result.is_ok();
-                match result {
-                    Ok(_) => done += 1,
-                    Err(e) => failed.push((name.clone(), plain_error(&e))),
+                let failure = result.as_ref().err().map(|e| {
+                    let raw = plain_error(e);
+                    (explain_error(&raw), raw)
+                });
+                match &failure {
+                    None => rows.push((name.clone(), true, String::new())),
+                    Some((text, _)) => rows.push((name.clone(), false, text.clone())),
                 }
                 let game = s
                     .refresh_game(id)
                     .ok()
                     .and_then(|_| s.game(id).ok())
                     .map(|g| glue::game_from_core(&g));
-                let id = id.clone();
-                post(move |a| a.batch_step(&id, game, ok));
+                let (id, verb) = (id.clone(), verb.to_string());
+                post(move |a| a.batch_step(&id, game, failure, req, &verb));
             }
-            let mut text = format!(
-                "Done: {done} of {total} game{}.",
-                if total == 1 { "" } else { "s" }
-            );
-            // Games that failed for the same reason are named together.
-            let mut reasons: Vec<(String, Vec<String>)> = Vec::new();
-            for (name, why) in failed {
-                match reasons.iter_mut().find(|(r, _)| *r == why) {
-                    Some((_, names)) => names.push(name),
-                    None => reasons.push((why, vec![name])),
-                }
-            }
-            for (why, names) in reasons {
-                text.push_str(&format!(" Not done for {}: {why}", names.join(", ")));
-            }
-            post(move |a| a.say(text));
+            post(move |a| a.bulk_finished(rows, all_updates));
         });
+    }
+
+    fn bulk_started(&mut self, n: usize, total: usize, verb: String, name: String) {
+        self.bulk_run = Some(BulkRun {
+            n,
+            total,
+            verb,
+            name,
+            pct: None,
+        });
+        self.sync();
+    }
+
+    fn bulk_percent(&mut self, pct: Option<f64>) {
+        if let Some(b) = self.bulk_run.as_mut() {
+            b.pct = pct;
+            self.sync();
+        }
+    }
+
+    /// One game of the batch is done: a failure is kept with that game, with Retry.
+    fn batch_step(
+        &mut self,
+        id: &str,
+        game: Option<Game>,
+        failure: Option<(String, String)>,
+        req: InstallRequest,
+        verb: &str,
+    ) {
+        self.busy.remove(id);
+        let ok = failure.is_none();
+        if let Some((text, raw)) = failure {
+            self.set_result(
+                id,
+                GameResult {
+                    kind: 3,
+                    details: if raw == text { String::new() } else { raw },
+                    text,
+                    retry: Some(Retry {
+                        req,
+                        verb: verb.to_string(),
+                        play: false,
+                    }),
+                    ..GameResult::default()
+                },
+            );
+        }
+        if let (Some(gi), Some(g)) = (self.games.iter().position(|g| g.id == id), game) {
+            self.games[gi] = g;
+            // A game that did not work stays ticked, to try again.
+            if ok {
+                self.checked.remove(&gi);
+            }
+        }
+        self.rebuild_visible();
+        self.sync_focus_after_change();
+    }
+
+    /// The batch is over: one toast says how it went, and View lists each game.
+    fn bulk_finished(&mut self, rows: Vec<(String, bool, String)>, all_updates: bool) {
+        self.bulk_run = None;
+        let ok = rows.iter().filter(|r| r.1).count();
+        let failed = rows.len() - ok;
+        let word = if all_updates { "updated" } else { "installed" };
+        let (kind, text) = match (ok, failed) {
+            (_, 0) => (1, format!("{ok} {word}")),
+            (0, _) => (3, format!("{failed} failed")),
+            _ => (2, format!("{ok} {word}, {failed} failed")),
+        };
+        let many = rows.len() > 1;
+        self.summary = Some(BulkSummary { rows });
+        self.show_toast(kind, text, many);
+    }
+
+    fn open_results(&mut self) {
+        if self.summary.is_none() {
+            return;
+        }
+        self.results_back_to = self.focus;
+        self.results_open = true;
+        self.toast = None;
+        self.toast_timer.stop();
+        self.focus = ids::RESULTS_CLOSE;
+        self.sync();
+    }
+
+    fn close_results(&mut self) {
+        self.results_open = false;
+        self.focus = self.results_back_to;
+        self.sync_focus_after_change();
     }
 
     // ----- install confirmation (list view) ---------------------------------------------
@@ -2393,19 +2815,6 @@ impl App {
         }
     }
 
-    fn batch_step(&mut self, id: &str, game: Option<Game>, ok: bool) {
-        self.busy.remove(id);
-        if let (Some(gi), Some(g)) = (self.games.iter().position(|g| g.id == id), game) {
-            self.games[gi] = g;
-            // A game that did not work stays ticked, to try again.
-            if ok {
-                self.checked.remove(&gi);
-            }
-        }
-        self.rebuild_visible();
-        self.sync_focus_after_change();
-    }
-
     /// The main button for the game that is selected (home) or open (page).
     fn run_primary(&mut self, play: bool) {
         if self.screen == Screen::Game {
@@ -2487,8 +2896,22 @@ impl App {
             }
             return;
         }
+        if self.results_open {
+            if id == ids::RESULTS_CLOSE {
+                self.close_results();
+            }
+            return;
+        }
         if self.bulk.is_some() {
             return self.activate_bulk(id);
+        }
+        match id {
+            ids::TOAST_VIEW => return self.open_results(),
+            ids::TOAST_CLOSE => return self.close_toast(),
+            ids::RESULT_ACTION | ids::RESULT_DETAILS | ids::RESULT_DISMISS => {
+                return self.activate_banner(id);
+            }
+            _ => {}
         }
         // Pop-up menu items.
         if (ids::MENU..ids::MENU + 20).contains(&id) {
@@ -2682,9 +3105,10 @@ impl App {
             && self.page.adv[adv_index] == 1
             && !self.opts.nukem_cached
         {
-            self.status =
-                "Nukem's DLL has not been imported yet. Add it in Settings, Files you import."
-                    .into();
+            self.toast(
+                2,
+                "Nukem's DLL has not been imported yet. Add it in Settings, Files you import.",
+            );
         }
     }
 
@@ -2720,31 +3144,28 @@ impl App {
                         progress,
                         &CancelToken::new(),
                     )?;
-                    Ok(format!(
-                        "{} is now {} ({}).",
-                        r.file_name, r.version, r.source
-                    ))
+                    Ok(format!("{} is now {} ({}).", r.file_name, r.version, r.source).into())
                 });
             }
             SwapAction::Undo(file) => {
                 let working = format!("Putting back {file} in {name}...");
                 self.run_op(gi, &working, false, move |s, _| {
                     let r = s.undo_swap(&id, &file, false)?;
-                    Ok(format!("{} is the game's own again.", r.file_name))
+                    Ok(format!("{} is the game's own again.", r.file_name).into())
                 });
             }
             SwapAction::Fsr4Apply(build) => {
                 let working = format!("Setting up FSR 4 in {name}...");
                 self.run_op(gi, &working, false, move |s, progress| {
                     s.fsr4_apply(&id, &build, progress, &CancelToken::new())?;
-                    Ok(format!("FSR 4 is set up in {name}, without OptiScaler."))
+                    Ok(format!("FSR 4 is set up in {name}, without OptiScaler.").into())
                 });
             }
             SwapAction::Fsr4Undo => {
                 let working = format!("Putting back the game's FSR files in {name}...");
                 self.run_op(gi, &working, false, move |s, _| {
                     s.fsr4_undo(&id, false)?;
-                    Ok(format!("{name} has its own FSR files again."))
+                    Ok(format!("{name} has its own FSR files again.").into())
                 });
             }
         }
@@ -2801,8 +3222,10 @@ impl App {
             ids::SET_PAD => self.change(Change::Pad(!self.cfg.gamepad_navigation)),
             x if x == ids::SET_KEY + OTHER_KEY as Id => {
                 self.key_capture = true;
-                self.status =
-                    "Press the key to open the OptiScaler overlay with. Esc cancels.".into();
+                self.toast(
+                    4,
+                    "Press the key to open the OptiScaler overlay with. Esc cancels.",
+                );
             }
             x if (ids::SET_KEY..ids::SET_KEY + OVERLAY_KEYS.len() as Id).contains(&x) => {
                 self.change(Change::OverlayKey(
@@ -2839,14 +3262,14 @@ impl App {
                 let dir = upscaler_core::logfile::log_directory();
                 let _ = std::fs::create_dir_all(&dir);
                 if upscaler_core::desktop::open_with_system(&dir.to_string_lossy()).is_err() {
-                    self.status = format!("The log is in {}", dir.display());
+                    self.toast(4, format!("The log is in {}", dir.display()));
                 }
             }
             ids::SET_DONATE => {
                 const DONATE: &str =
                     "https://github.com/solxii/upscaler-manager/blob/main/DONATE.md";
                 if upscaler_core::desktop::open_with_system(DONATE).is_err() {
-                    self.status = format!("Thank you. The ways to help are at {DONATE}");
+                    self.toast(4, format!("Thank you. The ways to help are at {DONATE}"));
                 }
             }
             _ => {}
@@ -2888,7 +3311,7 @@ impl App {
                 self.change(Change::Recipes(list, d));
                 self.load_recipe_page(false);
                 self.focus = ids::RCP_NAME;
-                self.status = "Recipe added. Give it a name, then pick what it writes.".into();
+                self.toast(1, "Recipe added. Give it a name, then pick what it writes.");
             }
             ids::RCP_NAME => self.editing = !self.editing,
             ids::RCP_DEFAULT => {
@@ -2896,7 +3319,7 @@ impl App {
                 self.change(Change::Recipes(list, sel));
                 self.apply_defaults();
                 self.focus = ids::RCP + sel as Id;
-                self.status = format!("{name} is now the default recipe.");
+                self.toast(1, format!("{name} is now the default recipe."));
             }
             ids::RCP_DELETE if list.len() > 1 => {
                 if self.armed != Some(usize::MAX - 1) {
@@ -2916,7 +3339,7 @@ impl App {
                 self.apply_defaults();
                 self.load_recipe_page(false);
                 self.focus = ids::RCP + self.recipe_sel as Id;
-                self.status = format!("Removed the recipe {}.", gone.name);
+                self.toast(1, format!("Removed the recipe {}.", gone.name));
             }
             // "Always the newest" rows come first in the version list.
             x if (ids::VERSION..ids::VERSION + 3).contains(&x) => {
@@ -3019,7 +3442,6 @@ impl App {
             return;
         }
         self.armed = None;
-        self.status = format!("Removing {}...", entry.label);
         spawn(&self.session, move |s| {
             let text = match s.storage_remove(&entry.path) {
                 Ok(()) => format!("Removed {}.", entry.label),
@@ -3069,7 +3491,6 @@ impl App {
             return;
         }
         self.armed = None;
-        self.status = format!("Removing {} unused item(s)...", list.len());
         spawn(&self.session, move |s| {
             let mut failed = 0;
             for e in &list {
@@ -3616,10 +4037,7 @@ impl App {
         checks.truncate(10);
         let (files, files_note) = self.files_card();
         let swaps = self.swap_items();
-        let (notice, notice_kind) = match &p.notice {
-            Some((k, t)) => (t.as_str(), *k),
-            None => ("", 0),
-        };
+        let (progress, progress_text) = self.op_state(&g.id);
         PageData {
             game: self.game_item(p.game, self.pos_of(p.game)),
             tags: ModelRc::new(VecModel::from(
@@ -3653,15 +4071,43 @@ impl App {
             checks: ModelRc::new(VecModel::from(checks)),
             files: files.into(),
             files_note: files_note.into(),
-            notice: notice.into(),
-            notice_kind,
+            result: self.result_data(&g.id),
             busy: self.busy.contains_key(&g.id),
+            progress,
+            progress_text: progress_text.into(),
             swaps: ModelRc::new(VecModel::from(swaps)),
             swaps_note: if self.cfg.swap_repository_downloads {
                 "Swap a game's own DLL for a newer build. The game's file is backed up first and Undo puts it back.".into()
             } else {
                 "Swap a game's own DLL for a newer build you already have. Downloads from the DLSS Swapper archive are off in Settings. Undo puts the game's file back.".into()
             },
+        }
+    }
+
+    /// How far the running change to a game is (0 to 1, or -1 when its length is unknown),
+    /// and the words for it.
+    fn op_state(&self, id: &str) -> (f32, String) {
+        match self.ops.get(id) {
+            Some((text, pct)) => (
+                pct.map_or(-1.0, |p| (p / 100.0).clamp(0.0, 1.0) as f32),
+                text.clone(),
+            ),
+            None => (-1.0, String::new()),
+        }
+    }
+
+    /// What the last change to a game said, for its banner.
+    fn result_data(&self, id: &str) -> ResultData {
+        match self.results.get(id) {
+            Some(r) => ResultData {
+                kind: r.kind,
+                text: r.text.as_str().into(),
+                details: r.details.as_str().into(),
+                details_open: r.open && !r.details.is_empty(),
+                action: r.action().unwrap_or("").into(),
+                seq: r.seq,
+            },
+            None => ResultData::default(),
         }
     }
 
@@ -3759,7 +4205,73 @@ impl App {
             .into(),
         );
         ui.set_updates_only(self.updates_only);
-        ui.set_status(self.status.as_str().into());
+        ui.set_footer_note(self.footer_note.as_str().into());
+        let shown = self.banner_game().map(|g| self.games[g].id.clone());
+        ui.set_hero_result(
+            shown
+                .as_deref()
+                .map_or_else(ResultData::default, |id| self.result_data(id)),
+        );
+        let (progress, _) = shown
+            .as_deref()
+            .map_or((-1.0, String::new()), |id| self.op_state(id));
+        ui.set_hero_busy(
+            shown
+                .as_deref()
+                .is_some_and(|id| self.busy.contains_key(id)),
+        );
+        ui.set_hero_progress(progress);
+        match &self.bulk_run {
+            Some(b) => {
+                let line = format!("{} {} of {}: {}", b.verb, b.n, b.total, b.name);
+                // The bar is the finished games plus how far this one is.
+                let done = (b.n - 1) as f64 + b.pct.map_or(0.0, |p| p / 100.0);
+                ui.set_bulk_text(line.into());
+                ui.set_bulk_value((done / b.total.max(1) as f64) as f32);
+            }
+            None => {
+                ui.set_bulk_text(SharedString::new());
+                ui.set_bulk_value(-1.0);
+            }
+        }
+        ui.set_toast(match &self.toast {
+            Some(t) => ToastData {
+                kind: t.kind,
+                text: t.text.as_str().into(),
+                view: if t.view { "View" } else { "" }.into(),
+                seq: t.seq,
+            },
+            None => ToastData::default(),
+        });
+        ui.set_results_open(self.results_open);
+        if let (true, Some(sum)) = (self.results_open, &self.summary) {
+            let ok = sum.rows.iter().filter(|r| r.1).count();
+            let failed = sum.rows.len() - ok;
+            ui.set_results(ResultsData {
+                title: match (ok, failed) {
+                    (_, 0) => format!("All {ok} games went through"),
+                    (0, _) => format!("None of the {failed} games went through"),
+                    _ => format!("{ok} done, {failed} failed"),
+                }
+                .into(),
+                summary: if failed > 0 {
+                    "Games that failed are still ticked. Open one to see what happened and try again."
+                } else {
+                    "Each game is done one after another. Files OptiScaler replaces are backed up first."
+                }
+                .into(),
+                rows: ModelRc::new(VecModel::from(
+                    sum.rows
+                        .iter()
+                        .map(|(name, ok, why)| ResultRow {
+                            name: name.as_str().into(),
+                            ok: *ok,
+                            reason: why.as_str().into(),
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            });
+        }
         ui.set_device(DeviceInfo {
             name: self.device.name.as_str().into(),
             gpu: self.device.gpu.as_str().into(),

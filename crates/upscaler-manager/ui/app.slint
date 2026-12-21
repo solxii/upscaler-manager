@@ -12,8 +12,9 @@ import { GamePage } from "game.slint";
 import { SettingsPage } from "settings.slint";
 import { Welcome } from "welcome.slint";
 import { BulkDialog } from "bulk.slint";
+import { Toast, ResultsDialog } from "results.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData } from "types.slint";
+import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ResultData, ToastData, ResultsData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Motion, Nav }
@@ -37,7 +38,18 @@ export component AppWindow inherits Window {
     in property <DeviceInfo> device;
     in property <string> updates-label;
     in property <bool> updates-only;
-    in property <string> status;
+    // The count of games found, in the hint bar.
+    in property <string> footer-note;
+    // The result shown with the game in the gallery hero and the grid side pane.
+    in property <ResultData> hero-result;
+    in property <bool> hero-busy;
+    in property <float> hero-progress: -1;
+    // A batch running, in the toolbar of the list and grid views.
+    in property <string> bulk-text;
+    in property <float> bulk-value: -1;
+    in property <ToastData> toast;
+    in property <bool> results-open;
+    in property <ResultsData> results;
     in property <[GameItem]> games;
     in property <GameItem> hero;
     in property <[TagItem]> hero-tags;
@@ -177,6 +189,9 @@ export component AppWindow inherits Window {
                         installed-only: root.installed-only;
                         updates-only: root.updates-only;
                         updates-label: root.updates-label;
+                        result: root.hero-result;
+                        busy: root.hero-busy;
+                        progress: root.hero-progress;
                     }
                     if root.screen == 0 && root.section != 4 && root.view == 1: Grid {
                         games: root.games;
@@ -199,6 +214,11 @@ export component AppWindow inherits Window {
                         updates-label: root.updates-label;
                         update-all-label: root.update-all-label;
                         update-all-enabled: root.update-all-enabled;
+                        result: root.hero-result;
+                        busy: root.hero-busy;
+                        progress: root.hero-progress;
+                        bulk-text: root.bulk-text;
+                        bulk-value: root.bulk-value;
                         cols-changed(n) => {
                             root.grid-columns(n);
                         }
@@ -211,6 +231,8 @@ export component AppWindow inherits Window {
                         selected-label: root.selected-label;
                         update-label: root.update-label;
                         update-enabled: root.update-enabled;
+                        bulk-text: root.bulk-text;
+                        bulk-value: root.bulk-value;
                         menu: root.menu;
                         menu-open: root.menu-open;
                         menu-row: root.menu-row;
@@ -238,8 +260,10 @@ export component AppWindow inherits Window {
                         checks: root.page.checks;
                         files: root.page.files;
                         files-note: root.page.files-note;
-                        notice: root.page.notice;
-                        notice-kind: root.page.notice-kind;
+                        result: root.page.result;
+                        busy: root.page.busy;
+                        progress: root.page.progress;
+                        progress-text: root.page.progress-text;
                         swaps: root.page.swaps;
                         swaps-note: root.page.swaps-note;
                     }
@@ -278,8 +302,17 @@ export component AppWindow inherits Window {
                 screen: root.screen;
                 games: root.screen != 0 || root.section != 4;
                 filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0);
-                status: root.status;
+                note: root.footer-note;
             }
+        }
+        if root.toast.kind != 0: Toast {
+            t: root.toast;
+            area-w: root.width;
+            area-h: root.height;
+            floor: Theme.s(48px);
+        }
+        if root.results-open: ResultsDialog {
+            data: root.results;
         }
         if root.bulk-open: BulkDialog {
             data: root.bulk;

@@ -1,0 +1,316 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// How things went. A banner sits with the game it is about; a toast tells about the whole app
+// for a few seconds; a thin strip shows a batch running; a small list says how each game of a
+// batch went. Nothing here takes focus by itself.
+import { Theme, Motion } from "theme.slint";
+import { Ids } from "ids.slint";
+import { ResultData, ToastData, ResultsData } from "types.slint";
+import { Btn, Tag, Appear, Nav } from "widgets.slint";
+
+// A round mark for how it went: 1 done, 2 warning, 3 problem, 4 plain note.
+component KindIcon inherits Rectangle {
+    in property <int> kind;
+    width: Theme.s(20px);
+    height: Theme.s(20px);
+    border-radius: self.width / 2;
+    background: root.kind == 1 ? Theme.good : root.kind == 2 ? Theme.warn : root.kind == 3 ? Theme.bad : Theme.cobalt;
+    Text {
+        text: root.kind == 1 ? "\u{2713}" : root.kind == 2 ? "!" : root.kind == 3 ? "\u{D7}" : "i";
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.s(12px);
+        color: Theme.on-accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// What the last change to one game did. Dismiss clears it; starting another change does too.
+export component ResultBanner inherits Rectangle {
+    in property <ResultData> r;
+    in property <int> group: 0;
+    height: col.preferred-height;
+    background: Theme.tag-bg(root.r.kind);
+    border-width: 1px;
+    border-color: Theme.tag-fg(root.r.kind).with-alpha(0.45);
+    border-radius: 4px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: (root.r.kind == 3 ? "Problem: " : root.r.kind == 2 ? "Note: " : "Done: ") + root.r.text;
+    col := VerticalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: start;
+                KindIcon {
+                    kind: root.r.kind;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.r.text;
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.s(14px);
+                color: Theme.text;
+                accessible-role: AccessibleRole.text;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if root.r.action != "": Btn {
+                nav-id: Ids.result-action;
+                text: root.r.action;
+                group: root.group;
+            }
+            if root.r.details != "": Btn {
+                nav-id: Ids.result-details;
+                text: root.r.details-open ? "Hide details" : "Details";
+                kind: 2;
+                group: root.group;
+                on: root.r.details-open;
+                description: "The full text of what happened";
+            }
+            Btn {
+                nav-id: Ids.result-dismiss;
+                text: "Dismiss";
+                kind: 2;
+                group: root.group;
+                description: "Hide this message";
+            }
+        }
+        if root.r.details-open: Text {
+            text: root.r.details;
+            wrap: word-wrap;
+            font-family: Theme.mono;
+            font-size: Theme.s(12px);
+            color: Theme.text-2;
+            accessible-role: AccessibleRole.text;
+        }
+    }
+}
+
+// The one toast: bottom centre, above the hint bar. It slides up and fades in, stays a few
+// seconds and goes away by itself; a click closes it. It never takes the keyboard focus.
+export component Toast inherits Rectangle {
+    in property <ToastData> t;
+    // Room kept below it for the hint bar.
+    in property <length> floor: 0px;
+    // The window's size, from the caller.
+    in property <length> area-w;
+    in property <length> area-h;
+    width: min(Theme.s(560px), root.area-w - 32px);
+    height: card.height;
+    x: (root.area-w - self.width) / 2;
+    y: root.area-h - root.floor - self.height - 16px;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: (root.t.kind == 3 ? "Problem: " : root.t.kind == 2 ? "Note: " : "") + root.t.text;
+    Appear {
+        key: root.t.seq;
+        dy: 12px;
+        card := Rectangle {
+            width: parent.width;
+            height: row.preferred-height + 2 * Theme.s(12px);
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-2;
+            border-radius: 6px;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000070;
+            drop-shadow-offset-y: 4px;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.activate(Ids.toast-close);
+                }
+            }
+            row := HorizontalLayout {
+                padding: Theme.s(12px);
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    KindIcon {
+                        kind: root.t.kind;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.t.text;
+                    wrap: word-wrap;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                if root.t.view != "": VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        nav-id: Ids.toast-view;
+                        text: root.t.view;
+                        description: "See how each game went";
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A batch running, in the toolbar of the list and grid views: what is being done, and how far.
+export component BulkStrip inherits Rectangle {
+    in property <string> text;
+    // 0 to 1; below 0 nothing shows.
+    in property <float> value: -1;
+    in property <length> inset: 0px;
+    if root.text != "": VerticalLayout {
+        alignment: center;
+        padding-left: root.inset;
+        padding-right: root.inset;
+        spacing: 5px;
+        Text {
+            text: root.text;
+            font-family: Theme.sans;
+            font-size: Theme.s(13px);
+            color: Theme.text-2;
+            overflow: elide;
+            accessible-role: AccessibleRole.text;
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.surface-2;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.value, 0, 1);
+                background: Theme.rust;
+                animate width {
+                    duration: Motion.effect-slow;
+                    easing: cubic-bezier(0.34, 0.80, 0.34, 1.00);
+                }
+            }
+        }
+    }
+}
+
+// How each game of a batch went.
+export component ResultsDialog inherits Rectangle {
+    in property <ResultsData> data;
+    background: #000000a0;
+    property <float> t: 0;
+    animate t {
+        duration: Motion.enter;
+        easing: cubic-bezier(0.05, 0.70, 0.10, 1.00);
+    }
+    init => {
+        self.t = 1;
+    }
+    opacity: self.t;
+    TouchArea { }
+    card := Rectangle {
+        transform-scale: 0.96 + 0.04 * root.t;
+        width: min(620px, root.width - 32px);
+        height: col.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-2;
+        border-radius: 6px;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: root.data.title;
+        col := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: root.data.title;
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: Theme.s(22px);
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.data.summary;
+                    font-family: Theme.sans;
+                    font-size: Theme.s(14px);
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle {
+                background: Theme.inset;
+                border-radius: 4px;
+                height: min(max(Theme.s(120px), root.height - 260px), list.preferred-height + 12px);
+                Flickable {
+                    x: 0;
+                    y: 6px;
+                    height: parent.height - 12px;
+                    content-height: list.preferred-height;
+                    interactive: true;
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: "How each game went";
+                    list := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        spacing: 2px;
+                        for g in root.data.rows: Rectangle {
+                            height: item.preferred-height + 14px;
+                            accessible-role: AccessibleRole.text;
+                            accessible-label: g.name + (g.ok ? ": done" : ": failed. ") + g.reason;
+                            item := VerticalLayout {
+                                padding-top: 7px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: g.name;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.s(14px);
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Tag {
+                                        text: g.ok ? "Done" : "Failed";
+                                        kind: g.ok ? 1 : 3;
+                                        upper: true;
+                                        font: Theme.s(11px);
+                                        pad-x: 8px;
+                                        pad-y: 2px;
+                                    }
+                                }
+                                if g.reason != "": Text {
+                                    text: g.reason;
+                                    wrap: word-wrap;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.s(13px);
+                                    color: Theme.muted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                padding-top: 4px;
+                Btn {
+                    nav-id: Ids.results-close;
+                    text: "Close";
+                    kind: 1;
+                    pad: 22px;
+                    font: Theme.s(15px);
+                }
+            }
+        }
+    }
+}

@@ -80,6 +80,8 @@ pub struct Game {
     pub anti_cheat: bool,
     pub has_upscaler: bool,
     pub launchable: bool,
+    /// The game's folder, for "Open folder".
+    pub path: String,
 }
 
 impl Game {
@@ -147,6 +149,7 @@ mod tests {
             anti_cheat: anti,
             has_upscaler: upscaler,
             launchable: true,
+            path: String::new(),
         }
     }
 

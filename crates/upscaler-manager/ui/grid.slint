@@ -3,7 +3,8 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterBar } from "filters.slint";
-import { GameItem, TagItem, LabelValue, MenuItem, Recipe } from "types.slint";
+import { GameItem, TagItem, LabelValue, MenuItem, Recipe, ResultData } from "types.slint";
+import { ResultBanner, BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
 
 export component Grid inherits Rectangle {
@@ -27,6 +28,12 @@ export component Grid inherits Rectangle {
     in property <string> updates-label;
     in property <string> update-all-label;
     in property <bool> update-all-enabled;
+    in property <ResultData> result;
+    in property <bool> busy;
+    in property <float> progress: -1;
+    // A batch running: what it is doing and how far.
+    in property <string> bulk-text;
+    in property <float> bulk-value: -1;
     // Headroom inside the scroll area, all round: a focused card grows, lifts and glows
     // beyond its box, and the area clips at its edge. `edge` is that room (plus the usual
     // 28px margin as padding outside the area).
@@ -79,6 +86,12 @@ export component Grid inherits Rectangle {
                         pad: 14px;
                     }
                 }
+            }
+            if root.bulk-text != "": BulkStrip {
+                height: Theme.s(34px);
+                inset: root.edge;
+                text: root.bulk-text;
+                value: root.bulk-value;
             }
             tiles := RevealFlick {
                 group: 2;
@@ -285,6 +298,9 @@ export component Grid inherits Rectangle {
                 }
                     }
                 }
+                if root.result.kind != 0: ResultBanner {
+                    r: root.result;
+                }
                 Rectangle {
                     height: Theme.s(44px);
                     SplitButton {
@@ -292,6 +308,8 @@ export component Grid inherits Rectangle {
                         main-id: Ids.side-main;
                         drop-id: Ids.side-drop;
                         show-pad: false;
+                        busy: root.busy;
+                        progress: root.progress;
                         font: Theme.s(15px);
                         description: "Main action for " + root.sel.name;
                         expanded: root.menu-open;

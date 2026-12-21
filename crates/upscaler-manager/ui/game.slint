@@ -4,9 +4,10 @@
 // writes, and the main action.
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData } from "types.slint";
+import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData, ResultData } from "types.slint";
 import { Choices } from "choices.slint";
-import { NavItem, MonoLabel, Cover, Tag, Btn, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav } from "widgets.slint";
+import { ResultBanner } from "results.slint";
+import { NavItem, MonoLabel, Cover, Tag, Btn, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -49,8 +50,10 @@ export component GamePage inherits Rectangle {
     in property <[CheckItem]> checks;
     in property <string> files;
     in property <string> files-note;
-    in property <string> notice;
-    in property <int> notice-kind;
+    in property <ResultData> result;
+    in property <bool> busy;
+    in property <float> progress: -1;
+    in property <string> progress-text;
     in property <[SwapItem]> swaps;
     in property <string> swaps-note;
 
@@ -136,6 +139,20 @@ export component GamePage inherits Rectangle {
                             color: Theme.text-2;
                         }
                     }
+                }
+            }
+        }
+        if root.result.kind != 0: Rectangle {
+            height: banner.height + 14px;
+            Appear {
+                key: root.result.seq;
+                dy: -8px;
+                banner := ResultBanner {
+                    x: 48px;
+                    y: 14px;
+                    width: parent.width - 96px;
+                    r: root.result;
+                    group: 4;
                 }
             }
         }
@@ -276,17 +293,6 @@ export component GamePage inherits Rectangle {
                         width: parent.width;
                         spacing: 14px;
                         alignment: start;
-                if root.notice != "": Card {
-                    title: root.notice-kind == 2 ? "Something went wrong" : root.notice-kind == 1 ? "Done" : "Working";
-                    Text {
-                        text: root.notice;
-                        wrap: word-wrap;
-                        font-family: Theme.sans;
-                        font-size: Theme.s(14px);
-                        color: root.notice-kind == 2 ? Theme.tag-fg(3) : Theme.text-2;
-                        accessible-role: text;
-                    }
-                }
                 Card {
                     title: "Doctor";
                     for c in root.checks: HorizontalLayout {
@@ -337,13 +343,27 @@ export component GamePage inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    height: Theme.s(58px);
+                    // Room under the button for the progress bar and its words while it runs.
+                    height: Theme.s(58px) + (root.busy ? 30px : 0px);
                     SplitButton {
+                        height: Theme.s(58px);
                         text: root.primary;
                         main-id: Ids.game-main;
                         drop-id: Ids.game-drop;
                         description: "Main action for " + root.game.name;
                         expanded: root.menu-open;
+                        busy: root.busy;
+                        progress: root.progress;
+                    }
+                    if root.busy: Text {
+                        x: 0;
+                        y: Theme.s(58px) + 20px;
+                        width: parent.width;
+                        text: root.progress-text;
+                        font-family: Theme.sans;
+                        font-size: Theme.s(12px);
+                        color: Theme.muted;
+                        overflow: elide;
                     }
                     if root.menu-open: ActionMenu {
                         x: 0;

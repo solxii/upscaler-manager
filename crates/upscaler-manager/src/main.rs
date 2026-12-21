@@ -8,6 +8,7 @@
 
 mod app;
 mod cli;
+mod errors;
 #[cfg(feature = "screenshots")]
 mod fixture;
 mod glue;

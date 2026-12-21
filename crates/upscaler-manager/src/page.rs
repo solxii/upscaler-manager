@@ -346,8 +346,6 @@ pub struct Page {
     pub info: Option<GameInfo>,
     pub doctor: Option<DoctorReport>,
     pub preview: Option<InstallPreviewReport>,
-    /// What the last action did: (0 working, 1 done, 2 problem, text).
-    pub notice: Option<(i32, String)>,
     /// Counts up with every change, so a late answer for an old choice is dropped.
     pub seq: u64,
 }
@@ -385,7 +383,6 @@ impl Page {
             info: None,
             doctor: None,
             preview: None,
-            notice: None,
             seq: 0,
         }
     }

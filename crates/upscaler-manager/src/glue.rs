@@ -132,6 +132,7 @@ pub fn game_from_core(g: &CoreGame) -> Game {
         anti_cheat: s.anti_cheat.is_some(),
         has_upscaler: s.has_upscaler,
         launchable: s.launchable,
+        path: s.install_path.clone(),
         name: s.name,
     }
 }

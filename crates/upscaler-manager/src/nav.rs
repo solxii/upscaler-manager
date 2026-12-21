@@ -36,6 +36,13 @@ pub mod ids {
     pub const SIDE_MAIN: Id = 320;
     pub const SIDE_DROP: Id = 321;
     pub const SIDE_INI: Id = 322;
+    /// The banner on a game that shows what the last change did: its action, Details, Dismiss.
+    pub const RESULT_ACTION: Id = 340;
+    pub const RESULT_DETAILS: Id = 341;
+    pub const RESULT_DISMISS: Id = 342;
+    /// The toast's View button, and a click on the toast itself (never focused).
+    pub const TOAST_VIEW: Id = 343;
+    pub const TOAST_CLOSE: Id = 344;
     pub const GAME_BACK: Id = 390;
     pub const GAME_RESET: Id = 391;
     pub const VER_ROW: Id = 400;
@@ -85,6 +92,8 @@ pub mod ids {
     pub const BULK_CUSTOM: Id = 721;
     pub const BULK_CANCEL: Id = 722;
     pub const BULK_GO: Id = 723;
+    /// The list of how each game of a batch went.
+    pub const RESULTS_CLOSE: Id = 740;
     /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
     pub const BULK_PICK: Id = 730;
     /// Overlay key choices: SET_KEY + 0..9.
@@ -399,6 +408,12 @@ mod tests {
             ("SIDE_MAIN", ids::SIDE_MAIN),
             ("SIDE_DROP", ids::SIDE_DROP),
             ("SIDE_INI", ids::SIDE_INI),
+            ("RESULT_ACTION", ids::RESULT_ACTION),
+            ("RESULT_DETAILS", ids::RESULT_DETAILS),
+            ("RESULT_DISMISS", ids::RESULT_DISMISS),
+            ("TOAST_VIEW", ids::TOAST_VIEW),
+            ("TOAST_CLOSE", ids::TOAST_CLOSE),
+            ("RESULTS_CLOSE", ids::RESULTS_CLOSE),
             ("GAME_BACK", ids::GAME_BACK),
             ("GAME_RESET", ids::GAME_RESET),
             ("VER_ROW", ids::VER_ROW),

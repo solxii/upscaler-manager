@@ -75,6 +75,35 @@ export struct ChoiceData {
     upscaler-note: string,
 }
 
+// What the last change to one game did, shown as a banner where that game is shown.
+// kind: 0 none, 1 done, 2 done with a warning, 3 failed. `action` is "" or the one button's label.
+export struct ResultData {
+    kind: int,
+    text: string,
+    details: string,
+    details-open: bool,
+    action: string,
+    // Counts up so a new result plays the arrival again.
+    seq: int,
+}
+
+// The one toast. kind: 0 none showing, 1 done, 2 warning, 3 problem, 4 plain note. `view` is "" or its button.
+export struct ToastData {
+    kind: int,
+    text: string,
+    view: string,
+    seq: int,
+}
+
+export struct ResultRow { name: string, ok: bool, reason: string }
+
+// How each game of a batch went.
+export struct ResultsData {
+    title: string,
+    summary: string,
+    rows: [ResultRow],
+}
+
 export struct PageData {
     game: GameItem,
     tags: [TagItem],
@@ -88,10 +117,12 @@ export struct PageData {
     checks: [CheckItem],
     files: string,
     files-note: string,
-    // What the last action did, or what it is doing now. kind: 0 working, 1 done, 2 problem.
-    notice: string,
-    notice-kind: int,
+    // What the last change to this game did (kind 0: nothing to show).
+    result: ResultData,
     busy: bool,
+    // 0 to 1 while a download reports how far it is, otherwise -1 (unknown length).
+    progress: float,
+    progress-text: string,
     swaps: [SwapItem],
     swaps-note: string,
 }
