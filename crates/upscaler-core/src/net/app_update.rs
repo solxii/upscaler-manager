@@ -495,7 +495,13 @@ impl AppUpdateService {
         match self.offered_release() {
             Ok(Some(release)) => {
                 let latest = normalize_version(release.tag_name.as_deref());
-                let update_available = is_newer_build(Some(&current), latest.as_deref());
+                let mut update_available = is_newer_build(Some(&current), latest.as_deref());
+                // A testing build is never offered on the Stable channel.
+                if self.channel == UpdateChannel::Stable
+                    && latest.as_deref().is_some_and(is_testing_version)
+                {
+                    update_available = false;
+                }
                 AppUpdateCheck {
                     latest_is_testing: update_available
                         && latest.as_deref().is_some_and(is_testing_version),

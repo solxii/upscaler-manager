@@ -305,9 +305,15 @@ pub fn enter_fake_home(home: &Path, welcome: bool) -> std::io::Result<()> {
     fs::write(
         upscaler_core::paths::config_file(),
         format!(
-            r#"{{"CheckAppUpdates":{},"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
+            r#"{{"CheckAppUpdates":{},{}"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
             // The made-up update (see `app_update`) never touches the network.
             app_update().is_some(),
+            // A testing build is only offered on the Testing channel.
+            if app_update().is_some_and(|u| u.latest_is_testing) {
+                r#""UpdateChannel":"Testing","#
+            } else {
+                ""
+            },
             !welcome
         ),
     )
