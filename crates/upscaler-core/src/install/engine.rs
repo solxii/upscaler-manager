@@ -608,7 +608,7 @@ fn preflight(game: &Game, plan: &InstallPlan) -> Result<Prepared, InstallError> 
             if !dll.is_file() {
                 return Err(InstallError::msg("The faster FSR 4 build is missing."));
             }
-            // OptiScaler's own upscaler must be the 4.1.1 the build is made from.
+            // The release must ship the upscaler file the build replaces.
             let bundled = find_named(&plan.release_dir, faster::DLL_NAME)
                 .into_iter()
                 .next();

@@ -268,12 +268,12 @@ impl Session {
     }
 
     /// Everything about the faster FSR 4.1.1 build that can say no, before the install
-    /// writes anything: the GPU, the FSR version the release being installed ships, the
+    /// writes anything: the GPU, whether the release ships the upscaler it replaces, the
     /// listing, the download and its checks. Returns the checked DLL.
     ///
     /// `replaces_bundled` is true when the build is to replace the release's own upscaler,
-    /// which only works if that is the 4.1.1 the build is made from. Behind the omniloader
-    /// it sits beside the others instead, so the release's version does not matter.
+    /// which the release must then ship. Behind the omniloader it sits beside the others
+    /// instead.
     pub(super) fn prepare_faster(
         &self,
         release_cache: &Path,

@@ -845,7 +845,7 @@ fn a_custom_set_with_nothing_to_swap_is_refused() {
 }
 
 #[test]
-fn the_faster_build_only_replaces_amds_411() {
+fn the_faster_build_replaces_whatever_upscaler_the_release_shipped() {
     let fx = Fx::new();
     let game = installed(&fx);
     let faster = fx.root.join("faster.dll");
@@ -856,25 +856,22 @@ fn the_faster_build_only_replaces_amds_411() {
         build_pe(TEST_AMD64, Some("4.1.1.2740"), true)
     );
 
-    // The upscaler in the game is no longer AMD's 4.1.1: refused, nothing changes.
+    // A newer FSR in the game (e.g. OptiScaler 0.9.5 ships 4.1.2): replaced all the same.
     put(
         &fx.game_dir.join("amd_fidelityfx_upscaler_dx12.dll"),
-        &pe("4.0.2.0"),
+        &pe("4.1.2.4555"),
     );
-    let err = fx
-        .installer
-        .install_faster_fsr4(&game, &faster)
-        .unwrap_err();
-    assert!(err.to_string().contains("4.0.2.0"), "{err}");
+    fx.installer.install_faster_fsr4(&game, &faster).unwrap();
+    assert_eq!(
+        fs::read(fx.game_dir.join("amd_fidelityfx_upscaler_dx12.dll")).unwrap(),
+        build_pe(TEST_AMD64, Some("4.1.1.2740"), true)
+    );
 }
 
 #[test]
-fn a_faster_build_is_checked_against_the_release_before_anything_is_written() {
+fn a_release_without_the_upscaler_refuses_the_faster_build_before_anything_is_written() {
     let fx = Fx::new();
-    put(
-        &fx.release.join("amd_fidelityfx_upscaler_dx12.dll"),
-        &pe("4.0.2.0"),
-    );
+    fs::remove_file(fx.release.join("amd_fidelityfx_upscaler_dx12.dll")).unwrap();
     let faster = fx.root.join("faster.dll");
     put(&faster, &pe("4.1.1.2740"));
     let mut plan = fx.plan();

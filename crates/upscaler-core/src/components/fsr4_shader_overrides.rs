@@ -192,16 +192,15 @@ pub fn build_name(kind: FasterFsr4Kind, asset_name: Option<&str>) -> String {
     }
 }
 
-/// Why the upscaler OptiScaler installed cannot be replaced, or `None` when it can: the
-/// rewritten shaders are matched to [`REQUIRED_BASE_VERSION`] only.
+/// Why the upscaler OptiScaler installed cannot be replaced, or `None` when it can. The
+/// community build is a complete DLL, so the version OptiScaler shipped does not matter
+/// (OptiScaler-Extras builds replace the same file the same way); only a release without
+/// that file at all is refused.
 pub fn base_mismatch(installed_file_version: Option<&str>) -> Option<String> {
     match installed_file_version {
-        Some(v) if v == REQUIRED_BASE_VERSION => None,
+        Some(_) => None,
         None => Some(format!(
             "This OptiScaler release ships no {DLL_NAME}, and the community FSR 4 builds replace that file."
-        )),
-        Some(v) => Some(format!(
-            "This OptiScaler release ships FSR {v}; the community FSR 4 builds are made from {REQUIRED_BASE_VERSION} only."
         )),
     }
 }
@@ -325,7 +324,7 @@ mod tests {
     #[test]
     fn only_amds_own_411_build_may_be_replaced() {
         assert_eq!(base_mismatch(Some("4.1.1.2740")), None);
-        assert!(base_mismatch(Some("4.1.0.0")).unwrap().contains("4.1.0.0"));
+        assert_eq!(base_mismatch(Some("4.1.2.4555")), None);
         assert!(base_mismatch(None).is_some());
     }
 }
