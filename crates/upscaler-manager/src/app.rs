@@ -4440,7 +4440,9 @@ impl App {
         if !pv.problems.is_empty() {
             note.push(format!("Cannot install yet: {}", pv.problems.join(" ")));
         } else {
-            note.push("Backed up first. Remove puts everything back.".to_string());
+            note.push(
+                "Install backs up the files it replaces, so Remove can put them back.".to_string(),
+            );
         }
         note.extend(pv.conflicts.iter().cloned());
         // The anti-cheat warning has its own band above the button.
