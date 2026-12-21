@@ -27,6 +27,23 @@ fn safe_relative(path: &str) -> bool {
 }
 
 impl Session {
+    /// How many original files the app's backup record for this game lists, or `None` when
+    /// the app holds no finished record (the game was set up without it). A plain read.
+    pub fn backup_record_files(&self, query: &str) -> Option<usize> {
+        let game = self.game(query).ok()?;
+        let store = self.installer.store();
+        let exe_dir = Path::new(&game.executable_path)
+            .parent()
+            .filter(|d| !game.executable_path.is_empty() && !d.as_os_str().is_empty())
+            .map(Path::to_path_buf);
+        exe_dir
+            .into_iter()
+            .chain([PathBuf::from(&game.install_path)])
+            .find_map(|k| store.load_manifest(&k))
+            .filter(|m| m.operation_status.eq_ignore_ascii_case("committed"))
+            .map(|m| m.backed_up_files.len())
+    }
+
     /// The game's health check. See the [module docs](self).
     pub fn doctor(&self, query: &str) -> Result<DoctorReport> {
         let game = self.game(query)?;

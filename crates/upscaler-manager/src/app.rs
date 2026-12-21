@@ -294,7 +294,7 @@ enum ConfirmAction {
     /// Put a swapped file back (the swap button number `.0`).
     Swap(Id),
     /// Install or update the open page's game, though it has anti-cheat.
-    Anyway { play: bool },
+    Anyway { play: bool, repair: bool },
 }
 
 struct ConfirmState {
@@ -316,6 +316,17 @@ fn anyway_label(label: &str) -> Option<&'static str> {
         Some("Update anyway")
     } else {
         None
+    }
+}
+
+/// What the Remove dialog says: `record` is how many original files the backup record
+/// lists, or `None` when the app has no record for the game.
+fn remove_body(record: Option<usize>) -> String {
+    match record {
+        None => "This app has no backup for this game, so only OptiScaler's own files are removed; the game's original files can't be put back.".into(),
+        Some(0) => "Files OptiScaler replaced are put back from the backup.".into(),
+        Some(1) => "1 original file is put back from the backup.".into(),
+        Some(n) => format!("{n} original files are put back from the backup."),
     }
 }
 
@@ -1910,19 +1921,12 @@ impl App {
         let gi = self.page.game;
         let Some(g) = self.games.get(gi) else { return };
         if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
-            let label = self.page_primary();
-            let verb = if label.starts_with("Update") {
+            let verb = if self.page_primary().starts_with("Update") {
                 "Update"
             } else {
                 "Install"
             };
-            let title = format!("{verb} OptiScaler in {}?", g.name);
-            let body = format!(
-                "{} may treat the injected DLL as cheating, and you can be banned in online play. Files OptiScaler replaces are backed up first.",
-                g.anti_cheat_name
-            );
-            let go = format!("{verb} anyway");
-            return self.open_confirm(ConfirmAction::Anyway { play }, title, &body, &go, false);
+            return self.ask_anyway(gi, verb, play, false);
         }
         let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
         let verb = match self.page_primary().as_str() {
@@ -1953,6 +1957,9 @@ impl App {
 
     fn repair(&mut self, gi: usize) {
         let Some(g) = self.games.get(gi) else { return };
+        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+            return self.ask_anyway(gi, "Repair", false, true);
+        }
         let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
         let name = g.name.clone();
         let id = g.id.clone();
@@ -2029,11 +2036,16 @@ impl App {
                 match c.action {
                     ConfirmAction::Remove(g) => self.remove(g),
                     ConfirmAction::Swap(k) => self.run_swap(k, true),
-                    ConfirmAction::Anyway { play } => {
-                        if let Some(g) = self.games.get(self.page.game) {
+                    ConfirmAction::Anyway { play, repair } => {
+                        let gi = self.page.game;
+                        if let Some(g) = self.games.get(gi) {
                             self.anyway_asked.insert(g.id.clone());
                         }
-                        self.install_page(play);
+                        if repair {
+                            self.repair(gi);
+                        } else {
+                            self.install_page(play);
+                        }
                     }
                 }
                 self.sync_focus_after_change();
@@ -2057,12 +2069,25 @@ impl App {
     fn ask_remove(&mut self, gi: usize) {
         let Some(g) = self.games.get(gi) else { return };
         let title = format!("Remove OptiScaler from {}?", g.name);
+        let body = remove_body(self.session.backup_record_files(&g.id));
+        self.open_confirm(ConfirmAction::Remove(gi), title, &body, "Remove", true);
+    }
+
+    /// The once-per-game question before writing OptiScaler into a game with anti-cheat.
+    fn ask_anyway(&mut self, gi: usize, verb: &str, play: bool, repair: bool) {
+        let Some(g) = self.games.get(gi) else { return };
+        let title = format!("{verb} OptiScaler in {}?", g.name);
+        let body = format!(
+            "{} may treat the injected DLL as cheating, and you can be banned in online play. Files OptiScaler replaces are backed up first.",
+            g.anti_cheat_name
+        );
+        let go = format!("{verb} anyway");
         self.open_confirm(
-            ConfirmAction::Remove(gi),
+            ConfirmAction::Anyway { play, repair },
             title,
-            "Files OptiScaler replaced are put back from the backup.",
-            "Remove",
-            true,
+            &body,
+            &go,
+            false,
         );
     }
 
@@ -3973,7 +3998,13 @@ impl App {
             note.push("Backed up first. Remove puts everything back.".to_string());
         }
         note.extend(pv.conflicts.iter().cloned());
-        note.extend(pv.notes.iter().cloned());
+        // The anti-cheat warning has its own band above the button.
+        note.extend(
+            pv.notes
+                .iter()
+                .filter(|n| !n.contains("can get you banned in online play"))
+                .cloned(),
+        );
         (lines.join("\n"), note.join(" "))
     }
 
@@ -4562,6 +4593,23 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_text_follows_the_backup_record() {
+        assert!(remove_body(None).contains("no backup"));
+        assert_eq!(
+            remove_body(Some(0)),
+            "Files OptiScaler replaced are put back from the backup."
+        );
+        assert_eq!(
+            remove_body(Some(1)),
+            "1 original file is put back from the backup."
+        );
+        assert_eq!(
+            remove_body(Some(3)),
+            "3 original files are put back from the backup."
+        );
+    }
 
     #[test]
     fn anti_cheat_games_say_anyway() {
