@@ -2,7 +2,7 @@
 // Gallery view: one big game with the device recipe, and a strip of the others.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { FilterBar } from "filters.slint";
+import { FilterRow } from "filters.slint";
 import { GameItem, TagItem, Recipe, MenuItem, ResultData } from "types.slint";
 import { ResultBanner } from "results.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card } from "widgets.slint";
@@ -63,7 +63,9 @@ export component Gallery inherits Rectangle {
     }
     // Strip geometry. Covers are 2:3, like the pictures. `lead` is room above the biggest
     // tile for its ring and shadow; `edge` the same at the sides.
-    property <length> tile-h: Theme.s(176px);
+    // The strip keeps a minimum height: it shrinks a little when the window is short or the
+    // text is large, and the hero above it gives way first.
+    property <length> tile-h: min(Theme.s(176px), max(Theme.s(100px), root.height * 0.27));
     property <length> tile-w: self.tile-h * 2 / 3;
     property <length> pitch: self.tile-w + 16px;
     property <length> lead: Theme.focus-pad;
@@ -77,7 +79,15 @@ export component Gallery inherits Rectangle {
     changed target-x => {
         strip.content-x = self.target-x;
     }
-    property <length> cover-h: clamp(root.height - (root.strip-h - 14px) - 150px, Theme.s(300px), Theme.s(620px));
+    property <length> cover-h: clamp(root.height - (root.strip-h - 14px) - 150px, Theme.s(120px), Theme.s(620px));
+    // What the hero has left once the strip, the filter row and the paddings are placed, less
+    // room for a result banner when one shows. The hero's details drop out in steps as it
+    // shrinks: the recipe's second line, the tags, the recipe card, the runtime label. The
+    // title and the buttons always stay; the title takes one line when it is tight, never more
+    // than two.
+    property <length> hero-room: root.height - (root.strip-h + Theme.control-m + 12px + Theme.space-3 + Theme.space-4) - (Theme.space-5 + Theme.space-3) - (root.result.kind != 0 ? Theme.s(124px) : 0px);
+    property <length> title-size: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
+    property <int> title-lines: root.hero-room >= Theme.s(400px) ? 2 : 1;
 
     VerticalLayout {
         if root.empty: Rectangle {
@@ -98,7 +108,7 @@ export component Gallery inherits Rectangle {
             Rectangle {
               horizontal-stretch: 1;
               // The text never runs under the filter row: the hero is at least as tall as it.
-              min-height: hero-text.preferred-height;
+              min-height: Theme.s(140px);
               hero-text := VerticalLayout {
                 width: parent.width;
                 height: parent.height;
@@ -106,7 +116,7 @@ export component Gallery inherits Rectangle {
                 spacing: Theme.s(16px);
                 x: (1 - root.settle) * -28px;
                 opacity: root.arrive;
-                HorizontalLayout {
+                if root.hero-room >= Theme.s(180px): HorizontalLayout {
                     spacing: Theme.space-2;
                     alignment: start;
                     MonoLabel {
@@ -126,12 +136,14 @@ export component Gallery inherits Rectangle {
                     wrap: word-wrap;
                     font-family: Theme.sans;
                     font-weight: 600;
-                    font-size: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
+                    font-size: root.title-size;
+                    max-height: root.title-lines * root.title-size * 1.3;
+                    overflow: elide;
                     letter-spacing: -0.5px;
                     color: Theme.text;
                     accessible-role: text;
                 }
-                HorizontalLayout {
+                if root.hero-room >= Theme.s(300px): HorizontalLayout {
                     spacing: Theme.space-2;
                     alignment: start;
                     for tg in root.tags: Tag {
@@ -139,7 +151,7 @@ export component Gallery inherits Rectangle {
                         kind: tg.kind;
                     }
                 }
-                Card {
+                if root.hero-room >= Theme.s(240px): Card {
                     horizontal-stretch: 1;
                     accessible-role: text;
                     accessible-label: root.recipe.title + ". " + root.recipe.line + ". " + root.recipe.detail;
@@ -155,7 +167,7 @@ export component Gallery inherits Rectangle {
                         font-size: Theme.title-s;
                         color: Theme.text;
                     }
-                    Text {
+                    if root.hero-room >= Theme.s(320px): Text {
                         text: root.recipe.detail;
                         wrap: word-wrap;
                         font-family: Theme.sans;
@@ -275,8 +287,9 @@ export component Gallery inherits Rectangle {
                 Rectangle {
                     min-width: 16px;
                 }
-                FilterBar {
+                FilterRow {
                     horizontal-stretch: 1;
+                    at-end: true;
                     search-placeholder: root.search-placeholder;
                     search <=> root.search;
                     store-label: root.store-label;

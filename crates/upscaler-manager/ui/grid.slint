@@ -2,7 +2,7 @@
 // Grid view: cover tiles with a side panel for the selected game.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { FilterBar } from "filters.slint";
+import { FilterRow } from "filters.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, Recipe, ResultData } from "types.slint";
 import { ResultBanner, BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Card } from "widgets.slint";
@@ -56,18 +56,14 @@ export component Grid inherits Rectangle {
             padding-left: Theme.space-1;
             padding-right: Theme.space-1;
             spacing: Theme.space-1;
-            // The filter row scrolls sideways when the window is narrower than it, so the row
-            // never pushes the side panel out of the window.
-            filter-strip := RevealFlick {
-                group: 12;
-                margin: 40px;
-                height: Theme.s(38px) + 12px;
-                content-width: fb.width + 2 * root.edge;
-                fb := FilterBar {
-                    x: root.edge;
-                    y: 6px;
-                    width: max(filter-strip.width - 2 * root.edge, self.preferred-width);
-                    height: Theme.control-m;
+            // The filter row scrolls sideways when the pane is narrower than it, so it never
+            // pushes the side panel out of the window; Update all stays in view beside it.
+            HorizontalLayout {
+                padding-left: root.edge;
+                padding-right: root.edge;
+                spacing: Theme.space-4;
+                FilterRow {
+                    horizontal-stretch: 1;
                     search-placeholder: root.search-placeholder;
                     search <=> root.search;
                     store-label: root.store-label;
@@ -76,13 +72,13 @@ export component Grid inherits Rectangle {
                     installed-only: root.installed-only;
                     updates-only: root.updates-only;
                     updates-label: root.updates-label;
-                    Rectangle { }
+                }
+                VerticalLayout {
+                    alignment: center;
                     Btn {
                         nav-id: Ids.update-all;
-                        group: 12;
                         text: root.update-all-label;
                         disabled: !root.update-all-enabled;
-                        y: (parent.height - self.height) / 2;
                         pad: 14px;
                     }
                 }
@@ -169,6 +165,26 @@ export component Grid inherits Rectangle {
             VerticalLayout {
                 padding: 22px;
                 spacing: Theme.space-3;
+                // Everything about the game scrolls together; the result, the main button and
+                // Customise stay at the bottom. Each picker keeps its own height.
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: Theme.s(120px);
+                    scroller := RevealFlick {
+                        group: 7;
+                        // Room round the content so a focused picker's ring is not cut.
+                        x: -Theme.space-2;
+                        width: parent.width + 2 * Theme.space-2;
+                        height: parent.height;
+                        content-height: fcol.preferred-height + 2 * Theme.space-2;
+                        content-width: self.width;
+                        fcol := VerticalLayout {
+                            x: Theme.space-2;
+                            y: Theme.space-2;
+                            width: parent.width - 2 * Theme.space-2;
+                            height: self.preferred-height;
+                            spacing: Theme.space-3;
+                            alignment: start;
                 MonoLabel {
                     raw: root.sel.runtime;
                 }
@@ -208,15 +224,6 @@ export component Grid inherits Rectangle {
                         color: Theme.text;
                     }
                 }
-                RevealFlick {
-                    group: 7;
-                    content-height: fcol.preferred-height + 8px;
-                    fcol := VerticalLayout {
-                        y: 0px;
-                        height: self.preferred-height;
-                        spacing: Theme.space-3;
-                        alignment: start;
-                        width: parent.width - 4px;
                 for r[i] in root.rows: VerticalLayout {
                     spacing: Theme.space-1;
                     Text {
@@ -280,6 +287,14 @@ export component Grid inherits Rectangle {
                         color: Theme.muted;
                     }
                 }
+                        }
+                    }
+                    // A soft edge where more is hidden below.
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: Theme.s(28px);
+                        opacity: scroller.content-y > scroller.height - scroller.content-height + 2px ? 1 : 0;
+                        background: @linear-gradient(0deg, Theme.panel 20%, Theme.panel.with-alpha(0) 100%);
                     }
                 }
                 if root.result.kind != 0: ResultBanner {

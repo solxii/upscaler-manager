@@ -2,7 +2,7 @@
 // List view: a table with one row per game and a split action button.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { FilterBar } from "filters.slint";
+import { FilterRow } from "filters.slint";
 import { GameItem, MenuItem } from "types.slint";
 import { BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover } from "widgets.slint";
@@ -44,49 +44,68 @@ export component ListView inherits Rectangle {
     in property <bool> updates-only;
     in property <string> updates-label;
     property <length> row-h: Theme.s(56px);
+    // Three looks, by width (the text size scales the limits too). Wide: every column. Compact
+    // (under about 1100px): Store and the versions fold into a second line under the name.
+    // Narrow: the "FSR 4 from" column goes as well, so the Action column always fits.
+    property <bool> compact: root.width < Theme.s(1130px);
+    property <bool> narrow: root.width < Theme.s(900px);
+    // Column limits. Name and the versions take spare room (the versions twice as much, up to
+    // a cap); the rest keep one width. Action is wide enough for the button plus a gap on each
+    // side, so a Status badge never touches it.
     property <length> w-check: 44px;
-    property <length> w-store: Theme.s(130px);
-    property <length> w-has: Theme.s(180px);
+    property <length> w-name: root.narrow ? Theme.s(150px) : root.compact ? Theme.s(190px) : Theme.s(190px);
+    property <length> w-store: Theme.s(100px);
+    property <length> w-has: Theme.s(160px);
+    property <length> w-has-max: Theme.s(560px);
     property <length> w-opti: Theme.s(120px);
-    property <length> w-fsr: Theme.s(150px);
-    property <length> w-status: Theme.s(120px);
-    property <length> w-action: Theme.s(150px);
+    property <length> w-fsr: Theme.s(148px);
+    property <length> w-status: Theme.s(140px);
+    property <length> btn-w: Theme.s(110px) + 28px;
+    property <length> w-action: root.btn-w + 28px;
+    property <length> side: root.narrow ? Theme.space-4 : 28px;
 
     VerticalLayout {
         padding: Theme.space-4;
-        padding-left: 28px;
-        padding-right: 28px;
-        spacing: Theme.space-4;
-        FilterBar {
-            search-placeholder: root.search-placeholder;
-            search <=> root.search;
-            store-label: root.store-label;
-            hide-anticheat: root.hide-anticheat;
-            hide-noup: root.hide-noup;
-            installed-only: root.installed-only;
-            updates-only: root.updates-only;
-            updates-label: root.updates-label;
-            Btn {
-                nav-id: Ids.list-sort;
-                text: root.sort-label;
-                y: (parent.height - self.height) / 2;
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: Theme.space-3;
+        HorizontalLayout {
+            spacing: Theme.space-4;
+            FilterRow {
+                horizontal-stretch: 1;
+                search-placeholder: root.search-placeholder;
+                search <=> root.search;
+                store-label: root.store-label;
+                hide-anticheat: root.hide-anticheat;
+                hide-noup: root.hide-noup;
+                installed-only: root.installed-only;
+                updates-only: root.updates-only;
+                updates-label: root.updates-label;
+                Btn {
+                    nav-id: Ids.list-sort;
+                    group: 12;
+                    text: root.sort-label;
+                    y: (Theme.control-m - Theme.control-s) / 2;
+                }
+                Btn {
+                    nav-id: Ids.list-selected;
+                    group: 12;
+                    text: root.selected-label;
+                    kind: 2;
+                    disabled: root.selected-label == "None selected";
+                    description: "Clear the selection";
+                    y: (Theme.control-m - Theme.control-s) / 2;
+                }
             }
-            Btn {
-                nav-id: Ids.list-selected;
-                text: root.selected-label;
-                kind: 2;
-                disabled: root.selected-label == "None selected";
-                description: "Clear the selection";
-                y: (parent.height - self.height) / 2;
-            }
-            Rectangle { }
-            Btn {
-                nav-id: Ids.list-update;
-                text: root.update-label;
-                kind: 1;
-                pad: 14px;
-                disabled: !root.update-enabled;
-                y: (parent.height - self.height) / 2;
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    nav-id: Ids.list-update;
+                    text: root.update-label;
+                    kind: 1;
+                    pad: 14px;
+                    disabled: !root.update-enabled;
+                }
             }
         }
         if root.bulk-text != "": BulkStrip {
@@ -102,27 +121,82 @@ export component ListView inherits Rectangle {
             clip: true;
             accessible-role: table;
             accessible-label: "Games";
-            VerticalLayout {
+            Rectangle {
                 // Header
                 Rectangle {
                     height: Theme.control-m;
+                    y: 0px;
+                    width: parent.width;
                     HorizontalLayout {
                         Rectangle {
                             width: root.w-check;
                         }
-                        for h[i] in ["Game", "Store", "In the game", "OptiScaler", "FSR 4 from", "Status"]: Rectangle {
-                            min-width: i == 0 ? 220px : i == 1 ? root.w-store : i == 2 ? root.w-has : i == 3 ? root.w-opti : i == 4 ? root.w-fsr : root.w-status;
-                            max-width: i == 0 ? 10000px : i == 1 ? root.w-store : i == 2 ? root.w-has : i == 3 ? root.w-opti : i == 4 ? root.w-fsr : root.w-status;
-                            horizontal-stretch: i == 0 ? 1 : 0;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: root.w-name;
+                            preferred-width: root.w-name;
                             MonoLabel {
                                 x: 14px;
-                                raw: h;
+                                raw: "Game";
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if !root.compact: Rectangle {
+                            min-width: root.w-store;
+                            max-width: root.w-store;
+                            MonoLabel {
+                                x: 14px;
+                                raw: "Store";
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if !root.compact: Rectangle {
+                            horizontal-stretch: 2;
+                            min-width: root.w-has;
+                            preferred-width: root.w-has;
+                            max-width: root.w-has-max;
+                            MonoLabel {
+                                x: 14px;
+                                raw: "In the game";
                                 font-size: Theme.text-s;
                                 vertical-alignment: center;
                             }
                         }
                         Rectangle {
-                            width: root.w-action;
+                            min-width: root.w-opti;
+                            max-width: root.w-opti;
+                            MonoLabel {
+                                x: 14px;
+                                raw: "OptiScaler";
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if !root.narrow: Rectangle {
+                            min-width: root.w-fsr;
+                            max-width: root.w-fsr;
+                            MonoLabel {
+                                x: 14px;
+                                raw: "FSR 4 from";
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            min-width: root.w-status;
+                            max-width: root.w-status;
+                            MonoLabel {
+                                x: 14px;
+                                raw: "Status";
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            min-width: root.w-action;
+                            max-width: root.w-action;
                             MonoLabel {
                                 x: 0;
                                 width: parent.width - 14px;
@@ -141,7 +215,12 @@ export component ListView inherits Rectangle {
                 }
                 RevealFlick {
                     group: 3;
-                    content-height: root.games.length * root.row-h + (root.menu-open ? 330px : 0px);
+                    y: Theme.control-m;
+                    width: parent.width;
+                    // The rows scroll in exactly what the header leaves.
+                    height: parent.height - Theme.control-m;
+                    // Room under the last row for its focus ring.
+                    content-height: root.games.length * root.row-h + Theme.focus-pad + (root.menu-open ? 330px : 0px);
                     for g[i] in root.games: Rectangle {
                         y: i * root.row-h;
                         height: root.row-h;
@@ -174,18 +253,31 @@ export component ListView inherits Rectangle {
                         HorizontalLayout {
                             Rectangle {
                                 width: root.w-check;
-                                NavItem {
+                                // The tick box's control spans the whole cell: a bigger target for
+                                // a finger, and scrolling to it brings the whole row into view
+                                // (its focus ring is drawn round the box, not round the cell).
+                                cb := NavItem {
                                     nav-id: 2000 + i * 4;
                                     label: "Select " + g.name;
                                     group: 3;
                                     checkable: true;
                                     checked: g.checked;
-                                    width: 24px;
-                                    height: 24px;
-                                    x: 14px;
-                                    y: (parent.height - self.height) / 2;
-                                    ring-gap: 1px;
+                                    x: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    ring-width: 0px;
                                     Rectangle {
+                                        x: 11px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 30px;
+                                        height: 30px;
+                                        border-radius: Theme.radius + 3px;
+                                        border-width: cb.lit ? Theme.focus-width : 0px;
+                                        border-color: Theme.focus;
+                                    }
+                                    Rectangle {
+                                        x: 18px;
+                                        y: (parent.height - self.height) / 2;
                                         width: 16px;
                                         height: 16px;
                                         border-radius: Theme.radius;
@@ -204,7 +296,8 @@ export component ListView inherits Rectangle {
                                 label: "Open " + g.name;
                                 group: 3;
                                 horizontal-stretch: 1;
-                                min-width: 220px;
+                                min-width: root.w-name;
+                                preferred-width: root.w-name;
                                 height: parent.height;
                                 ring-width: 0px;
                                 background: self.hovered && !self.lit ? Theme.surface-2 : transparent;
@@ -220,39 +313,56 @@ export component ListView inherits Rectangle {
                                         has-source: g.has-cover;
                                         title: "";
                                     }
-                                    Text {
-                                        text: g.name;
-                                        font-family: Theme.sans;
-                                        font-weight: 600;
-                                        font-size: Theme.text-l;
-                                        color: Theme.text;
-                                        vertical-alignment: center;
-                                        overflow: elide;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: g.name;
+                                            font-family: Theme.sans;
+                                            font-weight: 600;
+                                            font-size: Theme.text-l;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if root.compact: Text {
+                                            text: g.store + " \u{00B7} " + g.has;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-s;
+                                            color: Theme.muted;
+                                            overflow: elide;
+                                        }
                                     }
                                 }
                             }
-                            Cell {
-                                width: root.w-store;
+                            if !root.compact: Cell {
+                                min-width: root.w-store;
+                                max-width: root.w-store;
                                 text: g.store;
                             }
-                            Cell {
-                                width: root.w-has;
+                            if !root.compact: Cell {
+                                horizontal-stretch: 2;
+                                min-width: root.w-has;
+                                preferred-width: root.w-has;
+                                max-width: root.w-has-max;
                                 text: g.has;
                                 mono: true;
                                 tint: Theme.text-2;
                             }
                             Cell {
-                                width: root.w-opti;
+                                min-width: root.w-opti;
+                                max-width: root.w-opti;
                                 text: g.opti;
                                 mono: true;
                                 tint: Theme.text-2;
                             }
-                            Cell {
-                                width: root.w-fsr;
+                            if !root.narrow: Cell {
+                                min-width: root.w-fsr;
+                                max-width: root.w-fsr;
                                 text: g.fsr;
                             }
                             Rectangle {
-                                width: root.w-status;
+                                min-width: root.w-status;
+                                max-width: root.w-status;
                                 Badge {
                                     x: 14px;
                                     y: (parent.height - self.height) / 2;
@@ -264,11 +374,12 @@ export component ListView inherits Rectangle {
                                 }
                             }
                             Rectangle {
-                                width: root.w-action;
+                                min-width: root.w-action;
+                                max-width: root.w-action;
                                 Rectangle {
                                     x: parent.width - self.width - 14px;
                                     y: (parent.height - self.height) / 2;
-                                    width: Theme.s(110px) + 28px;
+                                    width: root.btn-w;
                                     height: Theme.control-s;
                                     border-width: 1px;
                                     border-color: Theme.border;

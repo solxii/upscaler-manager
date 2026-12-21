@@ -2873,7 +2873,7 @@ impl App {
         verbs_for(has("Install"), has("Update"), has("Reinstall"))
     }
 
-    /// "Install on 2 games", "Update 3 games", "Install or reinstall 4 games".
+    /// "Install 2", "Update 3", "Reinstall 1".
     fn bulk_label(&self, picked: &[usize]) -> String {
         label_for(&self.bulk_verbs(picked), picked.len())
     }
@@ -5079,13 +5079,12 @@ fn verbs_for(install: bool, update: bool, reinstall: bool) -> String {
     .into()
 }
 
-/// The list button's text for `n` ticked games.
+/// The list button's text for `n` ticked games: the first verb and the count ("Install 3",
+/// "Update 2"). Short enough to stay whole in a narrow window; the confirmation says it all.
 fn label_for(verbs: &str, n: usize) -> String {
-    let games = format!("{n} game{}", if n == 1 { "" } else { "s" });
-    match verbs {
+    match verbs.split(" or ").next().unwrap_or("") {
         "" => "Tick games to install".into(),
-        "Install" => format!("Install on {games}"),
-        v => format!("{v} {games}"),
+        v => format!("{v} {n}"),
     }
 }
 
@@ -5148,26 +5147,11 @@ mod tests {
             label_for(&verbs_for(false, false, false), 0),
             "Tick games to install"
         );
-        assert_eq!(
-            label_for(&verbs_for(true, false, false), 2),
-            "Install on 2 games"
-        );
-        assert_eq!(
-            label_for(&verbs_for(true, false, false), 1),
-            "Install on 1 game"
-        );
-        assert_eq!(
-            label_for(&verbs_for(false, true, false), 3),
-            "Update 3 games"
-        );
-        assert_eq!(
-            label_for(&verbs_for(false, false, true), 1),
-            "Reinstall 1 game"
-        );
-        assert_eq!(
-            label_for(&verbs_for(true, false, true), 4),
-            "Install or reinstall 4 games"
-        );
+        assert_eq!(label_for(&verbs_for(true, false, false), 2), "Install 2");
+        assert_eq!(label_for(&verbs_for(false, true, false), 3), "Update 3");
+        assert_eq!(label_for(&verbs_for(false, false, true), 1), "Reinstall 1");
+        assert_eq!(label_for(&verbs_for(true, false, true), 4), "Install 4");
+        assert_eq!(label_for(&verbs_for(false, true, true), 5), "Update 5");
         assert_eq!(verbs_for(true, true, true), "Install or reinstall");
     }
 

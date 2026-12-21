@@ -3,7 +3,7 @@
 // actions after them (they go to the right).
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Btn, SearchField } from "widgets.slint";
+import { Btn, SearchField, RevealFlick } from "widgets.slint";
 
 export component FilterBar inherits HorizontalLayout {
     in property <string> search-placeholder;
@@ -14,7 +14,10 @@ export component FilterBar inherits HorizontalLayout {
     in property <bool> installed-only;
     in property <bool> updates-only;
     in property <string> updates-label;
+    // Pack to the right edge when there is room to spare (the gallery), else to the left.
+    in property <bool> at-end;
     spacing: Theme.space-2;
+    alignment: root.at-end ? LayoutAlignment.end : LayoutAlignment.start;
     SearchField {
         nav-id: Ids.search;
         group: 12;
@@ -70,4 +73,64 @@ export component FilterBar inherits HorizontalLayout {
         y: (parent.height - self.height) / 2;
     }
     @children
+}
+
+// The one filter row, the same in Gallery, Grid and List. It never pushes anything off the
+// window: when it is wider than its room the chips scroll sideways (keyboard focus and L2/R2
+// bring a chip into view) and a soft fade shows which edge is cut. A view's own action goes
+// next to it, outside the scroll (`pinned`), so it is always in view. @children are extra
+// chips that scroll with the rest.
+export component FilterRow inherits Rectangle {
+    in property <string> search-placeholder;
+    in-out property <string> search;
+    in property <string> store-label;
+    in property <bool> hide-anticheat;
+    in property <bool> hide-noup;
+    in property <bool> installed-only;
+    in property <bool> updates-only;
+    in property <string> updates-label;
+    in property <bool> at-end;
+    // Room kept round the chips so a focused one is not cut by the scroll area.
+    property <length> pad: Theme.space-2;
+    property <length> vpad: 6px;
+    height: Theme.control-m + 2 * self.vpad;
+    min-width: Theme.s(120px);
+    flick := RevealFlick {
+        group: 12;
+        margin: 40px;
+        x: -root.pad;
+        width: root.width + 2 * root.pad;
+        height: root.height;
+        content-width: fb.width + 2 * root.pad;
+        content-height: self.height;
+        fb := FilterBar {
+            x: root.pad;
+            y: root.vpad;
+            width: max(root.width, self.preferred-width);
+            height: Theme.control-m;
+            search-placeholder: root.search-placeholder;
+            search <=> root.search;
+            store-label: root.store-label;
+            hide-anticheat: root.hide-anticheat;
+            hide-noup: root.hide-noup;
+            installed-only: root.installed-only;
+            updates-only: root.updates-only;
+            updates-label: root.updates-label;
+            at-end: root.at-end;
+            @children
+        }
+    }
+    // Edge fades, only where chips are cut.
+    Rectangle {
+        x: -root.pad;
+        width: Theme.s(32px);
+        opacity: flick.content-x < -2px ? 1 : 0;
+        background: @linear-gradient(90deg, Theme.bg 20%, Theme.bg.with-alpha(0) 100%);
+    }
+    Rectangle {
+        x: root.width + root.pad - self.width;
+        width: Theme.s(32px);
+        opacity: flick.content-x > flick.width - flick.content-width + 2px ? 1 : 0;
+        background: @linear-gradient(270deg, Theme.bg 20%, Theme.bg.with-alpha(0) 100%);
+    }
 }
