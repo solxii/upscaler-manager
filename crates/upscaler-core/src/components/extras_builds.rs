@@ -1,10 +1,13 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-//! Names and orders the FSR 4 INT8 builds from the OptiScaler-Extras releases. Their tags
+//! Orders the FSR 4 INT8 builds from the OptiScaler-Extras releases. Their tags
 //! read `FSR_4.1.2_Lite_RX7000_Lossy`, `FSR_4.1.1b`, `FSR_4.0.0`: the tag says which
-//! version, which variant and which GPU family a build is for, so the list is labelled,
-//! filtered and sorted from it. Pure; nothing here reads the network.
+//! version, which variant and which GPU family a build is for, so the list is filtered
+//! and sorted from it. A build is shown under its tag, as published. Pure; nothing here reads the network.
 
 use crate::gpu::RadeonGeneration;
+
+/// The source's own name.
+pub const REPO_NAME: &str = "OptiScaler-Extras";
 
 /// The Radeon family a build is cut for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,20 +27,11 @@ impl RxFamily {
             _ => None,
         }
     }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Rx7000 => "RX 7000",
-            Self::Rx6000 => "RX 6000",
-        }
-    }
 }
 
 /// What a release tag says about its build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtrasBuild {
-    /// "FSR 4.1.2 Lite, lossy (RX 7000)": read from the tag.
-    pub label: String,
     pub family: Option<RxFamily>,
     /// True for the version the community source also carries.
     pub in_community_source: bool,
@@ -64,33 +58,19 @@ pub fn describe(tag: &str) -> ExtrasBuild {
         None => (version, ""),
     };
     let nums = parse_nums(digits);
-    let (mut lite, mut lossy, mut exact, mut family) = (false, false, false, None);
+    let (mut lite, mut lossy, mut family) = (false, false, None);
     for p in parts {
         match p.to_ascii_lowercase().as_str() {
             "lite" => lite = true,
             "lossy" => lossy = true,
-            "exact" => exact = true,
             "rx7000" => family = Some(RxFamily::Rx7000),
             "rx6000" => family = Some(RxFamily::Rx6000),
             _ => {}
         }
     }
-    let mut label = format!("FSR {version}");
-    if lite {
-        label.push_str(" Lite");
-    }
-    if lossy {
-        label.push_str(", lossy");
-    } else if exact {
-        label.push_str(", exact");
-    }
-    if let Some(f) = family {
-        label.push_str(&format!(" ({})", f.name()));
-    }
     let in_community_source =
         nums.starts_with(&parse_nums(super::fsr4_shader_overrides::COMMUNITY_VERSION));
     ExtrasBuild {
-        label,
         family,
         in_community_source,
         sort: (
@@ -157,23 +137,6 @@ mod tests {
 
     fn tags() -> Vec<String> {
         TAGS.iter().map(|t| t.to_string()).collect()
-    }
-
-    #[test]
-    fn labels_read_from_the_tag() {
-        for (tag, label) in [
-            (
-                "FSR_4.1.2_Lite_RX7000_Lossy",
-                "FSR 4.1.2 Lite, lossy (RX 7000)",
-            ),
-            ("FSR_4.1.2_RX6000_Exact", "FSR 4.1.2, exact (RX 6000)"),
-            ("FSR_4.1.1_Lite_Exact", "FSR 4.1.1 Lite, exact"),
-            ("FSR_4.1.1", "FSR 4.1.1"),
-            ("FSR_4.1.1b", "FSR 4.1.1b"),
-            ("FSR_4.0.0", "FSR 4.0.0"),
-        ] {
-            assert_eq!(describe(tag).label, label, "{tag}");
-        }
     }
 
     #[test]

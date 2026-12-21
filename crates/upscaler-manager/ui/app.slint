@@ -67,6 +67,10 @@ export component AppWindow inherits Window {
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
+    // The top bar menu that offers an app update, and the dot that points at it.
+    in property <[MenuItem]> app-menu;
+    in property <bool> app-menu-open;
+    in property <bool> app-update-dot;
     in property <bool> update-ready;
     in property <string> search-placeholder;
     in-out property <string> search;
@@ -153,7 +157,7 @@ export component AppWindow inherits Window {
             accept
         }
         // Under everything: a click that lands on no control closes an open menu.
-        if root.menu-open || Pop.open: TouchArea {
+        if root.menu-open || root.app-menu-open || Pop.open: TouchArea {
             clicked => {
                 Nav.dismiss();
             }
@@ -197,6 +201,7 @@ export component AppWindow inherits Window {
                     section: root.section;
                     device: root.device;
                     show-hints: true;
+                    update-dot: root.app-update-dot;
                 }
                 // While it leaves, nothing in it can be pressed.
                 if root.screen != 0: TouchArea { }
@@ -359,6 +364,13 @@ export component AppWindow inherits Window {
         PopMenu {
             win-w: root.width;
             win-h: root.height;
+        }
+        ActionMenu {
+            open: root.app-menu-open;
+            label: "App update";
+            x: root.width - self.width - 14px;
+            y: Theme.s(62px) - 6px;
+            items: root.app-menu;
         }
         Toast {
             t: root.toast;

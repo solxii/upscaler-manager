@@ -49,7 +49,7 @@ export component PopMenu inherits ActionMenu {
     in property <length> win-h;
     open: Pop.open;
     items: Pop.items;
-    accessible-label: Pop.label;
+    label: Pop.label;
     width: clamp(Pop.aw, Theme.s(300px), Theme.s(480px));
     x: clamp(Pop.ax + (Pop.right-edge ? Pop.aw - self.width : 0px), 8px, root.win-w - self.width - 8px);
     y: Pop.ay + Pop.ah + 6px + self.height > root.win-h - 8px && Pop.ay - self.height - 6px > 8px ? Pop.ay - self.height - 6px : Pop.ay + Pop.ah + 6px;

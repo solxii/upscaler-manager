@@ -163,6 +163,35 @@ pub fn overlay_label(generation: RadeonGeneration, kind: FasterFsr4Kind) -> Stri
     format!("{version}-{pass}-{family}-cyboman")
 }
 
+/// The FSR version in a release archive's name: `4.1.2` from
+/// `fsr4.1.2-cyboman-rx7000-2026-11-22.7z`, `4.1.1` from `fsr4.1.1-cyboman.zip`.
+pub fn asset_version(asset_name: &str) -> Option<String> {
+    let rest = asset_name
+        .get(..3)
+        .filter(|p| p.eq_ignore_ascii_case("fsr"))?;
+    let rest = &asset_name[rest.len()..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    let v = rest[..end].trim_matches('.');
+    (v.contains('.')).then(|| v.to_string())
+}
+
+/// The build's name as the project names it: the folder it sits in inside the release
+/// archive (`4.1.2l-lossy`), with the archive's FSR version in front where the folder does
+/// not carry one (`exact` in `fsr4.1.2-cyboman-rx7000-2026-11-22.7z` is `4.1.2-exact`).
+/// Without the archive's name, the folder alone.
+pub fn build_name(kind: FasterFsr4Kind, asset_name: Option<&str>) -> String {
+    let folder = kind.folder();
+    if folder.starts_with(|c: char| c.is_ascii_digit()) {
+        return folder.to_string();
+    }
+    match asset_name.and_then(asset_version) {
+        Some(v) => format!("{v}-{folder}"),
+        None => folder.to_string(),
+    }
+}
+
 /// Why the upscaler OptiScaler installed cannot be replaced, or `None` when it can: the
 /// rewritten shaders are matched to [`REQUIRED_BASE_VERSION`] only.
 pub fn base_mismatch(installed_file_version: Option<&str>) -> Option<String> {
@@ -181,6 +210,32 @@ pub fn base_mismatch(installed_file_version: Option<&str>) -> Option<String> {
 mod tests {
     use super::*;
     use RadeonGeneration::*;
+
+    #[test]
+    fn build_names_come_from_the_archive_and_its_folders() {
+        let a = "fsr4.1.2-cyboman-rx7000-2026-11-22.7z";
+        assert_eq!(asset_version(a).as_deref(), Some("4.1.2"));
+        assert_eq!(
+            asset_version("fsr4.1.1-igpu-cyboman.zip").as_deref(),
+            Some("4.1.1")
+        );
+        assert_eq!(asset_version("readme.txt"), None);
+        let names: Vec<String> = FasterFsr4Kind::ALL
+            .iter()
+            .map(|k| build_name(*k, Some(a)))
+            .collect();
+        assert_eq!(
+            names,
+            ["4.1.2-exact", "4.1.2-lossy", "4.1.2l-exact", "4.1.2l-lossy"]
+        );
+        // The older archive says 4.1.1, and its names follow.
+        assert_eq!(
+            build_name(FasterFsr4Kind::Lossy, Some("fsr4.1.1-cyboman.zip")),
+            "4.1.1-lossy"
+        );
+        // No listing yet: the folder alone, never a guess.
+        assert_eq!(build_name(FasterFsr4Kind::Exact, None), "exact");
+    }
 
     #[test]
     fn each_gpu_family_gets_its_own_archive() {

@@ -834,6 +834,7 @@ export component Layer inherits Rectangle {
 export component ActionMenu inherits Rectangle {
     in property <[MenuItem]> items;
     in property <bool> open: true;
+    in property <string> label: "Main action";
     out property <bool> alive: root.open || root.t > 0;
     property <[MenuItem]> shown;
     property <float> t: 0;
@@ -872,13 +873,13 @@ export component ActionMenu inherits Rectangle {
     opacity: root.t;
     transform-scale: 0.96 + 0.04 * root.t;
     width: 320px;
-    height: col.preferred-height + 12px;
+    height: col.preferred-height;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border-2;
     border-radius: Theme.radius;
     accessible-role: list;
-    accessible-label: "Main action";
+    accessible-label: root.label;
     col := VerticalLayout {
         padding: 6px;
         spacing: 2px;
@@ -897,7 +898,7 @@ export component ActionMenu inherits Rectangle {
                 nav-id: it.id;
                 label: it.label;
                 description: it.hint;
-                height: Theme.s(46px);
+                height: it.hint == "" ? Theme.s(34px) : Theme.s(46px);
                 border-radius: Theme.radius;
                 background: it.on || self.hovered ? Theme.selected : transparent;
                 as-row: true;
@@ -1033,6 +1034,8 @@ export component Card inherits Rectangle {
 // marks the current one. Callers set `nav-id`, `group`, `label` and may change `height`.
 export component PickerRow inherits NavItem {
     in property <bool> picked;
+    // One of several that can be ticked together: a box with a tick, not a bare tick.
+    in property <bool> boxed;
     checkable: true;
     checked: root.picked;
     height: Theme.control-s;
@@ -1047,7 +1050,21 @@ export component PickerRow inherits NavItem {
         spacing: Theme.space-2;
         Rectangle {
             width: 22px;
-            if root.picked: CheckMark {
+            if root.boxed: Rectangle {
+                width: 16px;
+                height: 16px;
+                x: 1px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                border-width: root.picked ? 0px : 1.5px;
+                border-color: Theme.control-border;
+                background: root.picked ? Theme.rust : transparent;
+                if root.picked: CheckMark {
+                    size: 12px;
+                    tint: Theme.on-accent;
+                }
+            }
+            if !root.boxed && root.picked: CheckMark {
                 size: 12px;
             }
         }

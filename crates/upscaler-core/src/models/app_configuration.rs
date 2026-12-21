@@ -212,6 +212,10 @@ pub struct AppConfiguration {
     /// New in the Rust app; only written when it is not Stable.
     #[serde(skip_serializing_if = "UpdateChannel::is_stable")]
     pub update_channel: UpdateChannel,
+    /// The app update version the person chose to stop being told about. A newer version
+    /// shows again. New in the Rust app; only written when set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dismissed_app_update: Option<String>,
     /// List component releases (OptiScaler, fakenvapi, ...) from GitHub on its own.
     /// When off, the lists come from the local caches until the user asks. New in the
     /// Rust app, on by default.
@@ -321,6 +325,7 @@ impl Default for AppConfiguration {
             swap_repository_downloads: true,
             check_app_updates: true,
             update_channel: UpdateChannel::Stable,
+            dismissed_app_update: None,
             check_component_releases: true,
             download_cover_art: true,
             source_opti_scaler_extras: true,
@@ -372,6 +377,11 @@ pub struct InstallRecipe {
     /// lets the app choose for the machine.
     #[serde(rename = "FSR4Source", skip_serializing_if = "Option::is_none")]
     pub fsr4_source: Option<String>,
+    /// With `fsr4_source` "omni" (several builds, switchable in-game): the builds it loads,
+    /// by id ("optiscaler", "faster:lossy", "extras:FSR_4.1.1b"...). Null with "omni" is
+    /// every build on offer, which is what "omni" meant before the builds could be chosen.
+    #[serde(rename = "FSR4Builds", skip_serializing_if = "Option::is_none")]
+    pub fsr4_builds: Option<Vec<String>>,
     /// An OptiScaler.ini profile by name; null keeps OptiScaler's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
@@ -396,6 +406,7 @@ impl AppConfiguration {
                 .clone()
                 .filter(|v| !v.is_empty() && v != "auto"),
             fsr4_source: None,
+            fsr4_builds: None,
             profile: Some(self.default_profile_name.clone())
                 .filter(|p| p != Self::DEFAULT_PROFILE_NAME),
             upscaler: None,
@@ -625,4 +636,37 @@ pub struct CustomFsr4DllInfo {
     pub imported_at_utc: Option<String>,
     /// All DLLs in this package. Empty for legacy single-file imports.
     pub files: Vec<CustomDllFileEntry>,
+}
+
+#[cfg(test)]
+mod recipe_tests {
+    use super::*;
+
+    #[test]
+    fn a_recipe_from_before_builds_could_be_chosen_still_loads() {
+        // "omni" then meant every build: the list is simply absent.
+        let old = r#"{"Name":"Handheld","FSR4Source":"omni","Profile":"Handheld"}"#;
+        let r: InstallRecipe = serde_json::from_str(old).unwrap();
+        assert_eq!(r.fsr4_source.as_deref(), Some("omni"));
+        assert_eq!(r.fsr4_builds, None);
+        // And it is written back the way it was, with no list invented.
+        assert!(!serde_json::to_string(&r).unwrap().contains("FSR4Builds"));
+        let c: AppConfiguration =
+            serde_json::from_str(r#"{"Recipes":[{"Name":"Old","FSR4Source":"optiscaler"}]}"#)
+                .unwrap();
+        assert_eq!(c.recipes[0].fsr4_builds, None);
+    }
+
+    #[test]
+    fn the_chosen_builds_round_trip() {
+        let r = InstallRecipe {
+            name: "Several".into(),
+            fsr4_source: Some("omni".into()),
+            fsr4_builds: Some(vec!["optiscaler".into(), "extras:FSR_4.1.1b".into()]),
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(text.contains(r#""FSR4Builds":["optiscaler","extras:FSR_4.1.1b"]"#));
+        assert_eq!(serde_json::from_str::<InstallRecipe>(&text).unwrap(), r);
+    }
 }

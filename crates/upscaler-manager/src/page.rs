@@ -6,15 +6,32 @@ use upscaler_core::components::upscaler_choice::{self, Choice};
 use upscaler_core::gpu::{GpuInfo, GpuVendor};
 use upscaler_core::session::{
     AmdDriverInfo, BackendKind, Channel, DoctorReport, DriverRef, FasterKind, GameInfo,
-    InstallPreviewReport, InstallRequest, ModelKind, OmniBuildOption, SpoofKind, VersionEntry,
+    IMPORTED_DLLS, InstallPreviewReport, InstallRequest, ModelKind, OPTISCALER_OWN,
+    OmniBuildOption, SpoofKind, VersionEntry,
 };
 
 /// Where FSR 4 comes from, one row of the "FSR 4 from" picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
+    /// The name the source publishes it under.
     pub label: String,
+    /// What the source itself says about it, or empty.
     pub sub: String,
+    /// The heading it is listed under: "OptiScaler's own", "Your AMD driver files",
+    /// "Your imported DLLs", or a third-party source by name.
+    pub group: String,
     pub kind: SourceKind,
+}
+
+impl Source {
+    /// The one way a source is named outside the picker: in the recipe line, the list
+    /// column and the grid pane.
+    pub fn full(&self) -> String {
+        match self.kind {
+            SourceKind::OptiScaler => self.label.clone(),
+            _ => format!("{} \u{B7} {}", self.label, self.group),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,8 +45,8 @@ pub enum SourceKind {
     Custom,
     /// Imported AMD driver files, by driver version.
     Driver(String),
-    /// Several builds behind the omniloader.
-    Omni,
+    /// One build of the omniloader's list, by build id (only in the several-builds list).
+    Build(String),
 }
 
 impl SourceKind {
@@ -44,10 +61,13 @@ impl SourceKind {
             SourceKind::Extras(v) => format!("extras:{v}"),
             SourceKind::Custom => "custom".into(),
             SourceKind::Driver(v) => format!("driver:{v}"),
-            SourceKind::Omni => "omni".into(),
+            SourceKind::Build(id) => id.clone(),
         }
     }
 }
+
+/// The name `config.json` keeps for "several builds, switchable in-game".
+pub const OMNI_KEY: &str = "omni";
 
 /// The Advanced rows, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +94,14 @@ pub struct AdvDef {
 /// What the session offers on this machine, loaded once after the scan.
 #[derive(Debug, Clone)]
 pub struct Options {
+    /// The single-choice list.
     pub sources: Vec<Source>,
+    /// The several-builds list: every build the omniloader could load, each on its own.
+    pub multi: Vec<Source>,
+    /// The omniloader is in this build of the app and there is more than one build to load.
+    pub omni_available: bool,
+    /// What a quick install loads when it is several builds, as positions in `multi`.
+    pub default_omni: Option<Vec<usize>>,
     /// What a quick install uses: the person's choice from Settings, else `auto_source`.
     pub default_source: usize,
     /// What the app would pick for this machine.
@@ -86,8 +113,6 @@ pub struct Options {
     /// The upscaler a quick install picks, by position in `upscalers`.
     pub default_upscaler: usize,
     pub drivers: Vec<AmdDriverInfo>,
-    /// Every build the omniloader could load, by id.
-    pub omni_ids: Vec<String>,
     pub adv: Vec<AdvDef>,
     /// Non-default OptiScaler.ini profiles, by name (`adv` option n + 1 is `profiles[n]`).
     pub profiles: Vec<String>,
@@ -103,18 +128,16 @@ impl Options {
     /// advanced switch at its default.
     pub fn basic(gpu: Option<&GpuInfo>) -> Self {
         let mut o = Options {
-            sources: vec![Source {
-                label: "OptiScaler\u{2019}s own".into(),
-                sub: "as it ships".into(),
-                kind: SourceKind::OptiScaler,
-            }],
+            sources: vec![optiscaler_own()],
+            multi: Vec::new(),
+            omni_available: false,
+            default_omni: None,
             default_source: 0,
             auto_source: 0,
             default_version: None,
             default_profile: 0,
             default_upscaler: 0,
             drivers: Vec::new(),
-            omni_ids: Vec::new(),
             adv: Vec::new(),
             profiles: Vec::new(),
             upscalers: upscaler_choice::available_for(vendor_name(gpu)),
@@ -125,7 +148,8 @@ impl Options {
         o
     }
 
-    /// The pickers from the session's build options.
+    /// The pickers from the session's build options. Every name is the one the build's
+    /// source gives it; the lists only group them.
     pub fn from_session(
         builds: &[OmniBuildOption],
         drivers: Vec<AmdDriverInfo>,
@@ -136,94 +160,72 @@ impl Options {
         nukem_cached: bool,
     ) -> Self {
         let mut sources: Vec<Source> = Vec::new();
-        let mut seen_custom = false;
+        let mut multi: Vec<Source> = Vec::new();
+        let mut customs: Vec<&str> = Vec::new();
         for b in builds {
-            let (kind, label, sub) = match b.id.split_once(':').unwrap_or((b.id.as_str(), "")) {
-                ("optiscaler", _) => (
-                    SourceKind::OptiScaler,
-                    "OptiScaler\u{2019}s own".to_string(),
-                    "as it ships".to_string(),
-                ),
-                ("faster", "lossy") => (
-                    SourceKind::Faster(FasterKind::Lossy),
-                    "Community FSR 4, lossy".to_string(),
-                    "faster again, a slightly different picture".to_string(),
-                ),
-                ("faster", "lite-exact") => (
-                    SourceKind::Faster(FasterKind::LiteExact),
-                    "Community FSR 4 Lite".to_string(),
-                    "for slower GPUs, AMD\u{2019}s Lite picture".to_string(),
-                ),
-                ("faster", "lite-lossy") => (
-                    SourceKind::Faster(FasterKind::LiteLossy),
-                    "Community FSR 4 Lite, lossy".to_string(),
-                    "for slower GPUs, the most speed".to_string(),
-                ),
-                ("faster", _) => (
-                    SourceKind::Faster(FasterKind::Exact),
-                    "Community FSR 4".to_string(),
-                    "AMD\u{2019}s picture, faster than AMD\u{2019}s file".to_string(),
-                ),
-                ("extras", v) => (
-                    SourceKind::Extras(v.to_string()),
-                    b.label.clone(),
-                    b.note
-                        .clone()
-                        .unwrap_or_else(|| "community build".to_string()),
-                ),
-                ("custom", _) => {
-                    if seen_custom {
-                        continue;
-                    }
-                    seen_custom = true;
-                    (
-                        SourceKind::Custom,
-                        "Your custom DLLs".to_string(),
-                        "imported".to_string(),
-                    )
-                }
-                ("driver", v) => (
-                    SourceKind::Driver(v.to_string()),
-                    "AMD driver files".to_string(),
-                    drivers
-                        .iter()
-                        .find(|d| d.version == v)
-                        .and_then(|d| {
-                            d.fsr_versions
-                                .first()
-                                .map(|f| format!("FSR {f} \u{B7} {v}"))
-                        })
-                        .unwrap_or_else(|| v.to_string()),
-                ),
+            let (source, value) = b.id.split_once(':').unwrap_or((b.id.as_str(), ""));
+            let kind = match source {
+                "optiscaler" => SourceKind::OptiScaler,
+                "faster" => SourceKind::Faster(FasterKind::from_id(value)),
+                "extras" => SourceKind::Extras(value.to_string()),
+                "custom" => SourceKind::Custom,
+                "driver" => SourceKind::Driver(value.to_string()),
                 _ => continue,
             };
-            sources.push(Source { label, sub, kind });
-        }
-        // The list has room for nineteen rows, the last for "Several builds"; when there
-        // are more, the oldest extras builds are the ones left off.
-        while sources.len() > 18 {
-            match sources
-                .iter()
-                .rposition(|s| matches!(s.kind, SourceKind::Extras(_)))
-            {
-                Some(i) => sources.remove(i),
-                None => break,
+            let sub = match kind {
+                SourceKind::OptiScaler => "as it ships".to_string(),
+                _ => b.note.clone().unwrap_or_default(),
             };
-        }
-        sources.truncate(18);
-        if omni_available && sources.len() > 1 {
-            sources.push(Source {
-                label: "Several builds, switchable in-game".into(),
-                sub: "experimental".into(),
-                kind: SourceKind::Omni,
+            let one = Source {
+                label: b.label.clone(),
+                sub,
+                group: b.group.clone(),
+                kind: kind.clone(),
+            };
+            multi.push(Source {
+                kind: SourceKind::Build(b.id.clone()),
+                ..one.clone()
             });
+            if kind == SourceKind::Custom {
+                customs.push(&b.label);
+                continue;
+            }
+            sources.push(one);
+        }
+        // "Install" lays every imported DLL over the release, so they are one row.
+        if !customs.is_empty() {
+            let at = sources
+                .iter()
+                .position(|s| matches!(s.kind, SourceKind::Driver(_)))
+                .unwrap_or(sources.len());
+            sources.insert(
+                at,
+                Source {
+                    label: customs.join(", "),
+                    sub: String::new(),
+                    group: IMPORTED_DLLS.into(),
+                    kind: SourceKind::Custom,
+                },
+            );
+        }
+        // The lists have room for 38 rows; when there are more, the oldest extras builds
+        // are the ones left off.
+        for list in [&mut sources, &mut multi] {
+            while list.len() > MAX_SOURCES {
+                let extras = |s: &Source| match &s.kind {
+                    SourceKind::Extras(_) => true,
+                    SourceKind::Build(id) => id.starts_with("extras:"),
+                    _ => false,
+                };
+                match list.iter().rposition(extras) {
+                    Some(i) => list.remove(i),
+                    None => break,
+                };
+            }
+            list.truncate(MAX_SOURCES);
         }
         if sources.is_empty() {
-            sources.push(Source {
-                label: "OptiScaler\u{2019}s own".into(),
-                sub: "as it ships".into(),
-                kind: SourceKind::OptiScaler,
-            });
+            sources.push(optiscaler_own());
         }
         // Linux has no AMD driver store for OptiScaler to find its files in, so imported
         // driver files are the default there; otherwise OptiScaler's own.
@@ -242,6 +244,9 @@ impl Options {
         .unwrap_or(0);
         let adv = advanced_rows(&profiles);
         Options {
+            omni_available: omni_available && multi.len() > 1,
+            multi,
+            default_omni: None,
             sources,
             default_source,
             auto_source: default_source,
@@ -249,7 +254,6 @@ impl Options {
             default_profile: 0,
             default_upscaler: 0,
             drivers,
-            omni_ids: builds.iter().map(|b| b.id.clone()).collect(),
             adv,
             profiles,
             upscalers: upscaler_choice::available_for(vendor_name(gpu)),
@@ -257,7 +261,87 @@ impl Options {
             fsr4_build: None,
         }
     }
+
+    /// Positions in `multi` of the builds with these ids, those no longer on offer left out.
+    pub fn multi_positions(&self, ids: &[String]) -> Vec<usize> {
+        self.multi
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(&s.kind, SourceKind::Build(id) if ids.contains(id)))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The build ids of these positions in `multi`.
+    pub fn multi_ids(&self, picks: &[usize]) -> Vec<String> {
+        picks
+            .iter()
+            .filter_map(|&i| self.multi.get(i))
+            .map(|s| s.kind.key())
+            .collect()
+    }
+
+    /// The several-builds default a recipe asks for: its own builds, or, for an "omni"
+    /// recipe from before the builds could be chosen, every build on offer. `None`: the
+    /// recipe is not several builds, or none of its builds is on offer any more.
+    pub fn omni_default(
+        &self,
+        source: Option<&str>,
+        builds: Option<&[String]>,
+    ) -> Option<Vec<usize>> {
+        if source != Some(OMNI_KEY) || !self.omni_available {
+            return None;
+        }
+        let picks = match builds {
+            Some(ids) => self.multi_positions(ids),
+            None => (0..self.multi.len()).collect(),
+        };
+        (!picks.is_empty()).then_some(picks)
+    }
+
+    /// Where one single choice sits in the several-builds list: the build itself, or, for
+    /// the imported DLLs, each of them.
+    pub fn picks_for(&self, source: Option<&Source>) -> Vec<usize> {
+        let Some(source) = source else {
+            return Vec::new();
+        };
+        let wanted = |id: &str| match &source.kind {
+            SourceKind::Custom => id.starts_with("custom:"),
+            kind => kind.key() == id,
+        };
+        self.multi
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(&s.kind, SourceKind::Build(id) if wanted(id)))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The several-builds row's summary: the names, in the order they load.
+    pub fn picks_summary(&self, picks: &[usize]) -> String {
+        let names: Vec<&str> = picks
+            .iter()
+            .filter_map(|&i| self.multi.get(i))
+            .map(|s| s.label.as_str())
+            .collect();
+        format!("Several builds: {}", names.join(", "))
+    }
 }
+
+/// OptiScaler's own files, the first choice of the list.
+fn optiscaler_own() -> Source {
+    Source {
+        label: OPTISCALER_OWN.into(),
+        sub: "as it ships".into(),
+        group: OPTISCALER_OWN.into(),
+        kind: SourceKind::OptiScaler,
+    }
+}
+
+/// Rows a list holds (the focus ids for them are `ids::SOURCE` and the 40 after).
+pub const MAX_SOURCES: usize = 38;
+/// Focus ids reserved from `ids::SOURCE`.
+pub const SOURCE_IDS: i32 = 40;
 
 fn vendor_name(gpu: Option<&GpuInfo>) -> Option<&'static str> {
     match gpu.map(|g| g.vendor) {
@@ -340,6 +424,10 @@ pub struct Page {
     pub up: usize,
     pub src_open: bool,
     pub src: usize,
+    /// "Several builds, switchable in-game" is on: the choice is `picks` of `Options::multi`.
+    pub omni: bool,
+    /// Positions in `Options::multi`, in the order they load; never empty while `omni`.
+    pub picks: Vec<usize>,
     pub adv_open: bool,
     pub adv: Vec<usize>,
     pub dirty: bool,
@@ -367,6 +455,8 @@ impl Page {
             up: opts.default_upscaler,
             src_open: false,
             src: opts.default_source,
+            omni: opts.default_omni.is_some(),
+            picks: opts.default_omni.clone().unwrap_or_default(),
             adv_open: false,
             adv: opts
                 .adv
@@ -387,6 +477,55 @@ impl Page {
         }
     }
 
+    /// The list the picker shows: every build with ticks, or the single choices.
+    pub fn shown_sources<'a>(&self, opts: &'a Options) -> &'a [Source] {
+        if self.omni {
+            &opts.multi
+        } else {
+            &opts.sources
+        }
+    }
+
+    /// The "FSR 4 from" row's value.
+    pub fn source_name(&self, opts: &Options) -> String {
+        if self.omni && !self.picks.is_empty() {
+            opts.picks_summary(&self.picks)
+        } else {
+            opts.sources
+                .get(self.src)
+                .map(Source::full)
+                .unwrap_or_default()
+        }
+    }
+
+    /// The switch under the list. Turning it on starts from what was chosen; at least one
+    /// build stays ticked.
+    pub fn toggle_omni(&mut self, opts: &Options) {
+        self.omni = !self.omni;
+        if self.omni {
+            self.picks = opts.picks_for(opts.sources.get(self.src));
+            if self.picks.is_empty() {
+                self.picks = vec![0];
+            }
+        }
+    }
+
+    /// Ticks or unticks row `i` of the several-builds list. False when nothing changed: no
+    /// such row, or it is the last one ticked.
+    pub fn toggle_pick(&mut self, i: usize, opts: &Options) -> bool {
+        if i >= opts.multi.len() {
+            return false;
+        }
+        match self.picks.iter().position(|&p| p == i) {
+            Some(at) if self.picks.len() > 1 => {
+                self.picks.remove(at);
+            }
+            Some(_) => return false,
+            None => self.picks.push(i),
+        }
+        true
+    }
+
     /// Escape or B with a picker open: closes one picker and says which row opened it, so
     /// the focus can go back there. The one that holds the focus goes first.
     pub fn close_picker(&mut self, focus: crate::nav::Id) -> Option<crate::nav::Id> {
@@ -394,7 +533,8 @@ impl Page {
         let (v, s, a) = (self.ver_open, self.src_open, self.adv_open);
         let in_ver = (ids::CHIP..ids::CHIP + 4).contains(&focus)
             || (ids::VERSION..ids::VERSION + 10).contains(&focus);
-        let in_src = (ids::SOURCE..ids::SOURCE + 16).contains(&focus);
+        let in_src =
+            (ids::SOURCE..ids::SOURCE + SOURCE_IDS).contains(&focus) || focus == ids::OMNI_TOGGLE;
         let in_adv = (ids::ADV..ids::ADV + 16).contains(&focus);
         let pick = if v && in_ver {
             0
@@ -483,7 +623,12 @@ impl Page {
             upscaler: self.choice(opts).id.to_string(),
             ..Default::default()
         };
-        apply_source(&mut r, opts.sources.get(self.src), opts);
+        if self.omni && opts.omni_available && !self.picks.is_empty() {
+            r.backend = BackendKind::Omniloader;
+            r.omni_builds = opts.multi_ids(&self.picks);
+        } else {
+            apply_source(&mut r, opts.sources.get(self.src), opts);
+        }
         // FSR 4 rows that are hidden because FSR does not run are not sent.
         if self.show_fsr(opts) {
             r.fsr4_model = [
@@ -535,10 +680,8 @@ fn apply_source(r: &mut InstallRequest, source: Option<&Source>, opts: &Options)
                 })
                 .collect();
         }
-        SourceKind::Omni => {
-            r.backend = BackendKind::Omniloader;
-            r.omni_builds = opts.omni_ids.clone();
-        }
+        // Only in the several-builds list, which the request takes from the page.
+        SourceKind::Build(_) => {}
     }
 }
 
@@ -643,19 +786,44 @@ mod tests {
         assert_eq!(p.close_picker(ids::VER_ROW), None);
     }
 
-    fn builds() -> Vec<OmniBuildOption> {
-        let b = |id: &str| OmniBuildOption {
+    fn build(id: &str, label: &str, group: &str, note: Option<&str>) -> OmniBuildOption {
+        OmniBuildOption {
             id: id.into(),
-            label: id.into(),
-            note: None,
-        };
+            label: label.into(),
+            group: group.into(),
+            note: note.map(str::to_string),
+        }
+    }
+
+    fn builds() -> Vec<OmniBuildOption> {
         vec![
-            b("optiscaler"),
-            b("faster:exact"),
-            b("extras:4.1.2"),
-            b("custom:a.dll"),
-            b("custom:b.dll"),
-            b("driver:25.9.1"),
+            build(
+                "optiscaler",
+                "OptiScaler\u{2019}s own",
+                "OptiScaler\u{2019}s own",
+                None,
+            ),
+            build(
+                "faster:exact",
+                "4.1.2-exact",
+                "fsr4-shader-performance-overrides",
+                Some("fsr4.1.2-cyboman-rx7000-2026-11-22.7z"),
+            ),
+            build(
+                "faster:lite-lossy",
+                "4.1.2l-lossy",
+                "fsr4-shader-performance-overrides",
+                Some("fsr4.1.2-cyboman-rx7000-2026-11-22.7z"),
+            ),
+            build("extras:FSR_4.1.1b", "FSR_4.1.1b", "OptiScaler-Extras", None),
+            build("custom:a.dll", "a.dll", "Your imported DLLs", None),
+            build("custom:b.dll", "b.dll", "Your imported DLLs", None),
+            build(
+                "driver:25.9.1",
+                "FSR 4.1.2 (25.9.1)",
+                "Your AMD driver files",
+                None,
+            ),
         ]
     }
 
@@ -685,15 +853,122 @@ mod tests {
     }
 
     #[test]
-    fn customs_are_one_row_and_omni_comes_last() {
+    fn rows_carry_the_names_their_sources_publish_and_are_grouped_by_source() {
+        let o = opts(true);
+        let named: Vec<(&str, &str)> = o
+            .sources
+            .iter()
+            .map(|s| (s.label.as_str(), s.group.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("OptiScaler\u{2019}s own", "OptiScaler\u{2019}s own"),
+                ("4.1.2-exact", "fsr4-shader-performance-overrides"),
+                ("4.1.2l-lossy", "fsr4-shader-performance-overrides"),
+                ("FSR_4.1.1b", "OptiScaler-Extras"),
+                ("a.dll, b.dll", "Your imported DLLs"),
+                ("FSR 4.1.2 (25.9.1)", "Your AMD driver files"),
+            ]
+        );
+        // The source's own words, nothing of ours, except for OptiScaler's own files.
+        assert_eq!(o.sources[1].sub, "fsr4.1.2-cyboman-rx7000-2026-11-22.7z");
+        assert_eq!(o.sources[3].sub, "");
+        assert_eq!(o.sources[3].full(), "FSR_4.1.1b \u{B7} OptiScaler-Extras");
+        assert_eq!(o.sources[0].full(), "OptiScaler\u{2019}s own");
+    }
+
+    #[test]
+    fn imported_dlls_are_one_row_alone_and_one_row_each_in_several_builds() {
         let o = opts(true);
         let kinds: Vec<_> = o.sources.iter().map(|s| s.kind.clone()).collect();
         assert_eq!(
             kinds.iter().filter(|k| **k == SourceKind::Custom).count(),
             1
         );
-        assert_eq!(kinds.last(), Some(&SourceKind::Omni));
-        assert_eq!(o.omni_ids.len(), 6);
+        assert_eq!(o.multi.len(), 7);
+        assert!(o.omni_available);
+        assert!(!opts_without_omni().omni_available);
+    }
+
+    fn opts_without_omni() -> Options {
+        Options::from_session(&builds(), drivers(), vec![], false, false, None, false)
+    }
+
+    fn pick_ids(o: &Options, p: &Page) -> Vec<String> {
+        o.multi_ids(&p.picks)
+    }
+
+    #[test]
+    fn several_builds_are_chosen_from_the_list_and_install_exactly_those() {
+        let o = opts(false);
+        let mut p = Page::new(0, &o);
+        assert!(!p.omni);
+        assert_eq!(p.request("g", None, &o).backend, BackendKind::Default);
+        // Turning it on starts from what was chosen (OptiScaler's own here).
+        p.toggle_omni(&o);
+        assert_eq!(pick_ids(&o, &p), ["optiscaler"]);
+        // The last tick cannot be removed.
+        assert!(!p.toggle_pick(0, &o));
+        assert!(p.toggle_pick(3, &o));
+        assert!(p.toggle_pick(2, &o));
+        assert_eq!(
+            pick_ids(&o, &p),
+            ["optiscaler", "extras:FSR_4.1.1b", "faster:lite-lossy"]
+        );
+        let r = p.request("g", None, &o);
+        assert_eq!(r.backend, BackendKind::Omniloader);
+        assert_eq!(r.omni_builds, pick_ids(&o, &p));
+        assert!(p.toggle_pick(0, &o));
+        assert_eq!(
+            p.request("g", None, &o).omni_builds,
+            ["extras:FSR_4.1.1b", "faster:lite-lossy"]
+        );
+        assert!(!p.toggle_pick(99, &o));
+        // The summary names them as their sources do.
+        assert_eq!(
+            p.source_name(&o),
+            "Several builds: FSR_4.1.1b, 4.1.2l-lossy"
+        );
+        // Off again: the single choice is back.
+        p.toggle_omni(&o);
+        assert_eq!(p.request("g", None, &o).backend, BackendKind::Default);
+    }
+
+    #[test]
+    fn imported_dlls_tick_one_by_one_in_several_builds() {
+        let o = opts(false);
+        let mut p = Page::new(0, &o);
+        p.src = o
+            .sources
+            .iter()
+            .position(|s| s.kind == SourceKind::Custom)
+            .unwrap();
+        p.toggle_omni(&o);
+        assert_eq!(pick_ids(&o, &p), ["custom:a.dll", "custom:b.dll"]);
+    }
+
+    #[test]
+    fn a_recipe_brings_its_builds_and_an_older_one_brings_all() {
+        let o = opts(false);
+        let ids = vec!["faster:exact".to_string(), "driver:25.9.1".to_string()];
+        let picks = o.omni_default(Some("omni"), Some(&ids)).unwrap();
+        assert_eq!(o.multi_ids(&picks), ids);
+        // Written before the builds could be chosen: all of them, as it then meant.
+        let all = o.omni_default(Some("omni"), None).unwrap();
+        assert_eq!(all.len(), o.multi.len());
+        // Builds that are gone are dropped; none left means not several builds.
+        let gone = vec!["extras:FSR_9".to_string()];
+        assert_eq!(o.omni_default(Some("omni"), Some(&gone)), None);
+        assert_eq!(o.omni_default(Some("optiscaler"), Some(&ids)), None);
+        assert_eq!(o.omni_default(None, None), None);
+        assert_eq!(opts_without_omni().omni_default(Some("omni"), None), None);
+        // A page opened with it on starts with those ticked.
+        let mut o2 = o.clone();
+        o2.default_omni = Some(picks);
+        let p = Page::new(0, &o2);
+        assert!(p.omni);
+        assert_eq!(p.request("g", None, &o2).omni_builds, ids);
     }
 
     #[test]
@@ -719,24 +994,17 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        let mut b = vec![OmniBuildOption {
-            id: "optiscaler".into(),
-            label: "x".into(),
-            note: None,
-        }];
+        let mut b = vec![build("optiscaler", "x", "x", None)];
         for t in extras_builds::offered(&tags, upscaler_core::gpu::RadeonGeneration::Unknown, false)
         {
-            b.push(OmniBuildOption {
-                id: format!("extras:{t}"),
-                label: extras_builds::describe(&t).label,
-                note: Some("n".into()),
-            });
+            b.push(build(
+                &format!("extras:{t}"),
+                &t,
+                "OptiScaler-Extras",
+                Some("n"),
+            ));
         }
-        b.push(OmniBuildOption {
-            id: "driver:25.9.1".into(),
-            label: "d".into(),
-            note: None,
-        });
+        b.push(build("driver:25.9.1", "d", "Your AMD driver files", None));
         let o = Options::from_session(&b, drivers(), vec![], true, true, None, false);
         let extras = o
             .sources
@@ -744,16 +1012,19 @@ mod tests {
             .filter(|s| matches!(s.kind, SourceKind::Extras(_)))
             .count();
         assert_eq!(extras, 16);
+        // Each one is named by its tag, as published.
+        assert!(
+            o.sources
+                .iter()
+                .any(|s| s.label == "FSR_4.1.2_Lite_RX7000_Lossy")
+        );
         assert!(
             o.sources
                 .iter()
                 .any(|s| matches!(s.kind, SourceKind::Driver(_)))
         );
-        assert_eq!(
-            o.sources.last().map(|s| s.kind.clone()),
-            Some(SourceKind::Omni)
-        );
-        assert!(o.sources.len() <= 19);
+        assert!(o.sources.len() <= MAX_SOURCES);
+        assert_eq!(o.multi.len(), 18);
     }
 
     #[test]
@@ -794,7 +1065,7 @@ mod tests {
         let r = p.request("steam:1", Some("0.9.5"), &o);
         assert_eq!(r.version.as_deref(), Some("0.9.4"));
         assert_eq!(r.backend, BackendKind::Int8);
-        assert_eq!(r.int8_version.as_deref(), Some("4.1.2"));
+        assert_eq!(r.int8_version.as_deref(), Some("FSR_4.1.1b"));
         assert_eq!(r.fsr4_model, ModelKind::Int8Lite);
         assert!(r.add_fakenvapi && !r.add_nukem_fg);
         assert_eq!(r.spoof, SpoofKind::Optipatcher);

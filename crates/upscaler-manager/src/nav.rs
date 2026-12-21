@@ -68,9 +68,12 @@ pub mod ids {
     pub const UP_PREV: Id = 421;
     pub const UP_NEXT: Id = 422;
     pub const SRC_ROW: Id = 430;
-    /// FSR 4 source items: SOURCE + 0..19.
-    pub const SOURCE: Id = 431;
+    /// "Several builds, switchable in-game", under the FSR 4 list.
+    pub const OMNI_TOGGLE: Id = 423;
+    // 431 to 449 were the FSR 4 source items; they moved to SOURCE so the list can be longer.
     pub const ADV_ROW: Id = 450;
+    /// FSR 4 source items, single or several: SOURCE + 0..40.
+    pub const SOURCE: Id = 950;
     /// Advanced rows: ADV + 0..
     pub const ADV: Id = 460;
     pub const GAME_MAIN: Id = 500;
@@ -116,6 +119,10 @@ pub mod ids {
     /// The small yes-or-no dialog.
     pub const CONFIRM_CANCEL: Id = 740;
     pub const CONFIRM_GO: Id = 741;
+    /// The top bar menu that offers an app update: Update, Hide this notice, Settings.
+    pub const APP_MENU_UPDATE: Id = 750;
+    pub const APP_MENU_HIDE: Id = 751;
+    pub const APP_MENU_SETTINGS: Id = 752;
     /// Recipes in the confirmation's picker: BULK_PICK + 0..7.
     pub const BULK_PICK: Id = 730;
     /// "Each game's own recipe" in the confirmation's picker.
@@ -456,6 +463,7 @@ mod tests {
             ("UP_PREV", ids::UP_PREV),
             ("UP_NEXT", ids::UP_NEXT),
             ("SRC_ROW", ids::SRC_ROW),
+            ("OMNI_TOGGLE", ids::OMNI_TOGGLE),
             ("ADV_ROW", ids::ADV_ROW),
             ("GAME_MAIN", ids::GAME_MAIN),
             ("GAME_DROP", ids::GAME_DROP),
@@ -482,6 +490,9 @@ mod tests {
             ("BULK_STOP", ids::BULK_STOP),
             ("CONFIRM_CANCEL", ids::CONFIRM_CANCEL),
             ("CONFIRM_GO", ids::CONFIRM_GO),
+            ("APP_MENU_UPDATE", ids::APP_MENU_UPDATE),
+            ("APP_MENU_HIDE", ids::APP_MENU_HIDE),
+            ("APP_MENU_SETTINGS", ids::APP_MENU_SETTINGS),
             ("SET_IMPORT_AMD", ids::SET_IMPORT),
             ("SET_IMPORT_NUKEM", ids::SET_IMPORT + 1),
             ("SET_IMPORT_CUSTOM", ids::SET_IMPORT + 2),

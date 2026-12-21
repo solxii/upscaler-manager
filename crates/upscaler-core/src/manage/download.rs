@@ -660,6 +660,13 @@ impl ComponentManager {
         }
     }
 
+    /// The listing kept from the last time GitHub was asked; never goes out.
+    pub fn fsr4_overrides_kept_releases(&self) -> Vec<Fsr4Release> {
+        fs::read_to_string(self.fsr4_overrides_listing_file())
+            .map(|t| parse_releases(&t))
+            .unwrap_or_default()
+    }
+
     /// Picks the newest release carrying the zip for `asset_name`, downloads it, checks it
     /// and returns the path of the DLL in it. Checked three ways before it is handed on:
     /// against the SHA-256 GitHub publishes for the asset, as a 64-bit Windows DLL, and as

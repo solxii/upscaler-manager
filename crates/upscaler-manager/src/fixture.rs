@@ -301,11 +301,20 @@ pub fn enter_fake_home(home: &Path, welcome: bool) -> std::io::Result<()> {
         }
     }
     seed_release_cache()?;
+    seed_fsr4_sources()?;
     // Nothing in the pictures may depend on, or wait for, the network.
     fs::write(
         upscaler_core::paths::config_file(),
         format!(
-            r#"{{"CheckAppUpdates":false,"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"WelcomeShown":{}}}"#,
+            r#"{{"CheckAppUpdates":{},{}"CheckComponentReleases":false,"DownloadCoverArt":false,"SwapRepositoryDownloads":false,"SourceFsr4ShaderOverrides":true,"WelcomeShown":{}}}"#,
+            // The made-up update (see `app_update`) never touches the network.
+            app_update().is_some(),
+            // A testing build is only offered on the Testing channel.
+            if app_update().is_some_and(|u| u.latest_is_testing) {
+                r#""UpdateChannel":"Testing","#
+            } else {
+                ""
+            },
             !welcome
         ),
     )
@@ -344,6 +353,54 @@ fn seed_release_cache() -> std::io::Result<()> {
         root.join("optiscaler_releases_cache.json"),
         serde_json::to_vec_pretty(&cache).unwrap_or_default(),
     )
+}
+
+/// What the FSR 4 sources list, so the picker has builds to name without the network: the
+/// Extras releases (tags as that repo publishes them), the shader overrides project's
+/// release list, and one imported AMD driver file. The driver file is a made-up stand-in
+/// carrying only a version table, never a real AMD binary.
+fn seed_fsr4_sources() -> std::io::Result<()> {
+    use upscaler_core::models::{ExtrasReleaseEntry, ExtrasReleasesCache};
+    let root: PathBuf = upscaler_core::paths::root();
+    let tags = [
+        "FSR_4.1.2_RX7000_Exact",
+        "FSR_4.1.2_Lite_RX7000_Lossy",
+        "FSR_4.1.2_Lite_RX7000_Exact",
+        "FSR_4.1.2_Full_RX7000_Lossy",
+        "FSR_4.1.1b",
+        "FSR_4.1.1_Lite_Lossy",
+        "FSR_4.1.1_Lite_Exact",
+        "FSR_4.1.1",
+        "FSR_4.0.2d",
+        "FSR_4.0.0",
+    ];
+    let cache = ExtrasReleasesCache {
+        last_updated: IsoDateTime::utc_now(),
+        releases: tags
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ExtrasReleaseEntry {
+                version: (*t).into(),
+                is_latest: i == 0,
+                ..Default::default()
+            })
+            .collect(),
+    };
+    fs::write(
+        root.join("extras_cache.json"),
+        serde_json::to_vec_pretty(&cache).unwrap_or_default(),
+    )?;
+    fs::write(
+        root.join("fsr4_overrides_releases.json"),
+        r#"[{"tag_name":"dll-2026-11-22","draft":false,"assets":[
+{"name":"fsr4.1.2-cyboman-rx7000-2026-11-22.7z","browser_download_url":"https://example.invalid/a.7z"},
+{"name":"fsr4.1.2-cyboman-rx6000-2026-11-22.7z","browser_download_url":"https://example.invalid/b.7z"}]}]"#,
+    )?;
+    let dir = root.join("Cache/AmdDriverFiles/2.4.0.4370");
+    fs::create_dir_all(&dir)?;
+    let mut table = pe("2.4.0.4370");
+    table.extend_from_slice(b"\0\x004.1.2\0\x004.0.2\0");
+    fs::write(dir.join("amdxcffx64.dll"), table)
 }
 
 /// The session for the pictures: this machine's scanners, but a fixed GPU, since a build
@@ -404,4 +461,22 @@ pub fn slow_job(
         std::thread::sleep(std::time::Duration::from_millis(900));
     }
     Ok(())
+}
+
+/// `--fixture-update`: pretends a newer testing build exists (`--fixture-update-stable` a
+/// newer release), so the top bar dot, its menu and the Settings text can be shown without
+/// the network.
+pub fn app_update() -> Option<upscaler_core::session::AppUpdateInfo> {
+    let stable = std::env::args().any(|a| a == "--fixture-update-stable");
+    if !stable && !std::env::args().any(|a| a == "--fixture-update") {
+        return None;
+    }
+    Some(upscaler_core::session::AppUpdateInfo {
+        current_version: crate::app::app_version().into(),
+        latest_version: Some(if stable { "0.99.0" } else { "0.99.0-test.7" }.into()),
+        update_available: true,
+        latest_is_testing: !stable,
+        releases_url: String::new(),
+        in_place_update: true,
+    })
 }
