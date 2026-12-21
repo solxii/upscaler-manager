@@ -1,9 +1,10 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-// Gallery view: one big game with the device recipe, and a strip of the others.
+// Gallery view: one big game with its recipe, and a strip of the others.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
-import { GameItem, TagItem, Recipe, MenuItem, ResultData } from "types.slint";
+import { GameItem, TagItem, MenuItem, ResultData } from "types.slint";
+import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner } from "results.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine } from "widgets.slint";
 
@@ -11,7 +12,6 @@ export component Gallery inherits Rectangle {
     in property <[GameItem]> games;
     in property <GameItem> hero;
     in property <[TagItem]> tags;
-    in property <Recipe> recipe;
     in property <string> primary;
     in property <string> found;
     in property <[MenuItem]> menu;
@@ -85,7 +85,7 @@ export component Gallery inherits Rectangle {
     property <length> cover-h: clamp(root.height - (root.strip-h - 14px) - 150px, Theme.s(120px), Theme.s(620px));
     // What the hero has left once the strip, the filter row and the paddings are placed, less
     // room for a result banner when one shows. The hero's details drop out in steps as it
-    // shrinks: the recipe's second line, the tags, the recipe card, the runtime label. The
+    // shrinks: the recipe's second line, the tags, the runtime label (the recipe selector shrinks to one row). The
     // title and the buttons always stay; the title takes one line when it is tight, never more
     // than two.
     property <length> hero-room: root.height - (root.strip-h + Theme.control-m + 12px + Theme.space-3 + Theme.space-4) - (Theme.space-5 + Theme.space-3) - (root.result.kind != 0 ? Theme.s(124px) : 0px) - (root.busy ? Theme.s(24px) : 0px);
@@ -154,29 +154,14 @@ export component Gallery inherits Rectangle {
                         kind: tg.kind;
                     }
                 }
-                if root.hero-room >= Theme.s(240px): Card {
+                RecipeSelector {
                     horizontal-stretch: 1;
-                    accessible-role: text;
-                    accessible-label: root.recipe.title + ". " + root.recipe.line + ". " + root.recipe.detail;
-                    inset: Theme.space-4;
-                    gap: 6px;
-                    MonoLabel {
-                        raw: root.recipe.title;
-                    }
-                    Text {
-                        text: root.recipe.line;
-                        wrap: word-wrap;
-                        font-family: Theme.sans;
-                        font-size: Theme.title-s;
-                        color: Theme.text;
-                    }
-                    if root.hero-room >= Theme.s(320px): Text {
-                        text: root.recipe.detail;
-                        wrap: word-wrap;
-                        font-family: Theme.sans;
-                        font-size: Theme.text-l;
-                        color: Theme.muted;
-                    }
+                    // A card with what it writes when there is room, one short row when not.
+                    inline: root.hero-room < Theme.s(300px);
+                    nav-id: Ids.hero-recipe;
+                    group: 1;
+                    title: "Recipe for this game";
+                    d: RecipePick.home;
                 }
                 Rectangle {
                     // Room under the buttons for the progress bar and its words while it runs.

@@ -30,9 +30,9 @@ use crate::page::{AdvKind, CHANNELS, Options, Page, SourceKind, SwapAction, swap
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
-    ConfirmData, DeviceInfo, DoctorRow, GameItem, LabelValue, MenuItem, Motion, Nav, NetItem,
-    PageData, Recipe, RecipeCard, RecipesData, ResultData, ResultRow, ResultsData, SourceItem,
-    StorageItem, SwapItem, TagItem, Theme, ToastData, VersionItem,
+    ConfirmData, DeviceInfo, DoctorRow, Filters, GameItem, LabelValue, MenuItem, Motion, Nav,
+    NetItem, PageData, Pop, RecipeCard, RecipePick, RecipeSel, RecipesData, ResultData, ResultRow,
+    ResultsData, SourceItem, StorageItem, SwapItem, TagItem, Theme, ToastData, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -204,6 +204,10 @@ enum Change {
     OverlayKey(Option<String>),
     /// The whole recipe list and which one is the default.
     Recipes(Vec<InstallRecipe>, usize),
+    /// The recipe a game installs with (by name); `None` goes back to the default one.
+    GameRecipe(String, Option<String>),
+    /// A recipe was renamed: games that chose it keep it.
+    RecipeRenamed(String, String),
     WelcomeShown,
     HideAntiCheat(bool),
     HideNoUpscaler(bool),
@@ -242,6 +246,19 @@ impl Change {
             Change::Recipes(list, d) => {
                 c.recipes = list.clone();
                 c.default_recipe = *d;
+            }
+            Change::GameRecipe(id, name) => match name {
+                Some(n) => {
+                    c.game_recipes.insert(id.clone(), n.clone());
+                }
+                None => {
+                    c.game_recipes.remove(id);
+                }
+            },
+            Change::RecipeRenamed(old, new) => {
+                for n in c.game_recipes.values_mut().filter(|n| *n == old) {
+                    n.clone_from(new);
+                }
             }
             Change::WelcomeShown => c.welcome_shown = true,
             Change::HideAntiCheat(on) => c.scan_sources.hide_anti_cheat_games = *on,
@@ -342,6 +359,18 @@ struct MenuState {
     back_to: Id,
     /// Position in the shown list (list view) so the pop-up sits under its row.
     row: usize,
+    kind: MenuKind,
+}
+
+/// What the open pop-up menu lists.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MenuKind {
+    /// The main action's menu (Install, Play, Remove...).
+    Actions,
+    /// The recipes, to choose the one this game installs with.
+    Recipes,
+    /// The filters that did not fit in the filter row.
+    Filters,
 }
 
 pub struct App {
@@ -433,8 +462,8 @@ pub struct App {
     rpage: Page,
     /// Set by `page_choice`: the press changed what would be installed.
     page_choice_changed: bool,
-    /// The recipe the open page started from (None: the default one).
-    page_recipe: Option<usize>,
+    /// How many filter buttons did not fit in the filter row (the window reports it).
+    filters_hidden: usize,
     /// The open page's choices were changed by hand since.
     page_custom: bool,
     /// Where focus goes back to when the welcome screen closes.
@@ -525,7 +554,7 @@ impl App {
             recipe_sel: 0,
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,
-            page_recipe: None,
+            filters_hidden: 0,
             page_custom: false,
             welcome_return: ids::HERO_MAIN,
             bulk: None,
@@ -899,14 +928,26 @@ impl App {
         self.recipe_page(0, r, &o).request(game_id, None, &o)
     }
 
-    fn default_page(&self, game: usize) -> Page {
-        let list = self.recipes();
-        self.recipe_page(game, &list[self.default_recipe()], &self.opts)
+    /// The recipe Install uses for game `gi`: the one chosen for it, else the default.
+    fn game_recipe(&self, gi: usize) -> usize {
+        match self.games.get(gi) {
+            Some(g) => self.cfg.recipe_for_game(&g.id),
+            None => self.default_recipe(),
+        }
     }
 
-    fn default_request(&self, game_id: &str) -> InstallRequest {
+    /// A game page holding recipe `i`'s choices.
+    fn page_for_recipe(&self, game: usize, i: usize) -> Page {
         let list = self.recipes();
-        self.recipe_request(game_id, &list[self.default_recipe()])
+        let r = &list[i.min(list.len() - 1)];
+        let o = self.resolve(r, self.opts.clone());
+        let mut page = self.recipe_page(game, r, &o);
+        page.picked = o.default_version.clone();
+        page
+    }
+
+    fn default_page(&self, game: usize) -> Page {
+        self.page_for_recipe(game, self.game_recipe(game))
     }
 
     /// Puts the default recipe into the options quick installs read.
@@ -935,6 +976,13 @@ impl App {
 
     fn status_of(&self, gi: usize) -> Status {
         self.games[gi].status(self.target())
+    }
+
+    fn updates_label(&self) -> String {
+        match self.update_count() {
+            0 => "Updates only".to_string(),
+            n => format!("Updates ({n})"),
+        }
     }
 
     /// The stores in the library, for the store filter: "All stores" first.
@@ -1139,20 +1187,17 @@ impl App {
             can_install,
             false,
         ));
-        if can_install {
-            let d = self.default_recipe();
+        // On the game page the recipe selector does this.
+        if can_install && !on_page {
+            let d = self.game_recipe(game);
             let mut first = true;
             for (i, r) in self.recipes().iter().enumerate() {
-                if i == d && !on_page {
+                if i == d {
                     continue;
                 }
                 let o = self.resolve(r, self.opts.clone());
                 let line = recipe_line(&o, self.target.as_deref());
-                let label = if on_page {
-                    format!("Use recipe: {}", r.name)
-                } else {
-                    format!("Install with recipe: {}", r.name)
-                };
+                let label = format!("Install with recipe: {}", r.name);
                 m.push(item(10 + i as Id, label, &line, false, first, false));
                 first = false;
             }
@@ -1176,6 +1221,112 @@ impl App {
             ));
         }
         m
+    }
+
+    /// The recipes as menu rows, for the selector of game `game`.
+    fn recipe_menu(&self, game: usize) -> Vec<MenuItem> {
+        let cur = self.game_recipe(game);
+        let d = self.default_recipe();
+        self.recipes()
+            .iter()
+            .take(MAX_RECIPES)
+            .enumerate()
+            .map(|(i, r)| {
+                let o = self.resolve(r, self.opts.clone());
+                MenuItem {
+                    id: ids::RECIPE_PICK + i as Id,
+                    label: if i == d {
+                        format!("{} (default)", r.name)
+                    } else {
+                        r.name.clone()
+                    }
+                    .into(),
+                    hint: recipe_line(&o, self.target.as_deref()).into(),
+                    sep: false,
+                    on: i == cur,
+                    danger: false,
+                }
+            })
+            .collect()
+    }
+
+    /// The filter buttons, in the order they drop out of a narrow row (last first).
+    const FILTER_CHIPS: [Id; 5] = [
+        ids::FILTER_STORE,
+        ids::FILTER_INSTALLED,
+        ids::FILTER_UPDATES,
+        ids::FILTER_ANTICHEAT,
+        ids::FILTER_NOUP,
+    ];
+
+    fn filters_hidden(&self) -> usize {
+        self.filters_hidden.min(Self::FILTER_CHIPS.len())
+    }
+
+    /// The filter buttons that are in the "More filters" menu now.
+    fn hidden_filters(&self) -> &[Id] {
+        &Self::FILTER_CHIPS[Self::FILTER_CHIPS.len() - self.filters_hidden()..]
+    }
+
+    fn filter_is_on(&self, id: Id) -> bool {
+        match id {
+            ids::FILTER_STORE => self.store != 0,
+            ids::FILTER_INSTALLED => self.installed_only,
+            ids::FILTER_UPDATES => self.updates_only,
+            ids::FILTER_ANTICHEAT => self.hide_anticheat,
+            ids::FILTER_NOUP => self.hide_noup,
+            _ => false,
+        }
+    }
+
+    /// The search box, the filter buttons that fit, and "More filters" when some do not.
+    fn filter_row(&self) -> Vec<Id> {
+        let mut row = vec![ids::SEARCH];
+        row.extend(&Self::FILTER_CHIPS[..Self::FILTER_CHIPS.len() - self.filters_hidden()]);
+        if self.filters_hidden() > 0 {
+            row.push(ids::FILTER_MORE);
+        }
+        row
+    }
+
+    /// The filters that did not fit, as menu rows (they keep their own focus ids).
+    fn filter_menu(&self) -> Vec<MenuItem> {
+        let stores = self.stores();
+        self.hidden_filters()
+            .iter()
+            .map(|&id| {
+                let (label, hint) = match id {
+                    ids::FILTER_STORE => (
+                        stores[self.store.min(stores.len() - 1)].clone(),
+                        "Press to show the next store".to_string(),
+                    ),
+                    ids::FILTER_INSTALLED => (
+                        "Installed only".to_string(),
+                        "Only games with OptiScaler in them".to_string(),
+                    ),
+                    ids::FILTER_UPDATES => (
+                        self.updates_label(),
+                        "Only games that have an update".to_string(),
+                    ),
+                    ids::FILTER_ANTICHEAT => (
+                        "Hide anti-cheat".to_string(),
+                        "Leave out games with anti-cheat".to_string(),
+                    ),
+                    _ => (
+                        "Hide no upscaler".to_string(),
+                        "Leave out games with no upscaler".to_string(),
+                    ),
+                };
+                MenuItem {
+                    id,
+                    label: label.into(),
+                    hint: hint.into(),
+                    sep: false,
+                    on: self.filter_is_on(id),
+                    danger: false,
+                }
+            })
+            .collect()
     }
 
     // ----- layout --------------------------------------------------------------------
@@ -1219,12 +1370,12 @@ impl App {
         }
         if let Some(m) = &self.menu {
             let page = self.screen == Screen::Game;
-            l.modal = Some(
-                self.build_menu(m.game, page)
-                    .iter()
-                    .map(|i| vec![i.id])
-                    .collect(),
-            );
+            let items = match m.kind {
+                MenuKind::Actions => self.build_menu(m.game, page),
+                MenuKind::Recipes => self.recipe_menu(m.game),
+                MenuKind::Filters => self.filter_menu(),
+            };
+            l.modal = Some(items.iter().map(|i| vec![i.id]).collect());
             return l;
         }
         match self.screen {
@@ -1268,17 +1419,14 @@ impl App {
                 match self.view {
                     View::Gallery => {
                         l.top_hint = ids::VIEW_GALLERY;
-                        let filters = vec![
-                            ids::SEARCH,
-                            ids::FILTER_STORE,
-                            ids::FILTER_INSTALLED,
-                            ids::FILTER_UPDATES,
-                            ids::FILTER_ANTICHEAT,
-                            ids::FILTER_NOUP,
-                        ];
+                        let filters = self.filter_row();
                         l.regions = vec![if n > 0 {
-                            let mut rows =
-                                vec![vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE]];
+                            // The selector is above the buttons, but a new screen starts on Install.
+                            l.start = Some(ids::HERO_MAIN);
+                            let mut rows = vec![
+                                vec![ids::HERO_RECIPE],
+                                vec![ids::HERO_MAIN, ids::HERO_DROP, ids::HERO_CUSTOMISE],
+                            ];
                             if self.shown_op_cancellable() {
                                 rows.push(vec![ids::HERO_CANCEL]);
                             }
@@ -1295,21 +1443,13 @@ impl App {
                     }
                     View::Grid => {
                         l.top_hint = ids::VIEW_GRID;
-                        let mut main = vec![vec![
-                            ids::SEARCH,
-                            ids::FILTER_STORE,
-                            ids::FILTER_INSTALLED,
-                            ids::FILTER_UPDATES,
-                            ids::FILTER_ANTICHEAT,
-                            ids::FILTER_NOUP,
-                            ids::UPDATE_ALL,
-                        ]];
+                        let mut main = vec![self.filter_row()];
                         if self.bulk_can_stop() {
                             main.push(vec![ids::BULK_STOP]);
                         }
                         main.extend(tiles.chunks(self.cols.max(1)).map(<[Id]>::to_vec));
-                        let mut side: Vec<Vec<Id>> =
-                            (0..5).map(|i| vec![ids::SIDE_FIELD + i]).collect();
+                        let mut side: Vec<Vec<Id>> = vec![vec![ids::SIDE_RECIPE]];
+                        side.extend((0..5).map(|i| vec![ids::SIDE_FIELD + i]));
                         let banner = self.banner_ids();
                         if !banner.is_empty() {
                             side.push(banner);
@@ -1326,17 +1466,9 @@ impl App {
                     }
                     View::List => {
                         l.top_hint = ids::VIEW_LIST;
-                        let mut rows = vec![vec![
-                            ids::SEARCH,
-                            ids::FILTER_STORE,
-                            ids::FILTER_INSTALLED,
-                            ids::FILTER_UPDATES,
-                            ids::FILTER_ANTICHEAT,
-                            ids::FILTER_NOUP,
-                            ids::LIST_SORT,
-                            ids::LIST_SELECTED,
-                            ids::LIST_UPDATE,
-                        ]];
+                        let mut first = self.filter_row();
+                        first.extend([ids::LIST_SORT, ids::LIST_SELECTED, ids::LIST_UPDATE]);
+                        let mut rows = vec![first];
                         if self.bulk_can_stop() {
                             rows.push(vec![ids::BULK_STOP]);
                         }
@@ -1348,13 +1480,15 @@ impl App {
             Screen::Game => {
                 let p = &self.page;
                 let mut rows: Vec<Vec<Id>> = vec![vec![ids::GAME_BACK]];
-                if self.page_custom {
-                    rows.push(vec![ids::GAME_RESET]);
-                }
                 let banner = self.banner_ids();
                 if !banner.is_empty() {
                     rows.push(banner);
                 }
+                rows.push(if self.page_custom {
+                    vec![ids::GAME_RECIPE, ids::GAME_RESET]
+                } else {
+                    vec![ids::GAME_RECIPE]
+                });
                 rows.extend(self.choice_rows(p, 0));
                 if let Some(info) = &p.info {
                     for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref())
@@ -1571,6 +1705,14 @@ impl App {
             return self.close_toast();
         }
         if self.menu.is_some() && !self.layout().contains(id) {
+            // Pressing the control that opened a recipe or filter menu closes it again.
+            if let Some(m) = self
+                .menu
+                .take_if(|m| m.kind != MenuKind::Actions && m.back_to == id)
+            {
+                self.restore_after_menu(Some(m.back_to));
+                return self.sync();
+            }
             self.menu = None;
         }
         // In the gallery the first click on a tile only chooses it.
@@ -1773,7 +1915,12 @@ impl App {
             self.page.chan = CHANNELS[(cur + d).rem_euclid(4) as usize];
             self.page.ver_open = true;
             self.sync();
-        } else if self.screen == Screen::Home && self.menu.is_none() {
+        } else if self.screen == Screen::Home
+            && self
+                .menu
+                .as_ref()
+                .is_none_or(|m| m.kind == MenuKind::Filters)
+        {
             let n = self.stores().len() as i32;
             self.store = ((self.store as i32 + d).rem_euclid(n)) as usize;
             self.rebuild_visible();
@@ -1815,7 +1962,6 @@ impl App {
         // Coming back lands on this game's cover or row, wherever it was opened from.
         self.return_focus = self.cover_focus(game);
         self.page = self.default_page(game);
-        self.page_recipe = None;
         self.page_custom = false;
         self.screen = Screen::Game;
         self.menu = None;
@@ -1845,18 +1991,22 @@ impl App {
         }
     }
 
-    /// X or Reset on the game page: back to the default recipe's choices.
+    /// X or Reset on the game page: back to the choices of the game's recipe.
     fn reset_page(&mut self) {
         let g = self.page.game;
-        self.page = self.default_page(g);
-        self.page_recipe = None;
+        let mut page = self.default_page(g);
+        page.info = self.page.info.take();
+        page.doctor = self.page.doctor.take();
+        page.dirty = true;
+        page.seq = self.page.seq;
+        self.page = page;
         self.page_custom = false;
         if self.focus == ids::GAME_RESET {
             self.focus = ids::GAME_BACK;
             self.note_focus();
         }
-        self.say("Back to the default recipe's choices.".into());
-        self.load_page();
+        self.say("Back to the recipe's choices.".into());
+        self.reload_preview();
     }
 
     fn play_current(&mut self) {
@@ -2379,7 +2529,9 @@ impl App {
     /// The default install for a game: newest stable, this machine's default FSR 4 source.
     fn install_default(&mut self, gi: usize, play: bool) {
         let Some(g) = self.games.get(gi) else { return };
-        let req = self.default_request(&g.id);
+        let list = self.recipes();
+        let r = &list[self.game_recipe(gi)];
+        let req = self.recipe_request(&g.id, r);
         self.start_install(gi, req, play, "Installing");
     }
 
@@ -2393,30 +2545,38 @@ impl App {
         self.start_install(gi, req, false, "Installing");
     }
 
-    /// Sets the open page's choices to a recipe's.
-    fn page_from_recipe(&mut self, i: usize) {
-        let Some(r) = self.recipes().get(i).cloned() else {
-            return;
+    /// The recipe selector's choice: this game installs with recipe `i` from now on. On the
+    /// game page its choices fill in the form again.
+    fn pick_recipe(&mut self, i: usize) {
+        let list = self.recipes();
+        let Some(r) = list.get(i) else { return };
+        let (game, opener) = match self.menu.take() {
+            Some(m) => (m.game, Some(m.back_to)),
+            None => (self.selected, None),
         };
-        let o = self.resolve(&r, self.opts.clone());
-        let game = self.page.game;
-        let mut page = self.recipe_page(game, &r, &o);
-        page.picked = o.default_version.clone();
-        page.info = self.page.info.take();
-        page.doctor = self.page.doctor.take();
-        page.dirty = true;
-        page.seq = self.page.seq;
-        self.page = page;
-        self.page_recipe = Some(i);
-        self.page_custom = false;
-        self.reload_preview();
-        self.toast(
-            4,
-            format!(
-                "Choices set from the {} recipe. Press the main button to write them.",
-                r.name
-            ),
-        );
+        if let Some(g) = self.games.get(game) {
+            let name = (i != self.default_recipe()).then(|| r.name.clone());
+            self.change(Change::GameRecipe(g.id.clone(), name));
+        }
+        if self.screen == Screen::Game {
+            let mut page = self.page_for_recipe(game, i);
+            page.info = self.page.info.take();
+            page.doctor = self.page.doctor.take();
+            page.dirty = true;
+            page.seq = self.page.seq;
+            self.page = page;
+            self.page_custom = false;
+            self.reload_preview();
+        }
+        self.restore_after_menu(opener);
+        self.say(format!(
+            "{} installs with the recipe {}.",
+            self.games
+                .get(game)
+                .map_or("This game", |g| g.name.as_str()),
+            r.name
+        ));
+        self.sync();
     }
 
     /// The install the open page describes.
@@ -3415,7 +3575,6 @@ impl App {
                 (2, _) => self.play(g),
                 (3, _) => self.doctor(g),
                 (k @ 10..=19, false) => self.install_recipe(g, (k - 10) as usize),
-                (k @ 10..=19, true) => self.page_from_recipe((k - 10) as usize),
                 _ => self.ask_remove(g),
             }
         }
@@ -3426,10 +3585,16 @@ impl App {
     }
 
     fn open_menu(&mut self, game: usize, row: usize) {
+        self.open_pop(game, row, MenuKind::Actions);
+    }
+
+    /// Opens a pop-up menu: the main action's, the recipes, or the filters that did not fit.
+    fn open_pop(&mut self, game: usize, row: usize, kind: MenuKind) {
         self.menu = Some(MenuState {
             game,
             row,
             back_to: self.focus,
+            kind,
         });
         self.focus = self.layout().first();
         self.sync();
@@ -3485,10 +3650,28 @@ impl App {
             _ => {}
         }
         // Pop-up menu items.
-        if (ids::MENU..ids::MENU + 20).contains(&id) {
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.kind == MenuKind::Actions)
+            && (ids::MENU..ids::MENU + 20).contains(&id)
+        {
             return self.run_menu(id - ids::MENU);
         }
-        if self.menu.is_some() {
+        if (ids::RECIPE_PICK..ids::RECIPE_PICK + MAX_RECIPES as Id).contains(&id)
+            && self
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.kind == MenuKind::Recipes)
+        {
+            return self.pick_recipe((id - ids::RECIPE_PICK) as usize);
+        }
+        if let Some(m) = &self.menu {
+            // A filter in the "More filters" menu works as it does in the row, and the menu
+            // stays open so several can be changed.
+            if m.kind == MenuKind::Filters && Self::FILTER_CHIPS.contains(&id) {
+                return self.activate_home(id);
+            }
             return;
         }
         match self.screen {
@@ -3510,6 +3693,8 @@ impl App {
             x if self.section == 4 => self.activate_recipes(x),
             ids::HERO_MAIN | ids::SIDE_MAIN => self.run_primary(false),
             ids::HERO_DROP | ids::SIDE_DROP => self.open_menu(sel, 0),
+            ids::HERO_RECIPE | ids::SIDE_RECIPE => self.open_pop(sel, 0, MenuKind::Recipes),
+            ids::FILTER_MORE => self.open_pop(sel, 0, MenuKind::Filters),
             ids::HERO_CUSTOMISE | ids::SIDE_INI => self.open_game(sel),
             ids::HERO_CANCEL | ids::SIDE_CANCEL => {
                 if let Some(g) = self.banner_game() {
@@ -3544,16 +3729,6 @@ impl App {
                 self.change(Change::HideNoUpscaler(self.hide_noup));
                 self.rebuild_visible();
                 self.sync_focus_after_change();
-            }
-            ids::UPDATE_ALL => {
-                let list = self
-                    .visible
-                    .iter()
-                    .copied()
-                    .filter(|&g| self.status_of(g) == Status::Update)
-                    .collect();
-                let template = self.default_request("");
-                self.update_games(list, template);
             }
             ids::LIST_SORT => {
                 self.sort_by_name = !self.sort_by_name;
@@ -3604,6 +3779,7 @@ impl App {
         match id {
             ids::GAME_BACK => return self.leave_screen_and_sync(),
             ids::GAME_RESET => return self.reset_page(),
+            ids::GAME_RECIPE => return self.open_pop(g, 0, MenuKind::Recipes),
             ids::GAME_MAIN => return self.run_primary(false),
             ids::GAME_DROP => return self.open_menu(g, 0),
             ids::OP_CANCEL => {
@@ -4215,6 +4391,9 @@ impl App {
                     .get(self.recipe_sel)
                     .is_some_and(|r| r.name != name)
             {
+                if let Some(old) = self.recipes().get(self.recipe_sel).map(|r| r.name.clone()) {
+                    self.change(Change::RecipeRenamed(old, name.clone()));
+                }
                 self.edit_recipe(|r, _| r.name = name);
             }
             return;
@@ -4394,12 +4573,100 @@ impl App {
         t
     }
 
-    /// The text of the default-install card: what a quick install writes on this device,
-    /// since the core has no per-device recipe logic (see `Page`/`default_request`).
-    fn recipe_texts(&self) -> (String, String) {
-        let line = recipe_line(&self.opts, self.target.as_deref());
-        let detail = "What Install writes when nothing is changed for the game. Recipes are in the Recipes section; Customise changes this game only.".to_string();
-        (line, detail)
+    /// What the recipe selector shows for game `gi`. `changed`: the game page's choices were
+    /// changed by hand since the recipe filled them in.
+    fn recipe_sel(&self, gi: usize, changed: bool, with_line: bool) -> RecipeSel {
+        let list = self.recipes();
+        let i = self.game_recipe(gi).min(list.len() - 1);
+        let line = if with_line {
+            recipe_line(
+                &self.resolve(&list[i], self.opts.clone()),
+                self.target.as_deref(),
+            )
+        } else {
+            String::new()
+        };
+        let (tag, tag_kind) = if changed {
+            ("Changed", 2)
+        } else if i == self.default_recipe() {
+            ("Default", 0)
+        } else {
+            ("", 0)
+        };
+        RecipeSel {
+            name: list[i].name.as_str().into(),
+            tag: tag.into(),
+            tag_kind,
+            line: line.into(),
+        }
+    }
+
+    /// The window-level pop-up (recipes or filters) and the recipe selectors' texts.
+    fn sync_pop(&self, ui: &AppWindow) {
+        let pick = ui.global::<RecipePick>();
+        pick.set_home(self.recipe_sel(self.selected, false, true));
+        if self.screen == Screen::Game {
+            pick.set_page(self.recipe_sel(self.page.game, self.page_custom, false));
+        }
+        let hidden_on = self
+            .hidden_filters()
+            .iter()
+            .filter(|&&id| self.filter_is_on(id))
+            .count();
+        let f = ui.global::<Filters>();
+        f.set_more_label(
+            if hidden_on > 0 {
+                format!("Filters ({hidden_on} on)")
+            } else {
+                "More filters".to_string()
+            }
+            .into(),
+        );
+        f.set_more_active(hidden_on > 0);
+        let pop = ui.global::<Pop>();
+        let items = match &self.menu {
+            Some(m) if m.kind == MenuKind::Recipes => self.recipe_menu(m.game),
+            Some(m) if m.kind == MenuKind::Filters => self.filter_menu(),
+            _ => Vec::new(),
+        };
+        let open = !items.is_empty();
+        pop.set_owner(self.menu.as_ref().map_or(-1, |m| m.back_to));
+        pop.set_right_edge(
+            self.menu
+                .as_ref()
+                .is_some_and(|m| m.kind == MenuKind::Filters),
+        );
+        pop.set_label(
+            match self.menu.as_ref().map(|m| m.kind) {
+                Some(MenuKind::Filters) => "More filters",
+                _ => "Recipes",
+            }
+            .into(),
+        );
+        pop.set_items(ModelRc::new(VecModel::from(items)));
+        pop.set_open(open);
+    }
+
+    /// The filter row reports how many of its buttons did not fit.
+    pub fn set_filters_hidden(&mut self, n: usize) {
+        if n == self.filters_hidden {
+            return;
+        }
+        self.filters_hidden = n;
+        if n == 0
+            && self
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.kind == MenuKind::Filters)
+        {
+            let opener = self.menu.take().map(|m| m.back_to);
+            self.restore_after_menu(opener);
+        }
+        if Self::FILTER_CHIPS.contains(&self.focus) && !self.layout().contains(self.focus) {
+            // The focused filter moved into the menu.
+            self.focus = ids::FILTER_MORE;
+        }
+        self.sync();
     }
 
     fn swap_items(&self) -> Vec<SwapItem> {
@@ -4711,16 +4978,16 @@ impl App {
             },
             origin: {
                 let list = self.recipes();
-                let i = self.page_recipe.unwrap_or_else(|| self.default_recipe());
+                let i = self.game_recipe(p.game);
                 let name = list.get(i).map(|r| r.name.as_str()).unwrap_or("Standard");
-                match (self.page_custom, self.page_recipe.is_none()) {
-                    (true, _) => format!("Changed for this game, starting from {name}."),
-                    (false, true) => format!("From the default recipe, {name}."),
-                    (false, false) => format!("From the recipe {name}."),
+                if self.page_custom {
+                    format!("Changed for this game, starting from the recipe {name}.")
+                } else {
+                    format!("Filled in from the recipe {name}. Change anything before you install.")
                 }
                 .into()
             },
-            can_reset: self.page_custom || self.page_recipe.is_some(),
+            can_reset: self.page_custom,
             choices: self.choice_data(p, g.installed.as_deref(), None),
             primary: shown_primary.into(),
             anti_name: anti_name.into(),
@@ -4882,15 +5149,7 @@ impl App {
             View::List => 2,
         });
         ui.set_section(self.section as i32);
-        let n = self.update_count();
-        ui.set_updates_label(
-            if n > 0 {
-                format!("Updates ({n})")
-            } else {
-                "Updates only".to_string()
-            }
-            .into(),
-        );
+        ui.set_updates_label(self.updates_label().into());
         ui.set_updates_only(self.updates_only);
         ui.set_footer_note(self.footer_note.as_str().into());
         let shown = self.banner_game().map(|g| self.games[g].id.clone());
@@ -5036,16 +5295,7 @@ impl App {
             }
             .into(),
         );
-        let (recipe_line, recipe_detail) = self.recipe_texts();
-        ui.set_recipe(Recipe {
-            title: format!(
-                "Default recipe: {}",
-                self.recipes()[self.default_recipe()].name
-            )
-            .into(),
-            line: recipe_line.as_str().into(),
-            detail: recipe_detail.as_str().into(),
-        });
+        self.sync_pop(&ui);
         ui.set_update_ready(
             sel_ok
                 && self.status_of(self.selected) == Status::Update
@@ -5066,7 +5316,7 @@ impl App {
 
         // Pop-up menu
         let on_page = self.screen == Screen::Game;
-        match &self.menu {
+        match self.menu.as_ref().filter(|m| m.kind == MenuKind::Actions) {
             Some(m) => {
                 ui.set_menu(ModelRc::new(VecModel::from(
                     self.build_menu(m.game, on_page),
@@ -5075,11 +5325,14 @@ impl App {
             }
             None => ui.set_menu(ModelRc::new(VecModel::from(Vec::<MenuItem>::new()))),
         }
-        ui.set_menu_open(self.menu.is_some());
+        ui.set_menu_open(
+            self.menu
+                .as_ref()
+                .is_some_and(|m| m.kind == MenuKind::Actions),
+        );
 
         // Grid
         let sel_game = self.games.get(self.selected);
-        ui.set_recipe_line(recipe_line.as_str().into());
         let default_source = self
             .opts
             .sources
@@ -5133,13 +5386,6 @@ impl App {
         ui.set_hide_anticheat(self.hide_anticheat);
         ui.set_hide_noup(self.hide_noup);
         ui.set_installed_only(self.installed_only);
-        let upd = self
-            .visible
-            .iter()
-            .filter(|&&g| self.status_of(g) == Status::Update)
-            .count();
-        ui.set_update_all_label(format!("Update all ({upd})").into());
-        ui.set_update_all_enabled(upd > 0);
 
         // List
         ui.set_sort_label(
@@ -5569,6 +5815,32 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn a_games_recipe_is_kept_renamed_and_cleared() {
+        let mut c = AppConfiguration {
+            recipes: ["Standard", "Lean"]
+                .map(|n| InstallRecipe {
+                    name: n.into(),
+                    ..InstallRecipe::default()
+                })
+                .to_vec(),
+            ..AppConfiguration::default()
+        };
+        assert_eq!(c.recipe_for_game("g"), 0, "no choice: the default recipe");
+        Change::GameRecipe("g".into(), Some("Lean".into())).apply(&mut c);
+        assert_eq!(c.recipe_for_game("g"), 1);
+        assert_eq!(c.recipe_for_game("other"), 0);
+        Change::RecipeRenamed("Lean".into(), "Slim".into()).apply(&mut c);
+        c.recipes[1].name = "Slim".into();
+        assert_eq!(
+            c.recipe_for_game("g"),
+            1,
+            "a rename keeps the game's choice"
+        );
+        Change::GameRecipe("g".into(), None).apply(&mut c);
+        assert!(c.game_recipes.is_empty());
+    }
 
     #[test]
     fn a_stopped_batch_says_how_far_it_got() {

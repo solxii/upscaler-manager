@@ -6,6 +6,7 @@ use super::datetime::IsoDateTime;
 use super::scan_exclusion::ScanExclusion;
 use super::serde_util::{int_enum, named_f64};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 int_enum! {
     /// How the scanner handles games that have no detectable upscaler DLLs.
@@ -276,6 +277,11 @@ pub struct AppConfiguration {
     pub recipes: Vec<InstallRecipe>,
     #[serde(skip_serializing_if = "is_zero")]
     pub default_recipe: usize,
+    /// The recipe chosen for a game (by its id) when it is not the default one. A name, so
+    /// moving or removing recipes never points a game at the wrong one; a name that no longer
+    /// exists reads as the default. Only written when a game has a choice.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_recipes: BTreeMap<String, String>,
     /// The welcome screen has been closed once.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub welcome_shown: bool,
@@ -341,6 +347,7 @@ impl Default for AppConfiguration {
             last_migrated_app_version: None,
             last_seen_app_version: None,
             recipes: Vec::new(),
+            game_recipes: BTreeMap::new(),
             default_recipe: 0,
             welcome_shown: false,
             last_api_check_time: None,
@@ -372,8 +379,8 @@ pub struct InstallRecipe {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upscaler: Option<String>,
     /// The advanced switches that are not at their default, by name ("Fakenvapi": 1).
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub advanced: std::collections::BTreeMap<String, usize>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub advanced: BTreeMap<String, usize>,
 }
 
 impl AppConfiguration {
@@ -394,6 +401,55 @@ impl AppConfiguration {
             upscaler: None,
             advanced: Default::default(),
         }]
+    }
+
+    /// Which recipe Install uses for game `game_id`: the one chosen for it (found by name),
+    /// else the default. An index into `recipes_or_standard()`.
+    pub fn recipe_for_game(&self, game_id: &str) -> usize {
+        let list = self.recipes_or_standard();
+        let default = self.default_recipe.min(list.len().saturating_sub(1));
+        self.game_recipes
+            .get(game_id)
+            .and_then(|n| list.iter().position(|r| &r.name == n))
+            .unwrap_or(default)
+    }
+}
+
+#[cfg(test)]
+mod game_recipe_tests {
+    use super::*;
+
+    fn two_recipes() -> AppConfiguration {
+        let mut c = AppConfiguration::default();
+        let r = |n: &str| InstallRecipe {
+            name: n.into(),
+            ..InstallRecipe::default()
+        };
+        c.recipes = vec![r("Standard"), r("Lean")];
+        c
+    }
+
+    #[test]
+    fn old_configs_load_with_the_default_recipe() {
+        let c: AppConfiguration =
+            serde_json::from_str(r#"{"Recipes":[{"Name":"A"},{"Name":"B"}],"DefaultRecipe":1}"#)
+                .unwrap();
+        assert!(c.game_recipes.is_empty());
+        assert_eq!(c.recipe_for_game("steam:1"), 1);
+        // Nothing is written for a game without a choice.
+        assert!(!serde_json::to_string(&c).unwrap().contains("GameRecipes"));
+    }
+
+    #[test]
+    fn a_games_choice_round_trips_and_missing_names_fall_back() {
+        let mut c = two_recipes();
+        c.game_recipes.insert("steam:1".into(), "Lean".into());
+        c.game_recipes.insert("steam:2".into(), "Gone".into());
+        let back: AppConfiguration =
+            serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.recipe_for_game("steam:1"), 1);
+        assert_eq!(back.recipe_for_game("steam:2"), 0);
+        assert_eq!(back.recipe_for_game("steam:3"), 0);
     }
 }
 

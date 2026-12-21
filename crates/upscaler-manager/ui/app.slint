@@ -4,6 +4,9 @@ import { Palette } from "std-widgets.slint";
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { Nav, ActionMenu, Layer } from "widgets.slint";
+import { Pop, PopMenu } from "popover.slint";
+import { RecipePick } from "recipesel.slint";
+import { Filters } from "filters.slint";
 import { TopBar, Footer } from "chrome.slint";
 import { Gallery } from "gallery.slint";
 import { Grid } from "grid.slint";
@@ -15,10 +18,10 @@ import { BulkDialog } from "bulk.slint";
 import { Toast, ResultsDialog } from "results.slint";
 import { ConfirmDialog } from "confirm.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, Recipe, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData } from "types.slint";
+import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData } from "types.slint";
 
 export * from "types.slint";
-export { Theme, Motion, Nav }
+export { Theme, Motion, Nav, Pop, RecipePick, Filters }
 
 export component AppWindow inherits Window {
     title: "Upscaler Manager";
@@ -58,7 +61,6 @@ export component AppWindow inherits Window {
     in property <[GameItem]> games;
     in property <GameItem> hero;
     in property <[TagItem]> hero-tags;
-    in property <Recipe> recipe;
     in property <string> primary;
     in property <string> found;
     in property <string> empty-text;
@@ -69,7 +71,6 @@ export component AppWindow inherits Window {
     in property <string> search-placeholder;
     in-out property <string> search;
     // Grid
-    in property <string> recipe-line;
     in property <[LabelValue]> side-rows;
     in property <string> doctor-line;
     in property <string> driver-line;
@@ -77,8 +78,6 @@ export component AppWindow inherits Window {
     in property <bool> hide-anticheat;
     in property <bool> hide-noup;
     in property <bool> installed-only;
-    in property <string> update-all-label;
-    in property <bool> update-all-enabled;
     // List
     in property <string> sort-label;
     in property <string> selected-label;
@@ -154,7 +153,7 @@ export component AppWindow inherits Window {
             accept
         }
         // Under everything: a click that lands on no control closes an open menu.
-        if root.menu-open: TouchArea {
+        if root.menu-open || Pop.open: TouchArea {
             clicked => {
                 Nav.dismiss();
             }
@@ -216,7 +215,6 @@ export component AppWindow inherits Window {
                         games: root.games;
                         hero: root.hero;
                         tags: root.hero-tags;
-                        recipe: root.recipe;
                         primary: root.primary;
                         found: root.found;
                         menu: root.menu;
@@ -243,7 +241,6 @@ export component AppWindow inherits Window {
                         games: root.games;
                         sel: root.hero;
                         tags: root.hero-tags;
-                        recipe-line: root.recipe-line;
                         rows: root.side-rows;
                         doctor-line: root.doctor-line;
                         driver-line: root.driver-line;
@@ -258,8 +255,6 @@ export component AppWindow inherits Window {
                         installed-only: root.installed-only;
                         updates-only: root.updates-only;
                         updates-label: root.updates-label;
-                        update-all-label: root.update-all-label;
-                        update-all-enabled: root.update-all-enabled;
                         result: root.hero-result;
                         busy: root.hero-busy;
                         progress: root.hero-progress;
@@ -360,6 +355,10 @@ export component AppWindow inherits Window {
                 filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0);
                 note: root.footer-note;
             }
+        }
+        PopMenu {
+            win-w: root.width;
+            win-h: root.height;
         }
         Toast {
             t: root.toast;

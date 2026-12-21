@@ -23,11 +23,15 @@ pub mod ids {
     pub const HERO_CUSTOMISE: Id = 102;
     /// Stops a running download on the gallery hero.
     pub const HERO_CANCEL: Id = 103;
+    /// The recipe selector on the gallery hero.
+    pub const HERO_RECIPE: Id = 104;
     pub const SEARCH: Id = 200;
     pub const FILTER_STORE: Id = 201;
     pub const FILTER_ANTICHEAT: Id = 202;
     pub const FILTER_NOUP: Id = 203;
-    pub const UPDATE_ALL: Id = 204;
+    // 204 was Update all in the grid; bulk actions are in the list view only.
+    /// The "More filters" button that opens the filters which did not fit in the row.
+    pub const FILTER_MORE: Id = 207;
     pub const FILTER_INSTALLED: Id = 205;
     pub const FILTER_UPDATES: Id = 206;
     pub const LIST_SORT: Id = 210;
@@ -40,6 +44,10 @@ pub mod ids {
     pub const SIDE_INI: Id = 322;
     /// Stops a running download in the grid side panel.
     pub const SIDE_CANCEL: Id = 323;
+    /// The recipe selector in the grid side panel.
+    pub const SIDE_RECIPE: Id = 324;
+    /// Recipes in an open recipe selector: RECIPE_PICK + 0..6.
+    pub const RECIPE_PICK: Id = 350;
     /// The banner on a game that shows what the last change did: its action, Details, Dismiss.
     pub const RESULT_ACTION: Id = 340;
     pub const RESULT_DETAILS: Id = 341;
@@ -50,6 +58,8 @@ pub mod ids {
     pub const RESULT_CHOOSE: Id = 345;
     pub const GAME_BACK: Id = 390;
     pub const GAME_RESET: Id = 391;
+    /// The recipe selector at the top of the game page's install settings.
+    pub const GAME_RECIPE: Id = 392;
     pub const VER_ROW: Id = 400;
     /// Channel chips: CHIP + 0..4 (All, Stable, Beta, Nightly).
     pub const CHIP: Id = 401;
@@ -143,6 +153,8 @@ pub struct Layout {
     pub regions: Vec<Vec<Vec<Id>>>,
     /// An open pop-up menu: only these rows can be reached.
     pub modal: Option<Vec<Vec<Id>>>,
+    /// Where focus starts when the screen opens, when that is not the first control.
+    pub start: Option<Id>,
 }
 
 enum Spot {
@@ -169,6 +181,9 @@ impl Layout {
     pub fn first(&self) -> Id {
         if let Some(m) = &self.modal {
             return m.first().and_then(|r| r.first()).copied().unwrap_or(0);
+        }
+        if let Some(s) = self.start.filter(|&s| self.find(s).is_some()) {
+            return s;
         }
         self.regions
             .first()
@@ -328,6 +343,7 @@ mod tests {
                 vec![vec![100], vec![101, 102]],
             ],
             modal: None,
+            start: None,
         }
     }
 
@@ -414,7 +430,10 @@ mod tests {
             ("FILTER_INSTALLED", ids::FILTER_INSTALLED),
             ("FILTER_UPDATES", ids::FILTER_UPDATES),
             ("FILTER_NOUP", ids::FILTER_NOUP),
-            ("UPDATE_ALL", ids::UPDATE_ALL),
+            ("FILTER_MORE", ids::FILTER_MORE),
+            ("HERO_RECIPE", ids::HERO_RECIPE),
+            ("SIDE_RECIPE", ids::SIDE_RECIPE),
+            ("GAME_RECIPE", ids::GAME_RECIPE),
             ("LIST_SORT", ids::LIST_SORT),
             ("LIST_SELECTED", ids::LIST_SELECTED),
             ("LIST_UPDATE", ids::LIST_UPDATE),

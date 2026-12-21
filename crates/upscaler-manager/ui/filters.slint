@@ -3,83 +3,23 @@
 // actions after them (they go to the right).
 import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Btn, SearchField, RevealFlick } from "widgets.slint";
+import { Btn, SearchField } from "widgets.slint";
+import { Pop, PopAnchor } from "popover.slint";
 
-export component FilterBar inherits HorizontalLayout {
-    in property <string> search-placeholder;
-    in-out property <string> search;
-    in property <string> store-label;
-    in property <bool> hide-anticheat;
-    in property <bool> hide-noup;
-    in property <bool> installed-only;
-    in property <bool> updates-only;
-    in property <string> updates-label;
-    // Pack to the right edge when there is room to spare (the gallery), else to the left.
-    in property <bool> at-end;
-    spacing: Theme.space-2;
-    alignment: root.at-end ? LayoutAlignment.end : LayoutAlignment.start;
-    SearchField {
-        nav-id: Ids.search;
-        group: 12;
-        label: "Search games";
-        placeholder: root.search-placeholder;
-        text <=> root.search;
-        max-width: 340px;
-        min-width: 160px;
-        horizontal-stretch: 1;
-        y: (parent.height - self.height) / 2;
-    }
-    Btn {
-        nav-id: Ids.filter-store;
-        group: 12;
-        text: root.store-label;
-        description: "Choose which stores to show";
-        y: (parent.height - self.height) / 2;
-    }
-    Btn {
-        nav-id: Ids.filter-installed;
-        group: 12;
-        text: "Installed only";
-        on: root.installed-only;
-        checkable: true;
-        checked: root.installed-only;
-        y: (parent.height - self.height) / 2;
-    }
-    Btn {
-        nav-id: Ids.filter-updates;
-        group: 12;
-        text: root.updates-label;
-        on: root.updates-only;
-        checkable: true;
-        checked: root.updates-only;
-        y: (parent.height - self.height) / 2;
-    }
-    Btn {
-        nav-id: Ids.filter-anticheat;
-        group: 12;
-        text: "Hide anti-cheat";
-        on: root.hide-anticheat;
-        checkable: true;
-        checked: root.hide-anticheat;
-        y: (parent.height - self.height) / 2;
-    }
-    Btn {
-        nav-id: Ids.filter-noup;
-        group: 12;
-        text: "Hide no upscaler";
-        on: root.hide-noup;
-        checkable: true;
-        checked: root.hide-noup;
-        y: (parent.height - self.height) / 2;
-    }
-    @children
+// How many filters did not fit in the row (they are in the "More filters" menu), and what the
+// button that opens it says. Rust fills the label; the row reports how many it hid.
+export global Filters {
+    callback hidden-changed(int);
+    in-out property <string> more-label: "More filters";
+    // At least one of the filters in the menu is on.
+    in-out property <bool> more-active;
 }
 
-// The one filter row, the same in Gallery, Grid and List. It never pushes anything off the
-// window: when it is wider than its room the chips scroll sideways (keyboard focus and L2/R2
-// bring a chip into view) and a soft fade shows which edge is cut. A view's own action goes
-// next to it, outside the scroll (`pinned`), so it is always in view. @children are extra
-// chips that scroll with the rest.
+// The one filter row, the same in Gallery, Grid and List. Search always stays. The filter
+// buttons show as many as fit; when they do not all fit, the last ones move into a
+// "More filters" button (it says how many of those are on) that opens a menu, so nothing
+// ever scrolls sideways or is cut off. A view's own buttons are @children and always stay
+// in view.
 export component FilterRow inherits Rectangle {
     in property <string> search-placeholder;
     in-out property <string> search;
@@ -90,58 +30,167 @@ export component FilterRow inherits Rectangle {
     in property <bool> updates-only;
     in property <string> updates-label;
     in property <bool> at-end;
-    // Room kept round the chips so a focused one is not cut by the scroll area.
-    property <length> pad: Theme.space-2;
+    property <length> sp: Theme.space-2;
     property <length> vpad: 6px;
     height: Theme.control-m + 2 * self.vpad;
     min-width: Theme.s(120px);
-    // A vertical mouse wheel over the row scrolls it sideways (a wheel that already is
-    // horizontal, or a drag, is the Flickable's own). The chips take clicks as before.
-    TouchArea {
-        scroll-event(e) => {
-            if flick.content-width <= flick.width {
-                return EventResult.reject;
+
+    // Room measuring: a button is its text (measured bold, the widest it gets) plus its padding.
+    property <length> w0: m0.preferred-width + 26px;
+    property <length> w1: m1.preferred-width + 26px;
+    property <length> w2: m2.preferred-width + 26px;
+    property <length> w3: m3.preferred-width + 26px;
+    property <length> w4: m4.preferred-width + 26px;
+    property <length> w-more: max(mm.preferred-width, mn.preferred-width) + 26px;
+    property <length> room: root.width - Theme.s(160px) - (extra.preferred-width > 0px ? extra.preferred-width + root.sp : 0px);
+    property <length> c1: root.sp + root.w0;
+    property <length> c2: root.c1 + root.sp + root.w1;
+    property <length> c3: root.c2 + root.sp + root.w2;
+    property <length> c4: root.c3 + root.sp + root.w3;
+    property <length> c5: root.c4 + root.sp + root.w4;
+    property <length> more: root.sp + root.w-more;
+    // How many buttons show: all of them if they fit, else as many as fit beside "More".
+    out property <int> shown: root.c5 <= root.room ? 5 : root.c4 + root.more <= root.room ? 4 : root.c3 + root.more <= root.room ? 3 : root.c2 + root.more <= root.room ? 2 : root.c1 + root.more <= root.room ? 1 : 0;
+    out property <int> hidden: 5 - root.shown;
+    changed hidden => {
+        Filters.hidden-changed(root.hidden);
+    }
+    init => {
+        Filters.hidden-changed(root.hidden);
+    }
+    m0 := Text {
+        visible: false;
+        text: root.store-label;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    m1 := Text {
+        visible: false;
+        text: "Installed only";
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    m2 := Text {
+        visible: false;
+        text: root.updates-label;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    m3 := Text {
+        visible: false;
+        text: "Hide anti-cheat";
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    m4 := Text {
+        visible: false;
+        text: "Hide no upscaler";
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    mm := Text {
+        visible: false;
+        text: Filters.more-label;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    mn := Text {
+        visible: false;
+        text: "Filters (5 on)";
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-m;
+    }
+    HorizontalLayout {
+        y: root.vpad;
+        width: root.width;
+        height: Theme.control-m;
+        spacing: extra.preferred-width > 0px ? root.sp : 0px;
+      HorizontalLayout {
+        horizontal-stretch: 1;
+        spacing: root.sp;
+        alignment: root.at-end ? LayoutAlignment.end : LayoutAlignment.start;
+        SearchField {
+            nav-id: Ids.search;
+            group: 12;
+            label: "Search games";
+            placeholder: root.search-placeholder;
+            text <=> root.search;
+            max-width: 340px;
+            min-width: 160px;
+            horizontal-stretch: 1;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.shown >= 1: Btn {
+            nav-id: Ids.filter-store;
+            group: 12;
+            text: root.store-label;
+            description: "Choose which stores to show";
+            y: (parent.height - self.height) / 2;
+        }
+        if root.shown >= 2: Btn {
+            nav-id: Ids.filter-installed;
+            group: 12;
+            text: "Installed only";
+            on: root.installed-only;
+            checkable: true;
+            checked: root.installed-only;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.shown >= 3: Btn {
+            nav-id: Ids.filter-updates;
+            group: 12;
+            text: root.updates-label;
+            on: root.updates-only;
+            checkable: true;
+            checked: root.updates-only;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.shown >= 4: Btn {
+            nav-id: Ids.filter-anticheat;
+            group: 12;
+            text: "Hide anti-cheat";
+            on: root.hide-anticheat;
+            checkable: true;
+            checked: root.hide-anticheat;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.shown >= 5: Btn {
+            nav-id: Ids.filter-noup;
+            group: 12;
+            text: "Hide no upscaler";
+            on: root.hide-noup;
+            checkable: true;
+            checked: root.hide-noup;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.hidden > 0: PopAnchor {
+            owner: Ids.filter-more;
+            y: (parent.height - Theme.control-s) / 2;
+            height: Theme.control-s;
+            Btn {
+                nav-id: Ids.filter-more;
+                group: 12;
+                text: Filters.more-label;
+                description: "Show the filters that did not fit";
+                on: Filters.more-active;
+                checkable: true;
+                checked: Pop.open && Pop.owner == Ids.filter-more;
+                accessible-expandable: true;
+                accessible-expanded: Pop.open && Pop.owner == Ids.filter-more;
             }
-            flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x + (e.delta-x != 0px ? e.delta-x : e.delta-y)));
-            return EventResult.accept;
         }
-    flick := RevealFlick {
-        group: 12;
-        margin: 40px;
-        x: -root.pad;
-        width: root.width + 2 * root.pad;
-        height: root.height;
-        content-width: fb.width + 2 * root.pad;
-        content-height: self.height;
-        fb := FilterBar {
-            x: root.pad;
-            y: root.vpad;
-            width: max(root.width, self.preferred-width);
-            height: Theme.control-m;
-            search-placeholder: root.search-placeholder;
-            search <=> root.search;
-            store-label: root.store-label;
-            hide-anticheat: root.hide-anticheat;
-            hide-noup: root.hide-noup;
-            installed-only: root.installed-only;
-            updates-only: root.updates-only;
-            updates-label: root.updates-label;
-            at-end: root.at-end;
-            @children
-        }
-    }
-    }
-    // Edge fades, only where chips are cut.
-    Rectangle {
-        x: -root.pad;
-        width: Theme.s(32px);
-        opacity: flick.content-x < -2px ? 1 : 0;
-        background: @linear-gradient(90deg, Theme.bg 20%, Theme.bg.with-alpha(0) 100%);
-    }
-    Rectangle {
-        x: root.width + root.pad - self.width;
-        width: Theme.s(32px);
-        opacity: flick.content-x > flick.width - flick.content-width + 2px ? 1 : 0;
-        background: @linear-gradient(270deg, Theme.bg 20%, Theme.bg.with-alpha(0) 100%);
+      }
+      extra := HorizontalLayout {
+        horizontal-stretch: 0;
+        spacing: root.sp;
+        @children
+      }
     }
 }

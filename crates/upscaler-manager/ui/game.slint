@@ -6,6 +6,7 @@ import { Theme } from "theme.slint";
 import { Ids } from "ids.slint";
 import { GameItem, TagItem, MenuItem, CheckItem, SwapItem, ChoiceData, ResultData } from "types.slint";
 import { Choices } from "choices.slint";
+import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner } from "results.slint";
 import { NavItem, MonoLabel, Cover, Tag, Btn, Card, OpLine, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Appear } from "widgets.slint";
 
@@ -185,12 +186,19 @@ export component GamePage inherits Rectangle {
                             alignment: center;
                             Btn {
                                 nav-id: Ids.game-reset;
-                                text: "Reset";
-                                description: "Back to the default recipe's choices";
+                                text: "Reset to recipe";
+                                description: "Put the recipe's choices back";
                                 kind: 2;
                                 group: 4;
                             }
                         }
+                    }
+                    RecipeSelector {
+                        nav-id: Ids.game-recipe;
+                        group: 4;
+                        inline: true;
+                        title: "Recipe";
+                        d: RecipePick.page;
                     }
                     Choices {
                         c: root.choices;

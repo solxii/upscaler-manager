@@ -1,0 +1,56 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// One pop-up menu for the whole window (the recipe selector and the "More filters" menu).
+// It is drawn above everything, at the window level, so no scroll area or later sibling
+// can cut or cover it. The control that opens it is its anchor: the menu sits under it, or
+// above it when there is no room below. Rust fills `items`, `open` and `owner`.
+import { Theme } from "theme.slint";
+import { MenuItem } from "types.slint";
+import { ActionMenu } from "widgets.slint";
+
+export global Pop {
+    in-out property <bool> open;
+    in-out property <[MenuItem]> items;
+    // The focus id of the control that opened it.
+    in-out property <int> owner: -1;
+    in-out property <string> label;
+    // Line the menu's right edge up with the control's (a button at the end of a row).
+    in-out property <bool> right-edge;
+    in-out property <length> ax;
+    in-out property <length> ay;
+    in-out property <length> aw;
+    in-out property <length> ah;
+}
+
+// Wraps the control that opens the menu and tells `Pop` where it is while the menu is open.
+export component PopAnchor inherits HorizontalLayout {
+    in property <int> owner;
+    property <bool> mine: Pop.open && Pop.owner == root.owner;
+    function place() {
+        Pop.ax = root.absolute-position.x;
+        Pop.ay = root.absolute-position.y;
+        Pop.aw = root.width;
+        Pop.ah = root.height;
+    }
+    changed mine => {
+        if root.mine {
+            root.place();
+        }
+    }
+    changed width => {
+        if root.mine {
+            root.place();
+        }
+    }
+    @children
+}
+
+export component PopMenu inherits ActionMenu {
+    in property <length> win-w;
+    in property <length> win-h;
+    open: Pop.open;
+    items: Pop.items;
+    accessible-label: Pop.label;
+    width: clamp(Pop.aw, Theme.s(300px), Theme.s(480px));
+    x: clamp(Pop.ax + (Pop.right-edge ? Pop.aw - self.width : 0px), 8px, root.win-w - self.width - 8px);
+    y: Pop.ay + Pop.ah + 6px + self.height > root.win-h - 8px && Pop.ay - self.height - 6px > 8px ? Pop.ay - self.height - 6px : Pop.ay + Pop.ah + 6px;
+}

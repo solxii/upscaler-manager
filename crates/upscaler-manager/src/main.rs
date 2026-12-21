@@ -136,6 +136,11 @@ fn wire(ui: &AppWindow) {
     nav.on_search_edited(|text| {
         app::with_app(|a| a.set_search(&text));
     });
+    ui.global::<Filters>().on_hidden_changed(|n| {
+        let _ = slint::invoke_from_event_loop(move || {
+            app::with_app(|a| a.set_filters_hidden(n.max(0) as usize));
+        });
+    });
     // Reported while the window is being updated, when the app is busy: queued, or it is lost.
     ui.on_grid_columns(|n| {
         let _ = slint::invoke_from_event_loop(move || {

@@ -55,7 +55,9 @@ export struct StorageItem { id: int, label: string, size: string, note: string, 
 
 export struct DeviceInfo { name: string, gpu: string, battery: string }
 
-export struct Recipe { title: string, line: string, detail: string }
+// The recipe selector: which recipe a game installs with. `tag` is "", "Default" or "Changed"
+// (tag-kind 0 or 2); `line` is what that recipe writes, in one line, or "".
+export struct RecipeSel { name: string, tag: string, tag-kind: int, line: string }
 
 // Everything the game page shows, in one piece so Rust can replace it in one go.
 // The install choices, for the game page and the recipe editor.

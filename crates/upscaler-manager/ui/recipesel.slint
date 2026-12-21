@@ -1,0 +1,113 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// The recipe selector: which recipe Install uses for a game. The same control on the gallery
+// hero, the grid side panel and the game page; pressing it opens the shared pop-up menu
+// (popover.slint) with every recipe.
+import { Theme } from "theme.slint";
+import { RecipeSel } from "types.slint";
+import { Pop, PopAnchor } from "popover.slint";
+import { NavItem, MonoLabel, Tag } from "widgets.slint";
+
+export global RecipePick {
+    // For the selected game on the gallery and grid, and for the open game page.
+    in-out property <RecipeSel> home;
+    in-out property <RecipeSel> page;
+}
+
+export component RecipeSelector inherits PopAnchor {
+    in property <RecipeSel> d;
+    in property <int> nav-id;
+    in property <int> group;
+    // "inline": one line like the setup rows; otherwise a small card with what it writes.
+    in property <bool> inline;
+    in property <string> title: "Recipe";
+    owner: root.nav-id;
+    height: ni.height;
+    ni := NavItem {
+        nav-id: root.nav-id;
+        group: root.group;
+        label: root.title + ": " + root.d.name + (root.d.tag != "" ? ", " + root.d.tag : "");
+        description: root.d.line != "" ? root.d.line : "Choose which recipe Install uses";
+        accessible-expandable: true;
+        accessible-expanded: Pop.open && Pop.owner == root.nav-id;
+        height: root.inline ? Theme.row-h : col.preferred-height;
+        border-radius: Theme.radius;
+        border-width: root.inline ? 0px : 1px;
+        border-color: Theme.border;
+        background: self.hovered ? Theme.surface-2 : Theme.surface;
+        as-row: root.inline;
+        col := VerticalLayout {
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-4;
+            padding-top: root.inline ? 0px : Theme.space-3;
+            padding-bottom: root.inline ? 0px : Theme.space-3;
+            spacing: 4px;
+            alignment: center;
+            if !root.inline: HorizontalLayout {
+                spacing: Theme.space-3;
+                MonoLabel {
+                    horizontal-stretch: 1;
+                    raw: root.title;
+                    font-size: Theme.text-xs;
+                    overflow: elide;
+                }
+                if root.d.tag != "": Tag {
+                    text: root.d.tag;
+                    kind: root.d.tag-kind;
+                    upper: true;
+                    font: Theme.text-xs;
+                    pad-x: 8px;
+                    pad-y: 2px;
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                if root.inline: Text {
+                    width: Theme.s(150px);
+                    text: root.title;
+                    font-family: Theme.sans;
+                    font-size: Theme.text-xl;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: root.inline ? 0 : 1;
+                    text: root.d.name;
+                    font-family: Theme.sans;
+                    font-weight: 600;
+                    font-size: root.inline ? Theme.text-xl : Theme.title-s;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.inline && root.d.tag != "": VerticalLayout {
+                    alignment: center;
+                    Tag {
+                        text: root.d.tag;
+                        kind: root.d.tag-kind;
+                        upper: true;
+                        font: Theme.text-xs;
+                        pad-x: 8px;
+                        pad-y: 2px;
+                    }
+                }
+                if root.inline: Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: Pop.open && Pop.owner == root.nav-id ? "Close \u{25B4}" : "Change \u{25BE}";
+                    font-family: Theme.sans;
+                    font-size: Theme.text-m;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+            if !root.inline && root.d.line != "": Text {
+                text: root.d.line;
+                wrap: word-wrap;
+                font-family: Theme.sans;
+                font-size: Theme.text-m;
+                color: Theme.text-2;
+            }
+        }
+    }
+}

@@ -3,7 +3,8 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
-import { GameItem, TagItem, LabelValue, MenuItem, Recipe, ResultData } from "types.slint";
+import { GameItem, TagItem, LabelValue, MenuItem, ResultData } from "types.slint";
+import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner, BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Cover, Badge, Tag, Btn, SearchField, SplitButton, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Card, OpLine } from "widgets.slint";
 
@@ -11,7 +12,6 @@ export component Grid inherits Rectangle {
     in property <[GameItem]> games;
     in property <GameItem> sel;
     in property <[TagItem]> tags;
-    in property <string> recipe-line;
     in property <[LabelValue]> rows;
     in property <string> doctor-line;
     in property <string> driver-line;
@@ -26,8 +26,6 @@ export component Grid inherits Rectangle {
     in property <bool> installed-only;
     in property <bool> updates-only;
     in property <string> updates-label;
-    in property <string> update-all-label;
-    in property <bool> update-all-enabled;
     in property <ResultData> result;
     in property <bool> busy;
     in property <float> progress: -1;
@@ -60,12 +58,10 @@ export component Grid inherits Rectangle {
             padding-left: Theme.space-1;
             padding-right: Theme.space-1;
             spacing: Theme.space-1;
-            // The filter row scrolls sideways when the pane is narrower than it, so it never
-            // pushes the side panel out of the window; Update all stays in view beside it.
+            // The filter row fits the pane: what does not fit is in its "More filters" menu.
             HorizontalLayout {
                 padding-left: root.edge;
                 padding-right: root.edge;
-                spacing: Theme.space-4;
                 FilterRow {
                     horizontal-stretch: 1;
                     search-placeholder: root.search-placeholder;
@@ -76,15 +72,6 @@ export component Grid inherits Rectangle {
                     installed-only: root.installed-only;
                     updates-only: root.updates-only;
                     updates-label: root.updates-label;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Btn {
-                        nav-id: Ids.update-all;
-                        text: root.update-all-label;
-                        disabled: !root.update-all-enabled;
-                        pad: 14px;
-                    }
                 }
             }
             if root.bulk-text != "": BulkStrip {
@@ -219,22 +206,11 @@ export component Grid inherits Rectangle {
                         pad-y: 3px;
                     }
                 }
-                Card {
-                    accessible-role: text;
-                    accessible-label: "Recipe for this device. " + root.recipe-line;
-                    inset: Theme.space-3;
-                    gap: 3px;
-                    MonoLabel {
-                        raw: "Recipe for this device";
-                        font-size: Theme.text-xs;
-                    }
-                    Text {
-                        text: root.recipe-line;
-                        wrap: word-wrap;
-                        font-family: Theme.sans;
-                        font-size: Theme.text-l;
-                        color: Theme.text;
-                    }
+                RecipeSelector {
+                    nav-id: Ids.side-recipe;
+                    group: 7;
+                    title: "Recipe";
+                    d: RecipePick.home;
                 }
                 for r[i] in root.rows: VerticalLayout {
                     spacing: Theme.space-1;
