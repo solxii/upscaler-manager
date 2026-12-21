@@ -32,9 +32,9 @@ export struct VersionItem { id: int, chan: string, kind: int, name: string, note
 
 export struct SourceItem { id: int, label: string, sub: string, picked: bool }
 
-export struct AdvItem { id: int, group: string, label: string, value: string, tone: int }
+export struct AdvItem { id: int, group: string, label: string, value: string }
 
-export struct CheckItem { ok: bool, text: string }
+export struct CheckItem { ok: bool, note: bool, text: string }
 
 export struct ChoiceItem { id: int, label: string, on: bool }
 

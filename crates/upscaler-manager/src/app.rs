@@ -944,20 +944,6 @@ impl App {
             .count()
     }
 
-    /// The version the page would install or keep: what was picked, else what is in the
-    /// game, else the newest stable.
-    fn picked_version(&self) -> Option<String> {
-        let installed = self
-            .games
-            .get(self.page.game)
-            .and_then(|g| g.installed.clone());
-        self.page
-            .picked
-            .clone()
-            .or(installed)
-            .or_else(|| self.target.clone())
-    }
-
     fn page_damaged(&self) -> bool {
         self.games
             .get(self.page.game)
@@ -989,13 +975,21 @@ impl App {
         if self.busy.contains_key(&g.id) {
             return "Working...".into();
         }
-        let target = self.picked_version().unwrap_or_else(|| "latest".into());
         match &g.installed {
             None => "Install".into(),
             Some(_) if self.page_damaged() => "Repair".into(),
-            Some(v) if !v.eq_ignore_ascii_case(&target) => format!("Update to {target}"),
-            Some(_) if self.page.dirty => "Apply changes".into(),
-            Some(_) => "Play".into(),
+            Some(v) => {
+                // A version picked on the page wins. Otherwise the game is out of date
+                // exactly when the list says "Update available", so both agree.
+                match self.page.picked.as_deref() {
+                    Some(p) if !v.eq_ignore_ascii_case(p) => format!("Update to {p}"),
+                    None if self.status_of(self.page.game) == Status::Update => {
+                        format!("Update to {}", self.target().unwrap_or("latest"))
+                    }
+                    _ if self.page.dirty => "Apply changes".into(),
+                    _ => "Play".into(),
+                }
+            }
         }
     }
 
@@ -1075,7 +1069,7 @@ impl App {
         }
         m.push(item(
             3,
-            "Check with Doctor".into(),
+            "Check health".into(),
             "Look for missing or changed files",
             false,
             can_install,
@@ -2255,8 +2249,8 @@ impl App {
                 )
             });
             self.status = match first {
-                None => format!("Doctor: {name} looks fine."),
-                Some(c) => format!("Doctor: {}: {}", c.label, c.detail),
+                None => format!("Health: {name} looks fine."),
+                Some(c) => format!("Health: {}: {}", c.label, c.detail),
             };
         }
         self.note_health(id, &report);
@@ -3538,7 +3532,7 @@ impl App {
             bg: rgb(g.bg),
             fg: rgb(g.fg),
             badge: match self.health_of(&g.id) {
-                Some(_) => "Needs a look".into(),
+                Some(_) => "Needs attention".into(),
                 None => st.label().into(),
             },
             badge_kind: self.health_of(&g.id).unwrap_or_else(|| st.kind()),
@@ -3739,17 +3733,11 @@ impl App {
             .map(|(n, &i)| {
                 let a = &self.opts.adv[i];
                 let value = a.options.get(p.adv[i]).cloned().unwrap_or_default();
-                let tone = match value.as_str() {
-                    "On" => 1,
-                    "Off" => 2,
-                    _ => 0,
-                };
                 AdvItem {
                     id: ids::ADV + n as Id,
                     group: a.group.into(),
                     label: a.label.as_str().into(),
                     value: value.into(),
-                    tone,
                 }
             })
             .collect();
@@ -3842,6 +3830,7 @@ impl App {
                     .filter(|c| matches!(c.state, CheckState::Warn | CheckState::Fail))
                     .map(|c| CheckItem {
                         ok: false,
+                        note: false,
                         text: format!("{}: {}", c.label, c.detail).into(),
                     })
                     .collect();
@@ -3853,6 +3842,7 @@ impl App {
                         .filter(|c| c.state == CheckState::Note)
                         .map(|c| CheckItem {
                             ok: true,
+                            note: true,
                             text: format!("{}: {}", c.label, c.detail).into(),
                         }),
                 );
@@ -3863,6 +3853,7 @@ impl App {
                     .count();
                 v.push(CheckItem {
                     ok: true,
+                    note: false,
                     text: match (problems == 0, passed) {
                         (true, _) => format!("No problems found ({passed} checks)."),
                         (false, 1) => "1 other check passed.".to_string(),
@@ -3874,6 +3865,7 @@ impl App {
             }
             None => vec![CheckItem {
                 ok: true,
+                note: false,
                 text: "Checking this game...".into(),
             }],
         };
@@ -4149,9 +4141,9 @@ impl App {
         )));
         ui.set_doctor_line(
             match sel_game.map(|_| self.status_of(self.selected)) {
-                Some(Status::Ready) => "Ready to install",
-                Some(Status::Update) => "A newer OptiScaler is ready",
-                Some(Status::Installed) => "OptiScaler is installed",
+                Some(Status::Ready) => "Not installed",
+                Some(Status::Update) => "Update available",
+                Some(Status::Installed) => "Installed",
                 Some(Status::AntiCheat) => "Anti-cheat found, installing is not advised",
                 Some(Status::NoUpscaler) => "No upscaler in this game",
                 None => "",
