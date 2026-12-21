@@ -17,9 +17,9 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Status::Update => "Update",
+            Status::Update => "Update available",
             Status::Installed => "Installed",
-            Status::Ready => "Ready",
+            Status::Ready => "Not installed",
             Status::NoUpscaler => "No upscaler",
             Status::AntiCheat => "Anti-cheat",
         }
@@ -148,6 +148,15 @@ mod tests {
             has_upscaler: upscaler,
             launchable: true,
         }
+    }
+
+    #[test]
+    fn one_name_per_state() {
+        assert_eq!(Status::Ready.label(), "Not installed");
+        assert_eq!(Status::Installed.label(), "Installed");
+        assert_eq!(Status::Update.label(), "Update available");
+        assert_eq!(Status::NoUpscaler.label(), "No upscaler");
+        assert_eq!(Status::AntiCheat.label(), "Anti-cheat");
     }
 
     #[test]

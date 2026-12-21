@@ -110,7 +110,7 @@ export component Gallery inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if root.update-ready: Badge {
-                        text: "Update ready";
+                        text: "Update available";
                         kind: 2;
                         font: Theme.s(13px);
                         pad-x: 8px;
@@ -257,7 +257,7 @@ export component Gallery inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 Text {
-                    text: root.updates-only ? "Games with an update" : root.installed-only ? "Installed games" : "All games";
+                    text: root.updates-only ? "Update available games" : root.installed-only ? "Installed games" : "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
                     font-size: Theme.s(18px);

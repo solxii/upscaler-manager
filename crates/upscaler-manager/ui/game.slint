@@ -288,19 +288,28 @@ export component GamePage inherits Rectangle {
                     }
                 }
                 Card {
-                    title: "Doctor";
+                    title: "Health";
                     for c in root.checks: HorizontalLayout {
                         spacing: 10px;
                         alignment: start;
                         accessible-role: text;
-                        accessible-label: (c.ok ? "OK: " : "Note: ") + c.text;
+                        accessible-label: (c.note ? "Note: " : c.ok ? "OK: " : "Problem: ") + c.text;
                         Rectangle {
                             width: 18px;
                             height: 18px;
                             y: 1px;
                             border-radius: 9px;
-                            background: c.ok ? Theme.good : Theme.warn;
-                            Text {
+                            // A note is neutral: a muted dot, not a tick or a warning.
+                            background: c.note ? Theme.surface-2 : c.ok ? Theme.good : Theme.warn;
+                            if c.note: Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                x: 6px;
+                                y: 6px;
+                                border-radius: 3px;
+                                background: Theme.muted;
+                            }
+                            if !c.note: Text {
                                 text: c.ok ? "\u{2713}" : "!";
                                 font-family: Theme.sans;
                                 font-weight: 600;
