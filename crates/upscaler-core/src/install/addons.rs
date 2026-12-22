@@ -7,10 +7,10 @@
 
 use super::engine::{Ctx, Fsr4Source, contains_ic, eq_ic, inside_game};
 use super::ini_select::{
-    optiscaler_library_directory, optiscaler_plugins_directory, optiscaler_upscaler_path,
-    select_fsr4_upscaler, select_legacy_fsr4_update,
+    library_default_from_folder, library_directory_in, plugins_directory_in, select_fsr4_upscaler,
+    select_legacy_fsr4_update, upscaler_path_in,
 };
-use super::ownership::Ownership;
+use super::ownership::{Ownership, same_rel};
 use super::paths::{join_safe, same_path};
 use super::txn::Txn;
 use super::{InstallError, Installer};
@@ -124,6 +124,43 @@ pub(crate) fn prepare_omni_builds(
     Ok((prepared, skipped))
 }
 
+/// Where the installed release keeps its libraries, relative to the game folder. Manifests
+/// from before this was recorded are read from the cached release they name, then from
+/// what they placed, and only then from what is in the folder.
+pub(crate) fn installed_library(m: &InstallationManifest, game_dir: &Path) -> String {
+    if let Some(recorded) = &m.library_directory {
+        return recorded.clone();
+    }
+    if let Some(release) = cached_release(m) {
+        return super::engine::release_library(&release);
+    }
+    let subfolder = m.installed_files.iter().any(|f| {
+        f.split(['/', '\\'])
+            .next()
+            .is_some_and(|first| same_rel(first, "OptiScaler") && !same_rel(f, first))
+    });
+    if subfolder {
+        library_default_from_folder(game_dir).to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The file list of the release `m` records, when it is still downloaded.
+pub(crate) fn cached_release(m: &InstallationManifest) -> Option<Vec<String>> {
+    let version = m.optiscaler_version.as_deref()?;
+    if !super::paths::is_plain_file_name(version) {
+        return None;
+    }
+    let dir = crate::paths::cache().join("OptiScaler").join(version);
+    let mut files = Vec::new();
+    crate::components::walk::for_each_file(&dir, false, |p| {
+        files.extend(super::paths::relative_to(&dir, p));
+        true
+    });
+    (!files.is_empty()).then_some(files)
+}
+
 /// The FSR 4 source of an install, placed. Returns the file name an INT8 build was
 /// installed under, if any.
 pub(crate) fn place_backend(
@@ -212,12 +249,13 @@ pub(crate) fn place_custom_dlls(
         ));
     }
 
-    // OptiScaler's release ships a coherent FSR DLL set next to the game exe. A custom set
-    // only SWAPS those files in place with same-name equivalents, so it can never change
-    // which loader OptiScaler picks; names the user chose are the exception.
+    // OptiScaler's release ships a coherent FSR DLL set in its library folder. A custom
+    // set only SWAPS those files in place with same-name equivalents, so it can never
+    // change which loader OptiScaler picks; names the user chose are the exception.
+    let lib = library_directory_in(ctx.game_dir, &ctx.library);
     let mut files: Vec<(String, PathBuf)> = Vec::new();
     for (name, path) in &package {
-        if ctx.game_dir.join(name).is_file() {
+        if lib.join(name).is_file() {
             files.push((name.clone(), path.clone()));
         } else if contains_ic(inject_names, name) {
             crate::log!(
@@ -246,7 +284,7 @@ pub(crate) fn place_custom_dlls(
     let (pkg_dx12, pkg_loader) = (pkg(DX12), pkg(LOADER));
     let mut map_equivalent = |target: &str, source: Option<PathBuf>, source_name: &str| {
         let Some(source) = source else { return };
-        if !ctx.game_dir.join(target).is_file() || files.iter().any(|(n, _)| eq_ic(n, target)) {
+        if !lib.join(target).is_file() || files.iter().any(|(n, _)| eq_ic(n, target)) {
             return;
         }
         crate::log!(
@@ -262,7 +300,7 @@ pub(crate) fn place_custom_dlls(
     }
     if !files.iter().any(|(n, _)| eq_ic(n, UPSCALER)) {
         return Err(InstallError::msg(
-            "No amd_fidelityfx_upscaler_dx12.dll found in the game folder to swap. Install OptiScaler first - the custom SDK only replaces OptiScaler's own FSR files in place.",
+            "No amd_fidelityfx_upscaler_dx12.dll where OptiScaler keeps its libraries, so there is nothing to swap. Install OptiScaler first - the custom SDK only replaces OptiScaler's own FSR files in place.",
         ));
     }
 
@@ -278,8 +316,11 @@ pub(crate) fn place_custom_dlls(
         .as_deref()
         .is_some_and(|v| !v.is_empty())
         || previously_ours(game);
+    let mut placed = Vec::new();
     for (name, path) in &files {
-        ctx.place(name, path, ours, "CustomFsrSdk")?;
+        let rel = ctx.rel(&lib.join(name))?;
+        ctx.place(&rel, path, ours, "CustomFsrSdk")?;
+        placed.push(rel);
     }
 
     // [Upscalers] selects the FSR upscaler in the first place; Fsr4Update only where the
@@ -291,8 +332,8 @@ pub(crate) fn place_custom_dlls(
 
     ctx.manifest.includes_custom_fsr_sdk = true;
     ctx.manifest.custom_fsr_sdk_version = Some(label.to_string());
-    for (name, _) in &files {
-        ctx.mark(name);
+    for rel in &placed {
+        ctx.mark(rel);
     }
     game.custom_fsr_sdk_version = Some(label.to_string());
     // The custom SDK replaces whatever the Extras component installed.
@@ -319,9 +360,9 @@ pub(crate) fn place_int8(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let target = if amd_driver_files::api_of(&name).is_some() {
-        optiscaler_library_directory(ctx.game_dir).join(&name)
+        library_directory_in(ctx.game_dir, &ctx.library).join(&name)
     } else {
-        optiscaler_upscaler_path(ctx.game_dir)
+        upscaler_path_in(ctx.game_dir, &ctx.library)
     };
     let rel = ctx.rel(&target)?;
     ctx.place(&rel, dll, previously_ours(game), "Fsr4Int8")?;
@@ -334,16 +375,20 @@ pub(crate) fn place_int8(
 
 /// The faster FSR 4.1.1 build over the upscaler OptiScaler loads, tracked.
 pub(crate) fn place_faster(ctx: &mut Ctx, game: &Game, dll: &Path) -> Result<(), InstallError> {
-    let target = optiscaler_upscaler_path(ctx.game_dir);
+    let target = upscaler_path_in(ctx.game_dir, &ctx.library);
+    // why not the release's fault: the release was checked before anything was written.
+    // What is missing here is the file at the place OptiScaler is set to load it from.
+    if !target.is_file() {
+        return Err(InstallError::msg(format!(
+            "There is no {UPSCALER} at {}, where OptiScaler would load it, so the faster FSR 4 build has nothing to replace. Install OptiScaler again for this game.",
+            target.display()
+        )));
+    }
     // Checked on the file actually being replaced: a profile can point OptiScaler at a
     // different copy than the one the release shipped.
-    let installed = if target.is_file() {
-        crate::pe::inspect(&target)
-            .ok()
-            .and_then(|i| i.file_version)
-    } else {
-        None
-    };
+    let installed = crate::pe::inspect(&target)
+        .ok()
+        .and_then(|i| i.file_version);
     if let Some(mismatch) = faster::base_mismatch(installed.as_deref()) {
         return Err(InstallError::msg(mismatch));
     }
@@ -363,7 +408,7 @@ pub(crate) fn place_omniloader(
     builds: &[PreparedOmni],
     loader_dll: &Path,
 ) -> Result<(), InstallError> {
-    let target = optiscaler_upscaler_path(ctx.game_dir);
+    let target = upscaler_path_in(ctx.game_dir, &ctx.library);
     let lib_dir = target
         .parent()
         .map(Path::to_path_buf)
@@ -437,7 +482,7 @@ pub(crate) fn place_driver_files_over(
     notes: &mut Vec<String>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(), InstallError> {
-    let lib = optiscaler_library_directory(ctx.game_dir);
+    let lib = library_directory_in(ctx.game_dir, &ctx.library);
     for f in files {
         let name = f.file_name();
         // The driver file goes last and wins: it is the one picked for this purpose.
@@ -463,7 +508,7 @@ pub(crate) fn place_driver_files_over(
 /// OptiPatcher.asi where this OptiScaler install actually looks for plugins (a plugin in
 /// the wrong folder is not reported by anything), tracked.
 pub(crate) fn place_optipatcher(ctx: &mut Ctx, asi: &Path) -> Result<(), InstallError> {
-    let dir = optiscaler_plugins_directory(ctx.game_dir);
+    let dir = plugins_directory_in(ctx.game_dir, &ctx.library);
     let rel = ctx.rel(&dir.join("OptiPatcher.asi"))?;
     ctx.place(&rel, asi, false, "OptiPatcher")?;
     ctx.manifest.includes_opti_patcher = true;
@@ -527,6 +572,7 @@ impl Installer {
             .join(format!(".txn-{}", super::engine::new_operation_id()));
         let mut txn = Txn::new(&game_dir, stash);
         let own = Ownership::new(&[]);
+        let library = installed_library(&manifest, &game_dir);
         let result = f(&mut Ctx {
             installer: self,
             store_key: &store_key,
@@ -536,6 +582,7 @@ impl Installer {
             own: &own,
             // A library the game shipped is backed up, however much it looks like ours.
             witnessed: false,
+            library,
             placed: Vec::new(),
             kept: Vec::new(),
         });

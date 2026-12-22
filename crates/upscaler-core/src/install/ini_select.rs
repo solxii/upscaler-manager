@@ -272,43 +272,45 @@ pub fn resolve_against(game_dir: &Path, value: &str) -> PathBuf {
 }
 
 /// The folder OptiScaler loads `*.asi` plugins from, resolved the way OptiScaler resolves
-/// it: `[Plugins] Path` if set and existing, else `[Libraries] OptiDllPath` + `plugins`,
-/// else the `OptiScaler` subfolder a release lays down + `plugins`, else the game folder.
+/// it: `[Plugins] Path` if set and existing, else its library folder + `plugins`.
 ///
 /// why: the default moved. Up to 0.9.4 it was the game folder; from the release that ships
 /// an OptiScaler subfolder the old place is never read, and a plugin in the wrong folder
 /// fails silently.
-pub fn optiscaler_plugins_directory(game_dir: &Path) -> PathBuf {
+///
+/// `default` is where the release in question keeps its libraries, relative to the game
+/// folder. why it is passed in: an `OptiScaler` folder left behind by another release says
+/// nothing about the one being installed.
+pub fn plugins_directory_in(game_dir: &Path, default: &str) -> PathBuf {
     if let Some(configured) = read_ini_value(game_dir, "Plugins", "Path") {
         let path = resolve_against(game_dir, &configured);
         if path.is_dir() {
             return path;
         }
     }
-    optiscaler_library_directory(game_dir).join("plugins")
+    library_directory_in(game_dir, default).join("plugins")
 }
 
 /// The folder OptiScaler loads its own libraries from first (its bundled FSR and XeSS
 /// DLLs, Nukem's frame generation): `[Libraries] OptiDllPath` if set and existing, else
-/// the `OptiScaler` subfolder a release lays down, else the game folder.
-pub fn optiscaler_library_directory(game_dir: &Path) -> PathBuf {
+/// the release's own place for them, `default`.
+pub fn library_directory_in(game_dir: &Path, default: &str) -> PathBuf {
     if let Some(configured) = read_ini_value(game_dir, "Libraries", "OptiDllPath") {
         let dir = resolve_against(game_dir, &configured);
         if dir.is_dir() {
             return dir;
         }
     }
-    let subfolder = game_dir.join("OptiScaler");
-    if subfolder.is_dir() {
-        subfolder
-    } else {
+    if default.is_empty() {
         game_dir.to_path_buf()
+    } else {
+        game_dir.join(default)
     }
 }
 
 /// The `amd_fidelityfx_upscaler_dx12.dll` OptiScaler loads: the file or folder
 /// `[Libraries] FfxDx12SRPath` names if it exists, else the copy in its library folder.
-pub fn optiscaler_upscaler_path(game_dir: &Path) -> PathBuf {
+pub fn upscaler_path_in(game_dir: &Path, default: &str) -> PathBuf {
     const NAME: &str = "amd_fidelityfx_upscaler_dx12.dll";
     if let Some(configured) = read_ini_value(game_dir, "Libraries", "FfxDx12SRPath") {
         let path = resolve_against(game_dir, &configured);
@@ -319,7 +321,32 @@ pub fn optiscaler_upscaler_path(game_dir: &Path) -> PathBuf {
             return path;
         }
     }
-    optiscaler_library_directory(game_dir).join(NAME)
+    library_directory_in(game_dir, default).join(NAME)
+}
+
+/// The default library folder of a game nothing else is known about: the `OptiScaler`
+/// subfolder when there is one, else the game folder.
+pub fn library_default_from_folder(game_dir: &Path) -> &'static str {
+    if game_dir.join("OptiScaler").is_dir() {
+        "OptiScaler"
+    } else {
+        ""
+    }
+}
+
+/// [`plugins_directory_in`] for a game known only by its folder.
+pub fn optiscaler_plugins_directory(game_dir: &Path) -> PathBuf {
+    plugins_directory_in(game_dir, library_default_from_folder(game_dir))
+}
+
+/// [`library_directory_in`] for a game known only by its folder.
+pub fn optiscaler_library_directory(game_dir: &Path) -> PathBuf {
+    library_directory_in(game_dir, library_default_from_folder(game_dir))
+}
+
+/// [`upscaler_path_in`] for a game known only by its folder.
+pub fn optiscaler_upscaler_path(game_dir: &Path) -> PathBuf {
+    upscaler_path_in(game_dir, library_default_from_folder(game_dir))
 }
 
 /// The ini keys that turn on Nukem's frame generation for the release in `dir` (a game

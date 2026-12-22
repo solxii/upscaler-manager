@@ -249,6 +249,106 @@ fn a_fresh_nightly_install_puts_the_community_build_in_the_subfolder() {
 }
 
 #[test]
+fn a_stale_subfolder_does_not_decide_where_0_9_5_goes() {
+    let fx = Fx::new();
+    put(
+        &fx.game_dir
+            .join("OptiScaler/D3D12_OptiScaler/D3D12Core.dll"),
+        b"rt",
+    );
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    assert_eq!(fx.read(UPSCALER), Some(community()));
+    assert!(!fx.exists(&format!("OptiScaler/{UPSCALER}")));
+}
+
+#[test]
+fn removing_clears_runtime_files_and_a_reinstall_goes_to_the_right_place() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    put(
+        &fx.game_dir
+            .join("OptiScaler/D3D12_OptiScaler/D3D12SDKLayers.dll"),
+        b"rt",
+    );
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+    assert!(!fx.exists("OptiScaler"));
+
+    put(
+        &fx.game_dir
+            .join("OptiScaler/D3D12_OptiScaler/D3D12Core.dll"),
+        b"rt",
+    );
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    assert_eq!(fx.read(UPSCALER), Some(community()));
+}
+
+#[test]
+fn updating_nightly_to_0_9_5_moves_to_the_game_folder() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    assert_eq!(fx.read(UPSCALER), Some(community()));
+    assert_eq!(fx.read("dxgi.dll"), Some(opti("0.9.5")));
+    assert!(!fx.exists("OptiScaler"), "{:?}", fx.names());
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn updating_0_9_5_to_nightly_retires_the_old_libraries_and_restores_the_games() {
+    let fx = Fx::new();
+    put(&fx.game_dir.join("libxess.dll"), b"the game's XeSS");
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    assert_eq!(
+        fx.read(&format!("OptiScaler/{UPSCALER}")),
+        Some(community())
+    );
+    assert_eq!(fx.read("libxess.dll"), Some(b"the game's XeSS".to_vec()));
+    for name in LIBRARIES.iter().filter(|n| **n != "libxess.dll") {
+        assert!(!fx.exists(name), "{name}");
+    }
+    assert!(!fx.exists("Licenses"));
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe", "libxess.dll"]);
+}
+
+#[test]
+fn an_add_on_follows_the_installed_layout_not_a_stray_folder() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    put(&fx.game_dir.join("OptiScaler/stray.txt"), b"x");
+    let path = fx.root.join("community").join(UPSCALER);
+    put(&path, &community());
+    fx.installer.install_faster_fsr4(&game, &path).unwrap();
+    assert_eq!(fx.read(UPSCALER), Some(community()));
+}
+
+#[test]
+fn a_missing_upscaler_is_reported_by_path_not_blamed_on_the_release() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    let expected = fx.game_dir.join("OptiScaler").join(UPSCALER);
+    fs::remove_file(&expected).unwrap();
+    let path = fx.root.join("community").join(UPSCALER);
+    put(&path, &community());
+    let err = fx
+        .installer
+        .install_faster_fsr4(&game, &path)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(expected.to_str().unwrap()), "{err}");
+    assert!(!err.contains("release ships no"), "{err}");
+}
+
+#[test]
 fn installing_over_a_hand_unpacked_optiscaler_does_not_keep_it_as_the_games() {
     let fx = Fx::new();
     fx.unpack_by_hand("0.9.5");
@@ -296,6 +396,7 @@ fn a_polluted_backup_is_healed_on_update() {
             .join("dxgi.dll")
             .exists()
     );
+    assert!(!fx.exists("libxess.dll"));
     fx.remove(&mut game);
     assert_eq!(fx.names(), ["Game.exe"]);
 }

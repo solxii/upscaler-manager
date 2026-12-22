@@ -4,11 +4,10 @@
 
 use super::addons::{self, PreparedOmni};
 use super::ini_select::{
-    nukem_frame_generation_keys, optiscaler_library_directory, select_legacy_fsr4_update,
-    select_upscaler,
+    library_directory_in, nukem_frame_generation_keys, select_legacy_fsr4_update, select_upscaler,
 };
 use super::layout::{self, CRITICAL_FILES};
-use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
+use super::ownership::{self, Ownership, file_name_of, in_own_folder, is_real_file, same_rel};
 use super::paths::{is_plain_file_name, is_within, join_safe, relative_to};
 use super::txn::Txn;
 use super::{DriverFileInput, InstallError, Installer, OmniBuildInput};
@@ -302,6 +301,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) own: &'a Ownership,
     /// OptiScaler was already in the folder, so known libraries there are its own.
     pub(crate) witnessed: bool,
+    /// Where the release in play keeps its libraries, relative to the game folder.
+    pub(crate) library: String,
     /// Everything this operation placed.
     pub(crate) placed: Vec<String>,
     /// Files copied to the leftovers folder before being replaced or removed.
@@ -534,6 +535,20 @@ fn find_named(dir: &Path, name: &str) -> Vec<PathBuf> {
         .filter(|f| eq_ic(file_name_of(&f.rel), name))
         .map(|f| f.abs)
         .collect()
+}
+
+/// Where a release keeps its libraries, from its own file list: the `OptiScaler`
+/// subfolder where it ships one, else the folder OptiScaler itself is in.
+pub(crate) fn release_library(files: &[String]) -> String {
+    files
+        .iter()
+        .find_map(|f| {
+            let (first, _) = f.split_once(['/', '\\'])?;
+            first
+                .eq_ignore_ascii_case("OptiScaler")
+                .then(|| first.to_string())
+        })
+        .unwrap_or_default()
 }
 
 /// Folders the game directory must lie in: the game's own, never somewhere else.
@@ -890,6 +905,7 @@ impl Installer {
         // Persisted as in-progress so a crash can be recovered later.
         self.store.save_manifest(&store_key, &manifest)?;
 
+        let release: Vec<String> = prep.files.iter().map(|f| f.rel.clone()).collect();
         let mut kept;
         let result = {
             let mut ctx = Ctx {
@@ -900,6 +916,7 @@ impl Installer {
                 manifest: &mut manifest,
                 own: &own,
                 witnessed,
+                library: release_library(&release),
                 placed: Vec::new(),
                 kept: Vec::new(),
             };
@@ -912,11 +929,23 @@ impl Installer {
                 prior.is_some(),
                 progress,
             );
+            let retired = installed.and_then(|()| match &prior {
+                Some(prior) => {
+                    let previous = PreviousRelease {
+                        library: addons::installed_library(prior, &game_dir),
+                        files: previous_release_files(prior),
+                    };
+                    retire_previous_release(&mut ctx, prior, &previous)
+                }
+                None => Ok(Vec::new()),
+            });
             kept = std::mem::take(&mut ctx.kept);
-            installed
+            retired
         };
 
-        let result = result.and_then(|()| {
+        let mut retired_backups = Vec::new();
+        let result = result.and_then(|backups| {
+            retired_backups = backups;
             manifest.expected_final_markers = {
                 let mut seen = Vec::<String>::new();
                 for m in manifest.expected_final_markers.drain(..) {
@@ -972,6 +1001,17 @@ impl Installer {
                 ownership::leftovers_dir(&game_dir).display()
             ));
         }
+        // Originals put back by this update no longer need their stored copy.
+        for stored in retired_backups {
+            if let Ok(p) = join_safe(&files_dir, &stored) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        remove_emptied_folders(&game_dir, &mut manifest);
+        if let Err(e) = self.store.save_manifest(&store_key, &manifest) {
+            crate::log!("[Install] Could not tidy the manifest: {e}");
+        }
+
         game.is_optiscaler_installed = true;
         if let Some(v) = plan.optiscaler_version.as_deref().filter(|v| !v.is_empty()) {
             game.optiscaler_version = Some(v.to_string());
@@ -1047,6 +1087,8 @@ impl Installer {
             m.extras_version = p.extras_version.clone();
             m.custom_fsr4_dll_version = p.custom_fsr4_dll_version.clone();
             m.custom_fsr_sdk_version = p.custom_fsr_sdk_version.clone();
+            m.library_directory = p.library_directory.clone();
+            m.release_files = p.release_files.clone();
             m.dropped_originals = p.dropped_originals.clone();
         }
         let marker = plan.injection_dll_name.clone();
@@ -1131,6 +1173,8 @@ impl Installer {
             extra += 1;
         }
         crate::log!("[Install] Copied {extra} additional files");
+        ctx.manifest.release_files = ctx.placed.clone();
+        ctx.manifest.library_directory = Some(ctx.library.clone());
 
         // Step 2.5: the profile, or the settings the player already had.
         if let Some(profile) = profile {
@@ -1168,7 +1212,7 @@ impl Installer {
         if let Some(dll) = &prep.nukem_dll {
             steps.say("Adding frame generation");
             crate::log!("[Install] Installing NukemFG...");
-            let lib = optiscaler_library_directory(&game_dir);
+            let lib = library_directory_in(&game_dir, &ctx.library);
             let rel = ctx.rel(&lib.join("dlssg_to_fsr3_amd_is_better.dll"))?;
             ctx.place(&rel, dll, false, "Install")?;
             // Enabled is needed too: OptiScaler defaults it to false, so the input alone
@@ -1223,5 +1267,185 @@ impl Installer {
         apply_forced_ini_keys(&game_dir, &plan.ini, plan.spoof)
             .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
         Ok(())
+    }
+}
+
+/// What an update is replacing.
+struct PreviousRelease {
+    library: String,
+    /// The files the release itself placed, `None` when neither the manifest nor the cache
+    /// says.
+    files: Option<Vec<String>>,
+}
+
+fn previous_release_files(m: &InstallationManifest) -> Option<Vec<String>> {
+    if !m.release_files.is_empty() {
+        return Some(m.release_files.clone());
+    }
+    let mut files = addons::cached_release(m)?;
+    for f in &mut files {
+        if ["OptiScaler.dll", "nvngx.dll"]
+            .iter()
+            .any(|n| eq_ic(file_name_of(f), n))
+        {
+            f.clone_from(&m.injection_method);
+        }
+    }
+    Some(files)
+}
+
+/// A file a previous component put in the library folder, which a release that keeps its
+/// libraries elsewhere never reads.
+fn is_library_add_on(under_library: &str) -> bool {
+    let rel = under_library.replace('\\', "/").to_lowercase();
+    let name = file_name_of(&rel);
+    rel.starts_with("omni/")
+        || rel == "plugins/optipatcher.asi"
+        || name.ends_with(".omni.ini")
+        || name.starts_with("amd_fidelityfx_")
+        || name.starts_with("amdxcffx64")
+        || name.starts_with("amdvkffx64")
+        || name == "dlssg_to_fsr3_amd_is_better.dll"
+}
+
+/// After an update: takes out what the previous release placed and this install did not,
+/// putting back the game's file where one had been replaced. Returns the stored copies to
+/// drop once the update has committed.
+fn retire_previous_release(
+    ctx: &mut Ctx,
+    prior: &InstallationManifest,
+    previous: &PreviousRelease,
+) -> Result<Vec<String>, InstallError> {
+    let moved_library = !same_rel(&previous.library, &ctx.library);
+    let was_release = |rel: &str| match &previous.files {
+        Some(files) => files.iter().any(|f| same_rel(f, rel)),
+        // Nothing says what the release shipped: only places and names that are its own.
+        None => {
+            in_own_folder(rel)
+                || ownership::is_shipped_library_name(rel)
+                || same_rel(rel, &prior.injection_method)
+                || rel
+                    .split(['/', '\\'])
+                    .next()
+                    .is_some_and(|first| first.eq_ignore_ascii_case("Licenses"))
+        }
+    };
+    let unread = |rel: &str| {
+        let rel = rel.replace('\\', "/");
+        let under = if previous.library.is_empty() {
+            Some(rel.as_str())
+        } else {
+            rel.split_once('/')
+                .filter(|(first, _)| first.eq_ignore_ascii_case(&previous.library))
+                .map(|(_, rest)| rest)
+        };
+        moved_library && under.is_some_and(is_library_add_on)
+    };
+
+    let mut tracked: Vec<String> = Vec::new();
+    for r in ctx
+        .manifest
+        .files_created
+        .iter()
+        .chain(&ctx.manifest.files_overwritten)
+    {
+        let rel = &r.relative_path;
+        if !tracked.iter().any(|t| same_rel(t, rel))
+            && !ctx.placed.iter().any(|p| same_rel(p, rel))
+            && (was_release(rel) || unread(rel))
+        {
+            tracked.push(rel.clone());
+        }
+    }
+
+    let files_dir = ctx.installer.store().files_dir(ctx.store_key);
+    let mut drop_after = Vec::new();
+    for rel in tracked {
+        let Ok(path) = join_safe(ctx.game_dir, &rel) else {
+            continue;
+        };
+        let record = |list: &[ManifestFileRecord]| {
+            list.iter()
+                .find(|r| same_rel(&r.relative_path, &rel))
+                .cloned()
+        };
+        let original = record(&ctx.manifest.files_overwritten);
+        let post = original
+            .clone()
+            .or_else(|| record(&ctx.manifest.files_created))
+            .and_then(|r| r.post_install_sha256);
+        let mut keep = false;
+        if path.exists() {
+            let unchanged = post.as_deref().is_some_and(|h| {
+                hash::sha256(&path).is_some_and(|now| now.eq_ignore_ascii_case(h))
+            });
+            // Changed since, and not into anything of ours: someone else's file now.
+            if !is_real_file(&path) || (!unchanged && !ctx.own.certain(&rel, &path, true)) {
+                crate::log!("[Install] Left '{rel}': it changed since it was installed");
+                continue;
+            }
+            keep = !unchanged && ctx.own.keep_copy(&rel, &path);
+        }
+        if let Some(original) = original {
+            let stored = original
+                .backup_relative_path
+                .filter(|b| !b.trim().is_empty())
+                .unwrap_or_else(|| rel.clone());
+            let kept = join_safe(&files_dir, &stored)?;
+            if !kept.is_file() {
+                continue;
+            }
+            if keep {
+                ctx.keep(&rel, &path)?;
+            }
+            ctx.txn.copy_in(&kept, &path)?;
+            drop_after.push(stored);
+            crate::log!("[Install] Put the game's own '{rel}' back: this release does not use it");
+        } else if path.exists() {
+            if keep {
+                ctx.keep(&rel, &path)?;
+            }
+            ctx.txn.remove(&path)?;
+            crate::log!("[Install] Removed '{rel}' from the previous version");
+        }
+        forget(ctx.manifest, &rel);
+    }
+    Ok(drop_after)
+}
+
+/// Takes a retired file out of every list in the manifest.
+fn forget(m: &mut InstallationManifest, rel: &str) {
+    m.files_created.retain(|r| !same_rel(&r.relative_path, rel));
+    m.files_overwritten
+        .retain(|r| !same_rel(&r.relative_path, rel));
+    m.installed_files.retain(|f| !same_rel(f, rel));
+    m.backed_up_files.retain(|f| !same_rel(f, rel));
+    m.expected_final_markers.retain(|f| !same_rel(f, rel));
+    let name = file_name_of(rel);
+    if name.eq_ignore_ascii_case("dlssg_to_fsr3_amd_is_better.dll") {
+        m.includes_nukem_fg = m
+            .installed_files
+            .iter()
+            .any(|f| eq_ic(file_name_of(f), name));
+    }
+    if name.eq_ignore_ascii_case("OptiPatcher.asi") {
+        m.includes_opti_patcher = m
+            .installed_files
+            .iter()
+            .any(|f| eq_ic(file_name_of(f), name));
+    }
+}
+
+/// Drops the folders an update emptied, deepest first.
+fn remove_emptied_folders(game_dir: &Path, m: &mut InstallationManifest) {
+    let mut dirs = m.installed_directories.clone();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.len()));
+    for d in dirs {
+        if let Ok(p) = join_safe(game_dir, &d)
+            && ownership::is_real_dir(&p)
+            && std::fs::remove_dir(&p).is_ok()
+        {
+            m.installed_directories.retain(|x| *x != d);
+        }
     }
 }

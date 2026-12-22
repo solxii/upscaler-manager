@@ -74,6 +74,14 @@ pub struct InstallationManifest {
     /// Set when this manifest was created by migrating a legacy in-folder backup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub migration_source: Option<String>,
+    /// Where the installed release keeps its libraries, relative to the game folder ("" for
+    /// the folder itself). Absent in manifests from before it was recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_directory: Option<String>,
+    /// The files the installed release itself placed, so an update can retire the ones the
+    /// next release does not ship.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_files: Vec<String>,
     /// Stored "originals" found to be OptiScaler's own, which are never restored.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped_originals: Vec<String>,
@@ -110,6 +118,8 @@ impl Default for InstallationManifest {
             files_overwritten: Vec::new(),
             pre_install_key_files: Vec::new(),
             migration_source: None,
+            library_directory: None,
+            release_files: Vec::new(),
             dropped_originals: Vec::new(),
         }
     }
