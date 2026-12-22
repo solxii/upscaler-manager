@@ -4996,7 +4996,7 @@ checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "upscaler-core"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "hex",
  "libc",
@@ -5017,7 +5017,7 @@ dependencies = [
 
 [[package]]
 name = "upscaler-manager"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "image",
  "png 0.17.16",
@@ -5030,7 +5030,7 @@ dependencies = [
 
 [[package]]
 name = "upscaler-mcp"
-version = "0.37.0"
+version = "0.38.0"
 dependencies = [
  "rmcp",
  "serde",
