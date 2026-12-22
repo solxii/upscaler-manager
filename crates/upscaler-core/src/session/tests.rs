@@ -562,3 +562,73 @@ fn fsr_4_builds_are_named_by_their_sources_and_grouped_by_source() {
     assert!(lines[1].contains("(4.1.2-lossy \u{B7} fsr4-shader-performance-overrides)"));
     assert!(lines[1].contains("4.1.2-lossy"));
 }
+
+#[test]
+fn latest_swaps_only_to_a_strictly_newer_build() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dll = |version: Option<&str>| build_pe(TEST_AMD64, version, false);
+    let swap = |game_version: Option<&str>, library: Option<&str>, asked: &str| {
+        let case = tmp
+            .path()
+            .join(format!("{game_version:?}-{library:?}-{asked}"));
+        let g = game("Elden Ring", "1245620", &case.join("game"));
+        let file = case.join("game").join("nvngx_dlss.dll");
+        fs::write(&file, dll(game_version)).unwrap();
+        if let Some(v) = library {
+            let build = case.join("nvngx_dlss.dll");
+            fs::write(&build, dll(Some(v))).unwrap();
+            crate::manage::DllLibrary::new().import(&build).unwrap();
+        }
+        let s = Session::with_options(options(vec![g], None));
+        s.scan_games(&mut |_| {});
+        let newer = s
+            .newer_builds("Elden Ring", false, &CancelToken::new())
+            .unwrap();
+        let before = fs::read(&file).unwrap();
+        let result = s.swap_dll(
+            "Elden Ring",
+            "nvngx_dlss.dll",
+            asked,
+            false,
+            &mut |_| {},
+            &CancelToken::new(),
+        );
+        let changed = fs::read(&file).unwrap() != before;
+        // The library is shared, so each case starts from an empty one.
+        let _ = fs::remove_dir_all(crate::paths::cache().join("SwapLibrary"));
+        (result, changed, newer)
+    };
+
+    let (result, changed, newer) = swap(Some("310.4.0.0"), Some("310.5.0.0"), "latest");
+    assert_eq!(result.unwrap().version, "310.5.0.0");
+    assert!(changed);
+    assert_eq!(newer.len(), 1);
+    assert_eq!(newer[0].version, "310.5.0.0");
+
+    for library in ["310.4.0.0", "310.2.1.0"] {
+        let (result, changed, newer) = swap(Some("310.4.0.0"), Some(library), "latest");
+        assert!(
+            matches!(result, Err(SessionError::AlreadyNewest(_))),
+            "{library}: {result:?}"
+        );
+        assert!(!changed && newer.is_empty(), "{library}");
+    }
+
+    let (result, changed, newer) = swap(None, Some("310.5.0.0"), "latest");
+    assert!(result.unwrap_err().to_string().contains("can't be read"));
+    assert!(!changed && newer.is_empty());
+
+    let (result, changed, newer) = swap(Some("310.4.0.0"), None, "latest");
+    let text = result.unwrap_err().to_string();
+    assert!(
+        text.starts_with("No build of") && text.contains("Settings"),
+        "{text}"
+    );
+    assert!(!changed && newer.is_empty());
+
+    // Asking for an older one by name is the user's choice.
+    let (result, changed, _) = swap(Some("310.4.0.0"), Some("310.2.1.0"), "310.2.1.0");
+    assert_eq!(result.unwrap().version, "310.2.1.0");
+    assert!(changed);
+}

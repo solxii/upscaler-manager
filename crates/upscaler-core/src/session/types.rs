@@ -590,6 +590,16 @@ pub struct SwapReport {
     pub copies: usize,
 }
 
+/// A build strictly newer than what a game holds for one swappable DLL: what swapping to
+/// "latest" would install. A DLL with none has no row, so no Update is offered for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewerBuild {
+    pub file_name: String,
+    pub version: String,
+    /// True when it has to be downloaded from the archive first.
+    pub download: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SwapStandingReport {
     pub file_name: String,

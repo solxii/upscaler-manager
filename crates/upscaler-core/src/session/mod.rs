@@ -99,6 +99,10 @@ pub enum SessionError {
         query: String,
         candidates: Vec<GameSummary>,
     },
+    /// "latest" was asked for and nothing newer than the game's own file exists. Nothing
+    /// was changed.
+    #[error("{0}")]
+    AlreadyNewest(String),
     #[error("Cancelled.")]
     Cancelled,
     #[error(transparent)]
