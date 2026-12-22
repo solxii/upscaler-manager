@@ -15,8 +15,8 @@
 
 use super::dll::{
     DllSwapService, SwapError, SwapStanding, backup_relative_for, describe_write_failure,
-    ensure_inside, is_plain_file_name, refuse_while_running, running_process_in,
-    try_delete_stored_backup, utc_now_text,
+    discard_partial_copy, ensure_inside, is_plain_file_name, refuse_while_running,
+    running_process_in, try_delete_stored_backup, utc_now_text,
 };
 use crate::analyze;
 use crate::backup::{self, BackupError, BackupOutcome, BackupStore};
@@ -716,6 +716,7 @@ impl Fsr4SwapService {
         let mut failures = Vec::new();
         for file in files {
             let target = target_of(file);
+            discard_partial_copy(&target);
             let result: Result<(), (String, Option<io::ErrorKind>)> = if file.existed_before {
                 match self.store().restore_file(
                     install,

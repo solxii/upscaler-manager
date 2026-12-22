@@ -9,14 +9,13 @@ use super::layout::{self, KNOWN_ARTIFACTS, KNOWN_DIRECTORIES};
 use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
 use super::paths::{is_within, join_safe, same_path};
 use super::swapped::{self, SwapHeld};
-use super::txn::RollbackCounts;
 use super::{InstallError, Installer};
 use crate::backup::MigrationOutcome;
 use crate::fsutil::{self, copy_atomic};
 use crate::hash;
 use crate::models::{Game, InstallationManifest, json};
+use crate::swap::dll::discard_partial_copy;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -296,7 +295,7 @@ fn try_restore(
     {
         return false;
     }
-    copy_atomic(&src, &dst).is_ok()
+    copy_atomic(&src, &dst).is_ok() && hash::same_contents(&src, &dst)
 }
 
 fn in_backed_up(m: &InstallationManifest, rel: &str) -> bool {
@@ -304,143 +303,6 @@ fn in_backed_up(m: &InstallationManifest, rel: &str) -> bool {
         .iter()
         .any(|r| eq_ic(&r.relative_path, rel))
         || contains_ic(&m.backed_up_files, rel)
-}
-
-/// Undoes a failed or interrupted install from its manifest: deletes what it created, puts
-/// back what it replaced.
-fn rollback_from_manifest(
-    game_dir: &Path,
-    backup_dir: &Path,
-    m: &InstallationManifest,
-) -> RollbackCounts {
-    let mut counts = RollbackCounts::default();
-    let created: Vec<&str> = if m.files_created.is_empty() {
-        // Older manifests: whatever was installed and was not an original.
-        m.installed_files
-            .iter()
-            .map(String::as_str)
-            .filter(|f| !in_backed_up(m, f))
-            .collect()
-    } else {
-        m.files_created
-            .iter()
-            .map(|r| r.relative_path.as_str())
-            .collect()
-    };
-    for rel in created {
-        if let Ok(p) = join_safe(game_dir, rel)
-            && delete_file(&p)
-        {
-            counts.deleted += 1;
-        }
-    }
-    if m.files_overwritten.is_empty() {
-        for rel in &m.backed_up_files {
-            if try_restore(game_dir, backup_dir, rel, Some(rel)) {
-                counts.restored += 1;
-            }
-        }
-    } else {
-        for r in m.files_overwritten.iter().filter(|r| r.existed_before) {
-            if try_restore(
-                game_dir,
-                backup_dir,
-                &r.relative_path,
-                r.backup_relative_path.as_deref(),
-            ) {
-                counts.restored += 1;
-            }
-        }
-    }
-    counts
-}
-
-/// After a rollback or uninstall: removes residue the install created, re-restores
-/// overwritten files that are missing or differ, and sweeps known artifacts that the
-/// manifest says OptiScaler created. Never deletes a file the game owned.
-fn validate_and_heal(game_dir: &Path, backup_dir: &Path, manifest: Option<&InstallationManifest>) {
-    let pre: HashMap<String, &crate::models::KeyFileSnapshot> = manifest
-        .map(|m| {
-            m.pre_install_key_files
-                .iter()
-                .filter(|s| !s.relative_path.trim().is_empty())
-                .map(|s| (s.relative_path.to_lowercase(), s))
-                .collect()
-        })
-        .unwrap_or_default();
-    let (mut deleted, mut restored) = (0, 0);
-
-    if let Some(m) = manifest {
-        for r in &m.files_created {
-            if let Ok(p) = join_safe(game_dir, &r.relative_path)
-                && delete_file(&p)
-            {
-                deleted += 1;
-                crate::log!(
-                    "[Uninstall][Validate] Removed residue created by install: {}",
-                    r.relative_path
-                );
-            }
-        }
-        for r in m.files_overwritten.iter().filter(|r| r.existed_before) {
-            let Ok(target) = join_safe(game_dir, &r.relative_path) else {
-                continue;
-            };
-            let current = target.is_file().then(|| hash::sha256(&target)).flatten();
-            let mismatch = r.pre_install_sha256.as_deref().is_some_and(|h| {
-                !h.is_empty()
-                    && Some(h.to_uppercase()) != current.as_ref().map(|c| c.to_uppercase())
-            });
-            if (!target.is_file() || mismatch)
-                && try_restore(
-                    game_dir,
-                    backup_dir,
-                    &r.relative_path,
-                    r.backup_relative_path.as_deref(),
-                )
-            {
-                restored += 1;
-                crate::log!(
-                    "[Uninstall][Validate] Restored overwritten file from backup: {}",
-                    r.relative_path
-                );
-            }
-        }
-    }
-
-    for rel in KNOWN_ARTIFACTS.iter().filter(|r| !r.ends_with('/')) {
-        let Ok(full) = join_safe(game_dir, rel) else {
-            continue;
-        };
-        if !full.is_file() {
-            continue;
-        }
-        // Backed up means the game owned it.
-        if manifest.is_some_and(|m| in_backed_up(m, rel)) {
-            continue;
-        }
-        if let Some(snap) = pre.get(&rel.to_lowercase()).filter(|s| s.existed) {
-            let current = hash::sha256(&full);
-            let mismatch = snap.sha256.as_deref().is_some_and(|h| {
-                !h.is_empty() && Some(h.to_uppercase()) != current.map(|c| c.to_uppercase())
-            });
-            if mismatch && try_restore(game_dir, backup_dir, rel, Some(rel)) {
-                restored += 1;
-                crate::log!("[Uninstall][Validate] Restored key file to pre-install state: {rel}");
-            }
-            continue;
-        }
-        // Only delete what the manifest says OptiScaler created.
-        let created =
-            manifest.is_some_and(|m| m.files_created.iter().any(|f| eq_ic(&f.relative_path, rel)));
-        if created && delete_file(&full) {
-            deleted += 1;
-            crate::log!("[Uninstall][Validate] Removed known residue: {rel}");
-        }
-    }
-    crate::log!(
-        "[Uninstall][Validate] Validation completed. Restored={restored}, ResiduesRemoved={deleted}"
-    );
 }
 
 impl Installer {
@@ -459,18 +321,18 @@ impl Installer {
         }
     }
 
-    /// Rolls back a store entry whose install never committed (status other than
-    /// "committed"), then drops the entry. Returns true when there was one.
+    /// Reverts a store entry whose install never committed (status other than
+    /// "committed"), then drops its record. `None` when there was none.
     pub(crate) fn recover_store_entry(
         &self,
         game: &Game,
         store_key: &Path,
-    ) -> Result<bool, InstallError> {
+    ) -> Result<Option<UninstallReport>, InstallError> {
         let Some(m) = self.store.load_manifest(store_key) else {
-            return Ok(false);
+            return Ok(None);
         };
         if m.operation_status.eq_ignore_ascii_case("committed") {
-            return Ok(false);
+            return Ok(None);
         }
         let fallback = if store_key.is_dir() {
             store_key
@@ -479,45 +341,27 @@ impl Installer {
         };
         let game_dir = Self::manifest_game_dir(game, &m, fallback);
         if !game_dir.is_dir() {
-            return Ok(false);
+            return Ok(None);
         }
         crate::log!(
             "[Recovery] Found incomplete install manifest (status={}). Starting recovery for: {}",
             m.operation_status,
             game_dir.display()
         );
-        let files = self.store.files_dir(store_key);
-        let counts = rollback_from_manifest(&game_dir, &files, &m);
-        validate_and_heal(&game_dir, &files, Some(&m));
+        let legacy = game_dir.join(LEGACY_BACKUP_FOLDER);
+        let report = self.revert_install(&game_dir, store_key, Some(m), true, &legacy)?;
         crate::log!(
             "[Recovery] Completed. Restored={}, Deleted={}",
-            counts.restored,
-            counts.deleted
+            report.restored,
+            report.deleted
         );
-        // The backup goes only once every original is back where it belongs.
-        let all_back = m
-            .files_overwritten
-            .iter()
-            .filter(|r| r.existed_before)
-            .all(|r| {
-                join_safe(&game_dir, &r.relative_path).is_ok_and(|p| p.is_file())
-                    || join_safe(
-                        &files,
-                        r.backup_relative_path
-                            .as_deref()
-                            .unwrap_or(&r.relative_path),
-                    )
-                    .map(|p| !p.is_file())
-                    .unwrap_or(true)
-            });
-        if all_back {
-            self.store.delete_install_record(store_key);
-        } else {
-            return Err(InstallError::msg(
-                "An earlier install did not finish and some original files could not be put back. The backup was kept; use Repair.",
-            ));
+        if !report.failed.is_empty() {
+            return Err(InstallError::msg(format!(
+                "An earlier install did not finish and not everything could be put back ({}). The backup was kept; close the game and use Repair.",
+                report.failed.join("; ")
+            )));
         }
-        Ok(true)
+        Ok(Some(report))
     }
 
     /// Finishes or rolls back an install that never committed (`RecoverIncompleteInstallIfNeeded`).
@@ -532,8 +376,8 @@ impl Installer {
         };
         // The external store first.
         match self.recover_store_entry(&pseudo, install_root) {
-            Ok(true) => return true,
-            Ok(false) => {}
+            Ok(Some(_)) => return true,
+            Ok(None) => {}
             Err(e) => {
                 crate::log!("[Recovery] {e}");
                 return false;
@@ -567,14 +411,21 @@ impl Installer {
             m.operation_status,
             game_dir.display()
         );
-        let counts = rollback_from_manifest(&game_dir, &backup_dir, &m);
-        validate_and_heal(&game_dir, &backup_dir, Some(&m));
-        crate::log!(
-            "[Recovery] Completed. Restored={}, Deleted={}",
-            counts.restored,
-            counts.deleted
-        );
-        true
+        // The folder's own backup is all there is, so it stays.
+        match self.revert_install(&game_dir, &game_dir, Some(m), false, &backup_dir) {
+            Ok(report) => {
+                crate::log!(
+                    "[Recovery] Completed. Restored={}, Deleted={}",
+                    report.restored,
+                    report.deleted
+                );
+                report.failed.is_empty()
+            }
+            Err(e) => {
+                crate::log!("[Recovery] {e}");
+                false
+            }
+        }
     }
 
     /// Reads the install against its manifest: recorded files that are gone or changed.
@@ -629,7 +480,7 @@ impl Installer {
     /// committed and clears leftovers of one; reports recorded files that are gone or changed.
     pub fn repair(&self, game: &mut Game) -> Result<RepairReport, InstallError> {
         let key = PathBuf::from(&game.install_path);
-        let recovered = self.recover_store_entry(game, &key)?;
+        let recovered = self.recover_store_entry(game, &key)?.is_some();
         self.clean_stale_stashes(&key);
         let issues = self.verify(game);
         if recovered {
@@ -673,6 +524,20 @@ impl Installer {
             if phoenix.is_dir() {
                 candidates.push(phoenix);
             }
+        }
+        // An install that never committed is put back first, from its own record. Nothing
+        // further is done when that fails.
+        let mut recovered = None;
+        for c in &candidates {
+            if let Some(report) = self.recover_store_entry(game, c)? {
+                recovered = Some(report);
+            }
+        }
+        if let Some(report) = recovered
+            && !candidates.iter().any(|c| self.store.has_valid_backup(c))
+        {
+            self.note_removed(game);
+            return Ok(report);
         }
         let mut game_dir: Option<PathBuf> = None;
         let mut store_key: Option<PathBuf> = None;
@@ -764,96 +629,25 @@ impl Installer {
             }
         }
         let key = store_key.clone().unwrap_or_else(|| game_dir.clone());
-        let mut report = UninstallReport {
-            game_dir: game_dir.to_string_lossy().into_owned(),
-            used_manifest: manifest.is_some(),
-            ..Default::default()
-        };
-
-        let own = Ownership::new(&[]);
-        let stored_here = store_key.is_some();
-        let files_dir = if stored_here {
-            self.store.files_dir(&key)
-        } else {
-            legacy_backup_dir.clone()
-        };
-        if let Some(m) = &mut manifest {
-            // Backups an earlier version took of OptiScaler's own files are not restored.
-            // Saved before the copies go, so an interrupted removal cannot lose track.
-            own.heal(&files_dir, m, &|rel, stored| {
-                super::engine::is_swapped_build(&self.store, &key, &game_dir, rel, stored)
-            });
-            if stored_here {
-                self.store.save_manifest(&key, m)?;
-            }
-            // A legacy backup folder has no saved record of this, and goes as a whole.
-            let purged = ownership::purge_dropped(&own, &game_dir, &files_dir, m, stored_here);
-            for rel in purged.kept {
-                report.note_moved(&game_dir, &rel);
-            }
-            report.failed.extend(purged.failed);
-        }
-
-        let seen;
-        let mut held = SwapHeld::load(&self.store, &key);
-        if let Some(m) = &manifest {
-            // Originals dropped by healing count: the game's own copy of one may be gone.
-            seen = m.optiscaler_was_present || !m.dropped_originals.is_empty();
-            self.revert_with_manifest(&own, &key, &game_dir, &legacy_backup_dir, m, &mut report);
-            if report.failed.is_empty() {
-                match swapped::forget_swaps_on_top(&self.store, &key, &game_dir, m) {
-                    Ok(()) => held = SwapHeld::load(&self.store, &key),
-                    Err(e) => report.failed.push(format!("The swap record: {e}")),
-                }
-            }
-            sweep(
-                &own,
-                &held,
-                &game_dir,
-                !m.dropped_originals.is_empty(),
-                &mut report,
-            );
-            clear_own_folders(&own, &held, &game_dir, &mut report);
-        } else {
-            seen = self.revert_without_manifest(
-                &own,
-                &held,
-                &game_dir,
-                &legacy_backup_dir,
-                &mut report,
-            );
-        }
-
-        // Runtime files no game would have (created when the game runs with OptiScaler),
-        // unless one of them is a game original that was just restored.
-        for name in ["OptiScaler.log", "fakenvapi.log", "fakenvapi.ini"] {
-            let restored = manifest.as_ref().is_some_and(|m| in_backed_up(m, name));
-            if !restored
-                && let Ok(p) = join_safe(&game_dir, name)
-                && delete_file(&p)
-            {
-                report.note_deleted(name);
-            }
-        }
-        list_uncertain(&own, &game_dir, seen, &mut report);
-
-        // The backup goes only when everything that had to be restored was.
-        if report.failed.is_empty() {
-            self.store.delete_install_record(&key);
-        } else {
-            crate::log!(
-                "[Uninstall] Kept the backup: {} problem(s).",
-                report.failed.len()
-            );
-        }
+        let report = self.revert_install(
+            &game_dir,
+            &key,
+            manifest,
+            store_key.is_some(),
+            &legacy_backup_dir,
+        )?;
         if legacy_backup_dir.is_dir()
             && report.failed.is_empty()
             && let Err(e) = fsutil::remove_dir_all(&legacy_backup_dir)
         {
             crate::log!("[Uninstall] Could not remove legacy backup directory: {e}");
         }
+        self.note_removed(game);
+        Ok(report)
+    }
 
-        // The UI reflects it at once.
+    /// The UI reflects a removal at once.
+    fn note_removed(&self, game: &mut Game) {
         game.is_optiscaler_installed = false;
         game.optiscaler_version = None;
         game.fsr4_extra_version = None;
@@ -861,6 +655,103 @@ impl Installer {
         game.custom_fsr4_dll_version = None;
         game.custom_fsr_sdk_version = None;
         self.reanalyze(game);
+    }
+
+    /// Takes one install out of `game_dir`: what Remove does, and recovery of an install
+    /// that never committed. The record under `key` is dropped only when it is the one
+    /// reverted (`stored_here`) and everything that had to come back did.
+    fn revert_install(
+        &self,
+        game_dir: &Path,
+        key: &Path,
+        mut manifest: Option<InstallationManifest>,
+        stored_here: bool,
+        legacy_backup_dir: &Path,
+    ) -> Result<UninstallReport, InstallError> {
+        let mut report = UninstallReport {
+            game_dir: game_dir.to_string_lossy().into_owned(),
+            used_manifest: manifest.is_some(),
+            ..Default::default()
+        };
+
+        let own = Ownership::new(&[]);
+        let files_dir = if stored_here {
+            self.store.files_dir(key)
+        } else {
+            legacy_backup_dir.to_path_buf()
+        };
+        if let Some(m) = &manifest {
+            self.clean_stale_stashes(key);
+            for r in m.files_created.iter().chain(&m.files_overwritten) {
+                if let Ok(path) = join_safe(game_dir, &r.relative_path) {
+                    discard_partial_copy(&path);
+                }
+            }
+        }
+        if let Some(m) = &mut manifest {
+            // Backups an earlier version took of OptiScaler's own files are not restored.
+            // Saved before the copies go, so an interrupted removal cannot lose track.
+            own.heal(&files_dir, m, &|rel, stored| {
+                super::engine::is_swapped_build(&self.store, key, game_dir, rel, stored)
+            });
+            if stored_here {
+                self.store.save_manifest(key, m)?;
+            }
+            // A legacy backup folder has no saved record of this, and goes as a whole.
+            let purged = ownership::purge_dropped(&own, game_dir, &files_dir, m, stored_here);
+            for rel in purged.kept {
+                report.note_moved(game_dir, &rel);
+            }
+            report.failed.extend(purged.failed);
+        }
+
+        let seen;
+        let mut held = SwapHeld::load(&self.store, key);
+        if let Some(m) = &manifest {
+            // Originals dropped by healing count: the game's own copy of one may be gone.
+            seen = m.optiscaler_was_present || !m.dropped_originals.is_empty();
+            self.revert_with_manifest(&own, key, game_dir, legacy_backup_dir, m, &mut report);
+            if report.failed.is_empty() {
+                match swapped::forget_swaps_on_top(&self.store, key, game_dir, m) {
+                    Ok(()) => held = SwapHeld::load(&self.store, key),
+                    Err(e) => report.failed.push(format!("The swap record: {e}")),
+                }
+            }
+            sweep(
+                &own,
+                &held,
+                game_dir,
+                !m.dropped_originals.is_empty(),
+                &mut report,
+            );
+            clear_own_folders(&own, &held, game_dir, &mut report);
+        } else {
+            seen =
+                self.revert_without_manifest(&own, &held, game_dir, legacy_backup_dir, &mut report);
+        }
+
+        // Runtime files no game would have (created when the game runs with OptiScaler),
+        // unless one of them is a game original that was just restored.
+        for name in ["OptiScaler.log", "fakenvapi.log", "fakenvapi.ini"] {
+            let restored = manifest.as_ref().is_some_and(|m| in_backed_up(m, name));
+            if !restored
+                && let Ok(p) = join_safe(game_dir, name)
+                && delete_file(&p)
+            {
+                report.note_deleted(name);
+            }
+        }
+        list_uncertain(&own, game_dir, seen, &mut report);
+
+        // The backup goes only when everything that had to be restored was.
+        if !report.failed.is_empty() {
+            crate::log!(
+                "[Uninstall] Kept the backup: {} problem(s).",
+                report.failed.len()
+            );
+        } else if stored_here && manifest.is_some() {
+            self.store.delete_install_record(key);
+        }
         Ok(report)
     }
 

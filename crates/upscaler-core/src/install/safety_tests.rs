@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::backup::BackupStore;
+use crate::components::SpoofMethod;
+use crate::components::amd_driver_files::AmdDriverApi;
 use crate::components::fsr4_swap::{Fsr4Plan, Fsr4Sources, Fsr4Step, Fsr4StepKind};
 use crate::fsutil::fault;
 use crate::hash;
@@ -524,4 +526,265 @@ fn a_read_only_dll_swaps_and_comes_back() {
     w.swap("nvngx_dlss.dll", b"NEWER-DLSS");
     w.undo("nvngx_dlss.dll");
     assert_eq!(tree(&w.game_dir), before);
+}
+
+// ── A crash after any single file operation ─────────────────────────────────
+
+/// What the player can do after the app was stopped mid-way.
+#[derive(Debug, Clone, Copy)]
+enum After {
+    /// Repair (or the next scan), then Remove and Undo.
+    Repair,
+    /// Remove and Undo straight away.
+    Remove,
+}
+
+/// Takes everything out again, the way the buttons do.
+fn take_everything_out(w: &World, after: After) {
+    if matches!(after, After::Repair) {
+        w.installer().recover_incomplete_install(&w.game_dir);
+    }
+    w.remove();
+    let records = w.swaps().load_manifest(&w.game()).unwrap().files;
+    for record in records {
+        w.swaps().revert(&w.game(), &record, false).unwrap();
+    }
+    if w.fsr4().is_active(&w.game()) {
+        w.fsr4_undo();
+    }
+}
+
+fn leftover_free(t: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    assert!(!t.keys().any(|k| k.ends_with(".um-tmp")), "{t:?}");
+    t
+}
+
+/// Stops `op` before each of its file operations in turn, on a new copy of the game each
+/// time, and requires the folder to come back exactly. Returns the number of points.
+fn crash_everywhere(name: &str, setup: &dyn Fn(&World), op: &dyn Fn(&World)) -> usize {
+    let mut points = 0;
+    for after in [After::Repair, After::Remove] {
+        for at in 0.. {
+            let w = with_originals();
+            let pristine = tree(&w.game_dir);
+            setup(&w);
+            let finished = fault::crash_at(at, || op(&w)).is_some();
+            take_everything_out(&w, after);
+            assert_eq!(
+                leftover_free(tree(&w.game_dir)),
+                pristine,
+                "{name}: stopped at operation {at}, then {after:?}"
+            );
+            if finished {
+                points = at;
+                break;
+            }
+        }
+    }
+    eprintln!("{name}: {points} crash points, each followed by Repair and by Remove");
+    assert!(points > 0);
+    points
+}
+
+fn install_ok(w: &World) {
+    w.install().unwrap();
+}
+
+/// A plan that places something of every kind.
+fn full_plan(w: &World) -> InstallPlan {
+    let addons = w.root.join("addons");
+    put(&addons.join("fake/nvapi64.dll"), b"FAKE-NVAPI");
+    put(&addons.join("fake/fakenvapi.ini"), b"[fakenvapi]\n");
+    put(
+        &addons.join("nukem/dlssg_to_fsr3_amd_is_better.dll"),
+        b"NUKEM",
+    );
+    put(&addons.join("OptiPatcher.asi"), b"PATCHER");
+    put(&addons.join("amdxcffx64.dll"), b"DRIVER");
+    let mut plan = w.plan();
+    plan.fakenvapi_dir = Some(addons.join("fake"));
+    plan.nukem_dir = Some(addons.join("nukem"));
+    plan.spoof = SpoofMethod::OptiPatcher;
+    plan.optipatcher_asi = Some(addons.join("OptiPatcher.asi"));
+    plan.driver_files = vec![DriverFileInput {
+        api: AmdDriverApi::Dx12,
+        version: "1".into(),
+        path: addons.join("amdxcffx64.dll"),
+    }];
+    plan
+}
+
+fn full_install(w: &World) {
+    let plan = full_plan(w);
+    w.installer()
+        .install(&mut w.game(), &plan, &mut |_| {})
+        .unwrap();
+}
+
+/// A newer release: changed files, one gone, one new.
+fn newer_release(w: &World) {
+    put(&w.release.join("OptiScaler.dll"), b"OPTI-v2");
+    put(&w.release.join("libxess.dll"), b"OPTI-XESS-v2");
+    put(
+        &w.release.join("OptiScaler/nvngx_dlss.dll"),
+        b"OPTI-DLSS-v2",
+    );
+    fs::remove_file(w.release.join("amd_fidelityfx_dx12.dll")).unwrap();
+    put(&w.release.join("OptiScaler/new.dll"), b"NEW-IN-v2");
+}
+
+#[test]
+fn a_crash_during_an_install() {
+    crash_everywhere("install", &|_| {}, &install_ok);
+}
+
+#[test]
+fn a_crash_during_an_install_with_every_add_on() {
+    crash_everywhere("install with add-ons", &|_| {}, &full_install);
+}
+
+#[test]
+fn a_crash_during_an_update() {
+    crash_everywhere(
+        "update",
+        &|w| {
+            install_ok(w);
+            newer_release(w);
+        },
+        &install_ok,
+    );
+}
+
+#[test]
+fn a_crash_during_an_add_on_added_later() {
+    crash_everywhere("add-on", &install_ok, &|w| {
+        let dll = w.build("amd_fidelityfx_upscaler_dx12.dll", b"INT8").path;
+        w.installer()
+            .install_int8_community(&mut w.game(), &dll, "4.0")
+            .unwrap();
+        let asi = w.build("OptiPatcher.asi", b"PATCHER").path;
+        w.installer().install_optipatcher(&w.game(), &asi).unwrap();
+    });
+}
+
+#[test]
+fn a_crash_during_a_removal() {
+    crash_everywhere("removal", &full_install, &|w| {
+        w.remove();
+    });
+}
+
+#[test]
+fn a_crash_during_a_swap() {
+    crash_everywhere("swap", &|_| {}, &|w| {
+        w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+        w.swap("nvngx_dlss.dll", b"NEWER-DLSS");
+    });
+}
+
+#[test]
+fn a_crash_during_an_undo() {
+    crash_everywhere("undo", &|w| w.swap("nvngx_dlss.dll", b"NEW-DLSS"), &|w| {
+        w.undo("nvngx_dlss.dll")
+    });
+}
+
+#[test]
+fn a_crash_during_the_fsr4_setup_and_its_undo() {
+    crash_everywhere("fsr4 setup", &|_| {}, &|w| w.fsr4_apply().unwrap());
+    crash_everywhere("fsr4 undo", &|w| w.fsr4_apply().unwrap(), &|w| {
+        w.fsr4_undo()
+    });
+}
+
+#[test]
+fn a_crash_while_a_swap_and_an_install_meet() {
+    let swapped = |w: &World| w.swap("libxess.dll", b"NEW-XESS");
+    crash_everywhere("install over a swap", &swapped, &install_ok);
+    let both = |w: &World| {
+        w.swap("libxess.dll", b"NEW-XESS");
+        install_ok(w);
+    };
+    crash_everywhere("undo under an install", &both, &|w| w.undo("libxess.dll"));
+    crash_everywhere("removal over a swap", &both, &|w| {
+        w.remove();
+    });
+}
+
+/// Recovery can itself be stopped, at any point, and run again.
+#[test]
+fn a_crash_during_recovery() {
+    let nothing = |_: &World| {};
+    let outdated = |w: &World| {
+        install_ok(w);
+        newer_release(w);
+    };
+    type Step<'a> = &'a dyn Fn(&World);
+    let cases: [(&str, Step, Step); 2] = [
+        ("install", &nothing, &full_install),
+        ("update", &outdated, &install_ok),
+    ];
+    for (name, setup, op) in cases {
+        let total = {
+            let w = with_originals();
+            setup(&w);
+            fault::count(|| op(&w))
+        };
+        let mut runs = 0;
+        // Every ninth point of the operation, and the last one, with every point of the
+        // recovery that follows; all of them with UM_ALL_CRASH_POINTS set, which takes
+        // some minutes.
+        let all = std::env::var_os("UM_ALL_CRASH_POINTS").is_some();
+        for at in (0..total).filter(|at| all || at % 9 == 4 || at + 1 == total) {
+            for again in 0.. {
+                let w = with_originals();
+                let pristine = tree(&w.game_dir);
+                setup(&w);
+                fault::crash_at(at, || op(&w));
+                let finished = fault::crash_at(again, || {
+                    w.installer().recover_incomplete_install(&w.game_dir);
+                })
+                .is_some();
+                runs += 1;
+                take_everything_out(&w, After::Repair);
+                assert_eq!(
+                    leftover_free(tree(&w.game_dir)),
+                    pristine,
+                    "{name} stopped at {at}, recovery stopped at {again}"
+                );
+                if finished {
+                    break;
+                }
+            }
+        }
+        eprintln!("recovery after a stopped {name}: {runs} pairs of crash points");
+    }
+}
+
+#[test]
+fn a_record_that_cannot_be_saved_stops_the_write() {
+    // Every operation of an install failing in turn, the manifest saves among them.
+    let ops = {
+        let w = with_originals();
+        fault::count(|| full_install(&w))
+    };
+    for at in 0..ops {
+        let w = with_originals();
+        let pristine = tree(&w.game_dir);
+        let plan = full_plan(&w);
+        let result = fault::fail_at(at, || {
+            w.installer().install(&mut w.game(), &plan, &mut |_| {})
+        });
+        if result.is_err() {
+            assert_eq!(
+                leftover_free(tree(&w.game_dir)),
+                pristine,
+                "operation {at} failed"
+            );
+        } else {
+            take_everything_out(&w, After::Remove);
+            assert_eq!(tree(&w.game_dir), pristine, "operation {at} failed");
+        }
+    }
+    eprintln!("install: {ops} operations failed one at a time");
 }

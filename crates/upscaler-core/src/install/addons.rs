@@ -448,9 +448,7 @@ pub(crate) fn place_omniloader(
         builds.iter().map(|b| (b.label.clone(), b.kind)).collect();
     let names = omniloader::file_names_for_builds(&named);
 
-    for d in ctx.txn.mkdir_all(&builds_dir)? {
-        ctx.mark_directory(&d);
-    }
+    ctx.make_directory(&builds_dir)?;
     // Recorded even where the folders already existed, as the C# app did.
     ctx.mark_directory(&builds_dir);
     if let Some(parent) = builds_dir.parent() {
@@ -602,6 +600,8 @@ impl Installer {
         let mut txn = Txn::new(&game_dir, stash);
         let own = Ownership::new(&[]);
         let library = installed_library(&manifest, &game_dir);
+        // Saved along the way, before each write: put back if this does not finish.
+        let previous = manifest.clone();
         let result = f(&mut Ctx {
             installer: self,
             store_key: &store_key,
@@ -617,6 +617,7 @@ impl Installer {
             swapped: SwapHeld::load(&self.store, &store_key),
         });
         let result = result.and_then(|value| {
+            super::engine::settle(&mut manifest);
             self.store.save_manifest(&store_key, &manifest)?;
             Ok(value)
         });
@@ -627,6 +628,12 @@ impl Installer {
             }
             Err(e) => {
                 let counts = txn.rollback();
+                // With files left as they were written, the newer record is the true one.
+                if counts.failed == 0
+                    && let Err(e) = self.store.save_manifest(&store_key, &previous)
+                {
+                    crate::log!("[Install] Could not save the manifest back: {e}");
+                }
                 crate::log!(
                     "[Install] Add-on failed, rolled back. Restored={}, Deleted={}: {e}",
                     counts.restored,

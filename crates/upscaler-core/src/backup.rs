@@ -59,6 +59,10 @@ pub enum BackupError {
     UnsafePath(String),
     #[error("Size mismatch after copying '{0}'")]
     SizeMismatch(String),
+    #[error(
+        "'{0}' did not come back as it was stored. The stored copy is kept; try again, or verify the game files in your launcher."
+    )]
+    Mismatch(String),
     #[error("Could not write the manifest: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -334,6 +338,10 @@ impl BackupStore {
             return Ok(false);
         }
         copy_atomic(&src, &dst)?;
+        // The stored copy may be dropped on the strength of this.
+        if !hash::same_contents(&src, &dst) {
+            return Err(BackupError::Mismatch(relative_path.to_string()));
+        }
         Ok(true)
     }
 
@@ -1135,6 +1143,7 @@ mod tests {
                 existed_before: true,
                 pre_install_sha256: Some("AB".into()),
                 post_install_sha256: Some("CD".into()),
+                ..Default::default()
             }
         );
         for f in &m.backed_up_files {

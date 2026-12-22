@@ -14,6 +14,11 @@ pub struct ManifestFileRecord {
     pub pre_install_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub post_install_sha256: Option<String>,
+    /// What earlier steps of an operation that has not finished had written here. The
+    /// record is saved before each write, so after a crash the file may still be any of
+    /// these.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaced_sha256: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -280,6 +280,7 @@ pub(crate) fn track_mutation(
                 manifest.files_overwritten.last_mut().expect("just pushed")
             }
         };
+        supersede(record, post_install_hash.as_deref());
         record.existed_before = true;
         // An earlier install already recorded what the game's own file looked like; a
         // later pass over our own copy must not erase that.
@@ -302,9 +303,27 @@ pub(crate) fn track_mutation(
                 manifest.files_created.last_mut().expect("just pushed")
             }
         };
+        supersede(record, post_install_hash.as_deref());
         record.existed_before = false;
         record.pre_install_sha256 = None;
         record.post_install_sha256 = post_install_hash;
+    }
+}
+
+/// Keeps the hash `record` held, when another is about to take its place.
+fn supersede(record: &mut ManifestFileRecord, next: Option<&str>) {
+    if let Some(old) = record.post_install_sha256.clone()
+        && Some(old.as_str()) != next
+        && !record.replaced_sha256.contains(&old)
+    {
+        record.replaced_sha256.push(old);
+    }
+}
+
+/// Once an operation has finished, only what it left counts as installed.
+pub(crate) fn settle(m: &mut InstallationManifest) {
+    for r in m.files_created.iter_mut().chain(&mut m.files_overwritten) {
+        r.replaced_sha256.clear();
     }
 }
 
@@ -489,14 +508,9 @@ impl Ctx<'_> {
             self.manifest.backed_up_files.push(relative.to_string());
         }
 
-        let created_dirs = self.txn.copy_in(src, &dest)?;
-        for dir in created_dirs {
-            if let Some(rel) = relative_to(self.game_dir, &dir)
-                && !contains_ic(&self.manifest.installed_directories, &rel)
-            {
-                self.manifest.installed_directories.push(rel);
-            }
-        }
+        // Recorded and saved before the game is touched: whatever stops this now, removal
+        // or recovery knows about the file. A record that cannot be saved stops the write.
+        self.record_missing_directories(dest.parent().unwrap_or(self.game_dir));
         if !contains_ic(&self.manifest.installed_files, relative) {
             self.manifest.installed_files.push(relative.to_string());
         }
@@ -505,12 +519,31 @@ impl Ctx<'_> {
             relative,
             treat_as_original,
             pre_hash,
-            hash::sha256(&dest),
+            hash::sha256(src),
         );
+        self.save()?;
+        self.txn.copy_in(src, &dest)?;
         self.placed.push(relative.to_string());
-        if self.placed.len().is_multiple_of(8) {
-            self.checkpoint();
+        Ok(())
+    }
+
+    /// Lists the folders that creating `dir` would make.
+    fn record_missing_directories(&mut self, dir: &Path) {
+        let missing: Vec<PathBuf> = dir
+            .ancestors()
+            .take_while(|d| !d.exists())
+            .map(Path::to_path_buf)
+            .collect();
+        for dir in missing.iter().rev() {
+            self.mark_directory(dir);
         }
+    }
+
+    /// Creates `dir` inside the game, recorded first.
+    pub(crate) fn make_directory(&mut self, dir: &Path) -> Result<(), InstallError> {
+        self.record_missing_directories(dir);
+        self.save()?;
+        self.txn.mkdir_all(dir)?;
         Ok(())
     }
 
@@ -537,14 +570,11 @@ impl Ctx<'_> {
     }
 
     /// Writes the manifest as it stands, so a crash can be recovered from what was done.
-    pub(crate) fn checkpoint(&self) {
-        if let Err(e) = self
-            .installer
+    pub(crate) fn save(&self) -> Result<(), InstallError> {
+        self.installer
             .store()
-            .save_manifest(self.store_key, self.manifest)
-        {
-            crate::log!("[Install] Could not save a manifest checkpoint: {e}");
-        }
+            .save_manifest(self.store_key, self.manifest)?;
+        Ok(())
     }
 
     /// Puts `relative` (or the directory) on the list of markers the analyzer expects.
@@ -566,7 +596,13 @@ impl Ctx<'_> {
 
     /// Remembers OptiScaler.ini before the first edit to it.
     pub(crate) fn touch_ini(&mut self) -> Result<(), InstallError> {
-        self.txn.touch(&self.game_dir.join(INI_FILE_NAME))
+        let ini = self.game_dir.join(INI_FILE_NAME);
+        // One this is about to create is recorded like any other new file.
+        if !ini.exists() {
+            track_mutation(self.manifest, INI_FILE_NAME, false, None, None);
+            self.save()?;
+        }
+        self.txn.touch(&ini)
     }
 
     pub(crate) fn rel(&self, full: &Path) -> Result<String, InstallError> {
@@ -1048,6 +1084,7 @@ impl Installer {
                 }
                 seen
             };
+            settle(&mut manifest);
             manifest.operation_status = "committed".into();
             manifest.finished_at_utc = IsoDateTime::utc_now().as_str().to_string();
             self.store.save_manifest(&store_key, &manifest)?;
@@ -1356,7 +1393,7 @@ impl Installer {
                 )
             });
         ctx.manifest.custom_upscaler = custom.clone();
-        ctx.checkpoint();
+        ctx.save()?;
         let backend_name = addons::place_backend(
             ctx,
             game,
@@ -1449,17 +1486,19 @@ fn set_aside_unchosen_driver_files(
                 backup_relative_path: Some(rel.clone()),
                 existed_before: true,
                 pre_install_sha256: now,
-                post_install_sha256: None,
+                ..Default::default()
             });
         }
-        ctx.txn.remove(&path)?;
-        let m = &mut *ctx.manifest;
         // With no post-install hash the record says: absent while installed.
-        for r in &mut m.files_overwritten {
+        for r in &mut ctx.manifest.files_overwritten {
             if same_rel(&r.relative_path, &rel) {
+                supersede(r, None);
                 r.post_install_sha256 = None;
             }
         }
+        ctx.save()?;
+        ctx.txn.remove(&path)?;
+        let m = &mut *ctx.manifest;
         m.files_created
             .retain(|r| !same_rel(&r.relative_path, &rel));
         m.installed_files.retain(|f| !same_rel(f, &rel));

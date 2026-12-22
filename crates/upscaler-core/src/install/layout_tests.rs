@@ -227,6 +227,7 @@ impl Fx {
                 existed_before: true,
                 pre_install_sha256: crate::hash::sha256(self.game_dir.join(rel)),
                 post_install_sha256: crate::hash::sha256(self.game_dir.join(rel)),
+                ..Default::default()
             });
         }
         store.save_manifest(&self.game_dir, &m).unwrap();

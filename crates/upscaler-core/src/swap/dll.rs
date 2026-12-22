@@ -405,6 +405,14 @@ pub(crate) fn describe_write_failure(
     error.to_string()
 }
 
+/// Removes what an interrupted write left beside `target`.
+pub(crate) fn discard_partial_copy(target: &Path) {
+    let partial = fsutil::temp_path_for(target);
+    if partial.is_file() {
+        let _ = fsutil::remove_file(partial);
+    }
+}
+
 pub(crate) fn utc_now_text() -> String {
     IsoDateTime::utc_now().as_str().to_string()
 }
@@ -862,8 +870,11 @@ impl DllSwapService {
                         .files
                         .retain(|f| !f.file_name.eq_ignore_ascii_case(&slot.file_name));
                     let saved = self.save_manifest(game, &mut manifest);
-                    for copy in existing.copies.iter().filter(|c| c.existed_before) {
-                        try_delete_stored_backup(&self.store, install, &copy.backup_relative);
+                    // A record that could not be taken back still needs its originals.
+                    if saved.is_ok() {
+                        for copy in existing.copies.iter().filter(|c| c.existed_before) {
+                            try_delete_stored_backup(&self.store, install, &copy.backup_relative);
+                        }
                     }
                     analyze::invalidate_cache_for_path(install);
                     saved?;
@@ -949,6 +960,7 @@ impl DllSwapService {
         let mut failures = Vec::new();
         for copy in copies {
             let target = path_of(&copy.directory, file_name);
+            discard_partial_copy(&target);
             let result: Result<(), (String, Option<io::ErrorKind>)> = if copy.existed_before {
                 match self.store.restore_file(
                     install,

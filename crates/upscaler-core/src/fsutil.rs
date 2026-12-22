@@ -151,7 +151,6 @@ pub(crate) mod fault {
         use std::panic::{self, AssertUnwindSafe};
 
         #[derive(Clone, Copy, PartialEq)]
-        #[allow(dead_code)]
         enum Plan {
             Off,
             Crash(usize),
@@ -191,7 +190,6 @@ pub(crate) mod fault {
         /// Runs `f` and stops it before its file operation number `at` (from 0), with no
         /// further code of its own running. `None` when it stopped, `Some` when `f` had
         /// fewer operations and finished.
-        #[allow(dead_code)]
         pub(crate) fn crash_at<T>(at: usize, f: impl FnOnce() -> T) -> Option<T> {
             run(Plan::Crash(at), f)
         }
