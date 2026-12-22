@@ -29,7 +29,7 @@ One app, three views of the same library, switched from the top bar or the View 
 - **Grid** — covers with a side panel, for a desktop window.
 - **List** — a table with multi-select, for bulk updates with a mouse.
 
-The game page has the install choices on the left, Health and "Files written" on the
+The game page has the install choices on the left, Health and "Files written to the game" on the
 right, and the split button at the lower right: Install / Update to X / Apply changes /
 Repair / Play, with Install and play, Check health, Play and Remove OptiScaler in
 its menu. Advanced options are a collapsed section on the same page. FSR 4 rows only

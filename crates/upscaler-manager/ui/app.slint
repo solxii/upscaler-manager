@@ -80,6 +80,7 @@ export component AppWindow inherits Window {
     in property <bool> updates-only;
     // The count of games found, in the hint bar.
     in property <string> footer-note;
+    in property <string> x-label;
     // The result shown with the game in the gallery hero and the grid side pane.
     in property <ResultData> hero-result;
     in property <bool> hero-busy;
@@ -421,6 +422,7 @@ export component AppWindow inherits Window {
                 games: root.screen != 0 || (root.section != 4 && root.games.length > 0);
                 filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0 && !root.can-scan);
                 note: root.footer-note;
+                x-label: root.x-label;
             }
         }
         PopMenu {

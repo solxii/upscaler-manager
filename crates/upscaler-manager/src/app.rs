@@ -1528,10 +1528,15 @@ impl App {
             false,
         ));
         if g.installed.is_some() {
+            // Without a record (an install this app did not make) there is nothing to put back.
+            let hint = match self.session.backup_record_files(&g.id) {
+                Some(_) => "Put back every file it replaced",
+                None => "Takes out OptiScaler's own files",
+            };
             m.push(item(
                 4,
                 "Remove OptiScaler".into(),
-                "Put back every file it replaced",
+                hint,
                 false,
                 false,
                 true,
@@ -2433,6 +2438,19 @@ impl App {
             }
             Screen::Game => self.reset_page(),
             _ => {}
+        }
+    }
+
+    /// The hint for X in the library: what `quick_install` would do to the chosen game.
+    fn x_label(&self) -> &'static str {
+        let g = self.selected;
+        if g >= self.games.len() || self.busy.contains_key(&self.games[g].id) {
+            return "";
+        }
+        match self.status_of(g) {
+            _ if self.broken(g) => "Repair",
+            s @ (Status::Update | Status::Ready) => s.action(),
+            _ => "",
         }
     }
 
@@ -6128,7 +6146,9 @@ impl App {
                 )),
             });
         }
+        ui.set_x_label(self.x_label().into());
         ui.set_device(DeviceInfo {
+            found: self.device_known && self.device.gpu_full != "No GPU found",
             name: self.device.name.as_str().into(),
             gpu: self.device.gpu.as_str().into(),
             battery: SharedString::new(),
@@ -6693,7 +6713,12 @@ fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
     {
         parts.push(c.label.to_string());
     }
-    parts.push(format!("FSR 4 from {}", source_label(o)));
+    let source = source_label(o);
+    parts.push(if source.starts_with("FSR 4") {
+        source
+    } else {
+        format!("FSR 4 from {source}")
+    });
     parts.push(profile_label(o, o.default_profile));
     parts.join(" \u{B7} ")
 }

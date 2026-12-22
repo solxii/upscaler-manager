@@ -56,7 +56,7 @@ export struct DoctorRow { id: int, state: int, title: string, detail: string, ac
 
 export struct StorageItem { id: int, label: string, size: string, note: string, can-delete: bool, armed: bool }
 
-export struct DeviceInfo { name: string, gpu: string, battery: string }
+export struct DeviceInfo { name: string, gpu: string, battery: string, found: bool }
 
 // The recipe selector: which recipe a game installs with. `tag` is "", "Default" or "Changed"
 // (tag-kind 0 or 2); `line` is what that recipe writes, in one line, or "".
