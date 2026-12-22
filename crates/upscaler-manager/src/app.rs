@@ -448,6 +448,8 @@ pub struct App {
     screen: Screen,
     view: View,
     section: usize,
+    /// The Library's own control that last held the focus, for coming back to it.
+    library_focus: Id,
     search: String,
     store: usize,
     hide_anticheat: bool,
@@ -567,6 +569,7 @@ impl App {
             screen: Screen::Home,
             view: View::Gallery,
             section: 0,
+            library_focus: ids::HERO_MAIN,
             search: String::new(),
             store: 0,
             hide_anticheat: cfg.scan_sources.hide_anti_cheat_games,
@@ -1648,14 +1651,13 @@ impl App {
         }
         match self.screen {
             Screen::Home => {
-                l.top = vec![
-                    ids::SEC_LIBRARY,
-                    ids::SEC_RECIPES,
-                    ids::VIEW_GALLERY,
-                    ids::VIEW_GRID,
-                    ids::VIEW_LIST,
-                    ids::SETTINGS,
-                ];
+                // The view selector is the Library's: Recipes has none to reach.
+                l.top = vec![ids::SEC_LIBRARY, ids::SEC_RECIPES];
+                if self.section == 0 {
+                    l.top
+                        .extend([ids::VIEW_GALLERY, ids::VIEW_GRID, ids::VIEW_LIST]);
+                }
+                l.top.push(ids::SETTINGS);
                 l.top_hint = ids::SEC_LIBRARY + self.section as Id;
                 if self.section == 4 {
                     l.top_hint = ids::SEC_RECIPES;
@@ -1980,7 +1982,7 @@ impl App {
             Command::QuickInstall => self.quick_install(),
             Command::Play => self.play_current(),
             Command::ChangeView => {
-                if self.screen == Screen::Home && self.menu.is_none() && self.section < 3 {
+                if self.screen == Screen::Home && self.menu.is_none() && self.section == 0 {
                     let v = match self.view {
                         View::Gallery => View::Grid,
                         View::Grid => View::List,
@@ -2053,6 +2055,18 @@ impl App {
     fn note_focus(&mut self) {
         if self.screen != Screen::Home {
             return;
+        }
+        let bar = [
+            ids::SEC_LIBRARY,
+            ids::SEC_RECIPES,
+            ids::VIEW_GALLERY,
+            ids::VIEW_GRID,
+            ids::VIEW_LIST,
+            ids::SETTINGS,
+            ids::TOAST_VIEW,
+        ];
+        if self.section == 0 && self.menu.is_none() && !bar.contains(&self.focus) {
+            self.library_focus = self.focus;
         }
         let pos = if (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&self.focus) {
             Some(((self.focus - ids::LIST_ROW) / 4) as usize)
@@ -2179,16 +2193,44 @@ impl App {
     }
 
     fn set_section(&mut self, n: usize) {
+        let back = n == 0 && self.section != 0;
         self.section = n;
         if n == 4 {
             self.load_recipe_page(false);
         }
         self.rebuild_visible();
         self.editing = false;
+        // Coming back from a recipe lands where the Library was left, on the same game.
+        if back && !self.layout().contains(self.focus) {
+            self.focus = self.library_return();
+        }
         self.sync_focus_after_change();
     }
 
+    /// Where focus was in the Library; a cover or row is the selected game's, wherever the
+    /// list has put it since.
+    fn library_return(&self) -> Id {
+        let f = self.library_focus;
+        let pos = self.pos_of(self.selected);
+        let f = if (ids::TILE..ids::TILE + 1000).contains(&f) {
+            self.tile_id(pos)
+        } else if (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&f) {
+            self.row_id(pos, (f - ids::LIST_ROW) % 4)
+        } else {
+            f
+        };
+        if self.layout().contains(f) {
+            f
+        } else {
+            self.layout().first()
+        }
+    }
+
     fn set_view(&mut self, v: View) {
+        // The view is the Library's: nothing else is rebuilt or moved by it.
+        if self.section != 0 {
+            return;
+        }
         self.view = v;
         self.rebuild_visible();
         self.sync_focus_after_change();
@@ -2198,8 +2240,13 @@ impl App {
     fn sync_focus_after_change(&mut self) {
         if !self.layout().contains(self.focus) {
             let l = self.layout();
-            self.focus = if l.top.contains(&self.focus) {
-                self.focus
+            self.focus = if self.section == 4
+                && matches!(
+                    self.focus,
+                    ids::VIEW_GALLERY | ids::VIEW_GRID | ids::VIEW_LIST
+                ) {
+                // The view selector left with the Library: on to the section now shown.
+                ids::SEC_RECIPES
             } else if matches!(
                 self.focus,
                 ids::OP_CANCEL | ids::HERO_CANCEL | ids::SIDE_CANCEL

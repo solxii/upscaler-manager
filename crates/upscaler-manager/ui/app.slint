@@ -23,6 +23,42 @@ import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInf
 export * from "types.slint";
 export { Theme, Motion, Nav, Pop, RecipePick, Filters }
 
+// One view of the library. Changing view cross-fades them where they stand, which reads
+// differently from a page change (those slide sideways). Every duration and curve is a Motion
+// token; with animations reduced only the short opacity fade stays.
+component ViewFade inherits Rectangle {
+    in property <bool> active;
+    out property <bool> alive: root.active || root.t > 0;
+    property <float> t: 0;
+    states [
+        on when root.active: {
+            t: 1;
+            in {
+                animate t {
+                    duration: Motion.reduce ? Motion.micro : Motion.small;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            out {
+                animate t {
+                    duration: Motion.reduce ? Motion.micro : Motion.small;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+        }
+    ]
+    // The view that is gone may have held the keyboard focus: the new one takes it.
+    changed alive => {
+        if !root.alive {
+            Nav.refocus += 1;
+        }
+    }
+    visible: root.t > 0;
+    opacity: root.t;
+    @children
+    if !root.active && root.t > 0: TouchArea { }
+}
+
 export component AppWindow inherits Window {
     title: "Upscaler Manager";
     icon: @image-url("../assets/icon.png");
@@ -209,90 +245,100 @@ export component AppWindow inherits Window {
             Rectangle {
                 library := Layer {
                     active: root.screen == 0;
-                    key: root.section * 4 + root.view;
+                    // Only the section: a view change must not bring the page in again.
+                    key: root.section;
                     dx: Motion.reduce ? 0px : root.dir-x * 14px;
                     dy: Motion.reduce ? 0px : root.dir-y * 14px;
                     if library.alive && root.section == 4: RecipesPage {
                         data: root.recipes;
                         name <=> root.recipe-name;
                     }
-                    if library.alive && root.section != 4 && root.view == 0: Gallery {
-                        games: root.games;
-                        hero: root.hero;
-                        tags: root.hero-tags;
-                        primary: root.primary;
-                        found: root.found;
-                        menu: root.menu;
-                        menu-open: root.menu-open;
-                        update-ready: root.update-ready;
-                        empty: root.games.length == 0;
-                        empty-text: root.empty-text;
-                        search-placeholder: root.search-placeholder;
-                        search <=> root.search;
-                        store-label: root.store-label;
-                        hide-anticheat: root.hide-anticheat;
-                        hide-noup: root.hide-noup;
-                        installed-only: root.installed-only;
-                        updates-only: root.updates-only;
-                        updates-label: root.updates-label;
-                        result: root.hero-result;
-                        busy: root.hero-busy;
-                        progress: root.hero-progress;
-                        progress-text: root.hero-progress-text;
-                        can-cancel: root.hero-can-cancel;
-                        done-seq: root.hero-done;
-                    }
-                    if library.alive && root.section != 4 && root.view == 1: Grid {
-                        games: root.games;
-                        sel: root.hero;
-                        tags: root.hero-tags;
-                        rows: root.side-rows;
-                        doctor-line: root.doctor-line;
-                        driver-line: root.driver-line;
-                        primary: root.primary;
-                        menu: root.menu;
-                        menu-open: root.menu-open;
-                        search-placeholder: root.search-placeholder;
-                        search <=> root.search;
-                        store-label: root.store-label;
-                        hide-anticheat: root.hide-anticheat;
-                        hide-noup: root.hide-noup;
-                        installed-only: root.installed-only;
-                        updates-only: root.updates-only;
-                        updates-label: root.updates-label;
-                        result: root.hero-result;
-                        busy: root.hero-busy;
-                        progress: root.hero-progress;
-                        progress-text: root.hero-progress-text;
-                        can-cancel: root.hero-can-cancel;
-                        done-seq: root.hero-done;
-                        bulk-text: root.bulk-text;
-                        bulk-value: root.bulk-value;
-                        bulk-can-stop: root.bulk-can-stop;
-                        cols-changed(n) => {
-                            root.grid-columns(n);
+                    v0 := ViewFade {
+                        active: root.view == 0;
+                        if library.alive && root.section != 4 && v0.alive: Gallery {
+                            games: root.games;
+                            hero: root.hero;
+                            tags: root.hero-tags;
+                            primary: root.primary;
+                            found: root.found;
+                            menu: root.menu;
+                            menu-open: root.menu-open;
+                            update-ready: root.update-ready;
+                            empty: root.games.length == 0;
+                            empty-text: root.empty-text;
+                            search-placeholder: root.search-placeholder;
+                            search <=> root.search;
+                            store-label: root.store-label;
+                            hide-anticheat: root.hide-anticheat;
+                            hide-noup: root.hide-noup;
+                            installed-only: root.installed-only;
+                            updates-only: root.updates-only;
+                            updates-label: root.updates-label;
+                            result: root.hero-result;
+                            busy: root.hero-busy;
+                            progress: root.hero-progress;
+                            progress-text: root.hero-progress-text;
+                            can-cancel: root.hero-can-cancel;
+                            done-seq: root.hero-done;
                         }
                     }
-                    if library.alive && root.section != 4 && root.view == 2: ListView {
-                        games: root.games;
-                        search-placeholder: root.search-placeholder;
-                        search <=> root.search;
-                        sort-label: root.sort-label;
-                        selected-label: root.selected-label;
-                        update-label: root.update-label;
-                        update-enabled: root.update-enabled;
-                        bulk-text: root.bulk-text;
-                        bulk-value: root.bulk-value;
-                        bulk-can-stop: root.bulk-can-stop;
-                        menu: root.menu;
-                        menu-open: root.menu-open;
-                        menu-row: root.menu-row;
-                        store-label: root.store-label;
-                        hide-anticheat: root.hide-anticheat;
-                        hide-noup: root.hide-noup;
-                        installed-only: root.installed-only;
-                        updates-only: root.updates-only;
-                        updates-label: root.updates-label;
+                    v1 := ViewFade {
+                        active: root.view == 1;
+                        if library.alive && root.section != 4 && v1.alive: Grid {
+                            games: root.games;
+                            sel: root.hero;
+                            tags: root.hero-tags;
+                            rows: root.side-rows;
+                            doctor-line: root.doctor-line;
+                            driver-line: root.driver-line;
+                            primary: root.primary;
+                            menu: root.menu;
+                            menu-open: root.menu-open;
+                            search-placeholder: root.search-placeholder;
+                            search <=> root.search;
+                            store-label: root.store-label;
+                            hide-anticheat: root.hide-anticheat;
+                            hide-noup: root.hide-noup;
+                            installed-only: root.installed-only;
+                            updates-only: root.updates-only;
+                            updates-label: root.updates-label;
+                            result: root.hero-result;
+                            busy: root.hero-busy;
+                            progress: root.hero-progress;
+                            progress-text: root.hero-progress-text;
+                            can-cancel: root.hero-can-cancel;
+                            done-seq: root.hero-done;
+                            bulk-text: root.bulk-text;
+                            bulk-value: root.bulk-value;
+                            bulk-can-stop: root.bulk-can-stop;
+                            cols-changed(n) => {
+                                root.grid-columns(n);
+                            }
+                        }
+                    }
+                    v2 := ViewFade {
+                        active: root.view == 2;
+                        if library.alive && root.section != 4 && v2.alive: ListView {
+                            games: root.games;
+                            search-placeholder: root.search-placeholder;
+                            search <=> root.search;
+                            sort-label: root.sort-label;
+                            selected-label: root.selected-label;
+                            update-label: root.update-label;
+                            update-enabled: root.update-enabled;
+                            bulk-text: root.bulk-text;
+                            bulk-value: root.bulk-value;
+                            bulk-can-stop: root.bulk-can-stop;
+                            menu: root.menu;
+                            menu-open: root.menu-open;
+                            menu-row: root.menu-row;
+                            store-label: root.store-label;
+                            hide-anticheat: root.hide-anticheat;
+                            hide-noup: root.hide-noup;
+                            installed-only: root.installed-only;
+                            updates-only: root.updates-only;
+                            updates-label: root.updates-label;
+                        }
                     }
                 }
                 game := Layer {

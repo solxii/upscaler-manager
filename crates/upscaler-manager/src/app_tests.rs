@@ -323,3 +323,47 @@ fn the_controller_is_ignored_while_the_window_is_away() {
     a.gamepad(press(true));
     assert!(!a.retry_of.is_empty());
 }
+
+// ── The view selector belongs to the Library ────────────────────────────────
+
+const VIEW_TABS: [Id; 3] = [ids::VIEW_GALLERY, ids::VIEW_GRID, ids::VIEW_LIST];
+
+#[test]
+fn recipes_has_no_view_to_change() {
+    let (ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    a.set_view(View::Grid);
+    a.set_section(4);
+    a.command(Command::ChangeView);
+    for tab in VIEW_TABS {
+        assert!(!a.layout().contains(tab));
+        a.activate(tab);
+    }
+    assert!(a.view == View::Grid);
+    assert_eq!(ui.get_view(), 1);
+    a.set_section(0);
+    assert!(a.view == View::Grid, "the Library is as it was left");
+    assert!(VIEW_TABS.iter().all(|&t| a.layout().contains(t)));
+}
+
+#[test]
+fn focus_survives_the_selector_leaving_and_the_way_back() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None), game("c", None)],
+        AppConfiguration::default(),
+    );
+    // From a game: back on the same one.
+    let second = a.tile_id(1);
+    a.set_focus(second);
+    a.command(Command::NextSection);
+    assert!(a.layout().contains(a.focus));
+    a.command(Command::PrevSection);
+    assert_eq!(a.focus, second);
+    assert_eq!(a.pos_of(a.selected), 1);
+    // From the selector itself: on to the page now shown.
+    a.set_focus(ids::VIEW_LIST);
+    a.command(Command::NextSection);
+    assert_eq!(a.focus, ids::SEC_RECIPES);
+}
