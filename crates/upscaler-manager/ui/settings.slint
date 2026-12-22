@@ -2,7 +2,8 @@
 // Settings: look, network list with switches for everything automatic, updates, about.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { ChoiceItem, NetItem, StorageItem, DoctorRow } from "types.slint";
+import { ChoiceItem, NetItem, StorageItem, DoctorRow, FolderItem } from "types.slint";
+import { GameFolders } from "library.slint";
 import { NavItem, MonoLabel, Btn, Card, RevealFlick, SearchField, Nav, RowMark } from "widgets.slint";
 
 component Section inherits VerticalLayout {
@@ -165,6 +166,9 @@ export component SettingsPage inherits Rectangle {
     in property <string> import-result;
     in property <bool> can-browse;
     in-out property <string> import-path;
+    in property <[FolderItem]> game-folders;
+    in-out property <string> folder-path;
+    in property <bool> scanning;
 
     RevealFlick {
         group: 5;
@@ -214,6 +218,15 @@ export component SettingsPage inherits Rectangle {
                             choices: root.text-sizes;
                         }
                     }
+                }
+            }
+            Section {
+                title: "Games";
+                GameFolders {
+                    folders: root.game-folders;
+                    path <=> root.folder-path;
+                    can-browse: root.can-browse;
+                    scanning: root.scanning;
                 }
             }
             Section {

@@ -18,7 +18,7 @@ import { BulkDialog } from "bulk.slint";
 import { Toast, ResultsDialog } from "results.slint";
 import { ConfirmDialog } from "confirm.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData } from "types.slint";
+import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, FolderItem, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Motion, Nav, Pop, RecipePick, Filters }
@@ -100,6 +100,11 @@ export component AppWindow inherits Window {
     in property <string> primary;
     in property <string> found;
     in property <string> empty-text;
+    // None found at all: the empty library offers to scan again.
+    in property <bool> can-scan;
+    in property <bool> scanning;
+    in property <[FolderItem]> game-folders;
+    in-out property <string> folder-path;
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
     in property <int> menu-row;
@@ -266,6 +271,8 @@ export component AppWindow inherits Window {
                             update-ready: root.update-ready;
                             empty: root.games.length == 0;
                             empty-text: root.empty-text;
+                            can-scan: root.can-scan;
+                            scanning: root.scanning;
                             search-placeholder: root.search-placeholder;
                             search <=> root.search;
                             store-label: root.store-label;
@@ -285,6 +292,9 @@ export component AppWindow inherits Window {
                     v1 := ViewFade {
                         active: root.view == 1;
                         if library.alive && root.section != 4 && v1.alive: Grid {
+                            empty-text: root.empty-text;
+                            can-scan: root.can-scan;
+                            scanning: root.scanning;
                             games: root.games;
                             sel: root.hero;
                             tags: root.hero-tags;
@@ -319,6 +329,9 @@ export component AppWindow inherits Window {
                     v2 := ViewFade {
                         active: root.view == 2;
                         if library.alive && root.section != 4 && v2.alive: ListView {
+                            empty-text: root.empty-text;
+                            can-scan: root.can-scan;
+                            scanning: root.scanning;
                             games: root.games;
                             search-placeholder: root.search-placeholder;
                             search <=> root.search;
@@ -396,14 +409,17 @@ export component AppWindow inherits Window {
                         import-result: root.import-result;
                         can-browse: root.can-browse;
                         import-path <=> root.import-path;
+                        game-folders: root.game-folders;
+                        folder-path <=> root.folder-path;
+                        scanning: root.scanning;
                     }
                 }
             }
             Footer {
                 avail: root.width;
                 screen: root.screen;
-                games: root.screen != 0 || root.section != 4;
-                filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0);
+                games: root.screen != 0 || (root.section != 4 && root.games.length > 0);
+                filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0 && !root.can-scan);
                 note: root.footer-note;
             }
         }

@@ -98,6 +98,15 @@ pub mod ids {
     pub const SET_WELCOME: Id = 624;
     pub const SET_UNUSED: Id = 625;
     pub const SET_PAD: Id = 630;
+    /// The games block: scan again, the folder path, Browse, Add.
+    pub const SET_SCAN: Id = 626;
+    pub const SET_FOLDER_PATH: Id = 627;
+    pub const SET_FOLDER_BROWSE: Id = 628;
+    pub const SET_FOLDER_ADD: Id = 629;
+    /// "Scan again" where the library is empty.
+    pub const EMPTY_SCAN: Id = 631;
+    /// The player's game folders: SET_FOLDER + 0..FOLDER_ROWS.
+    pub const SET_FOLDER: Id = 760;
     /// Recipe cards in the Recipes section: RCP + 0..7.
     pub const RCP: Id = 670;
     pub const RCP_NEW: Id = 677;
@@ -498,6 +507,11 @@ mod tests {
             ("SET_LOGS", ids::SET_LOGS),
             ("SET_PAD", ids::SET_PAD),
             ("SET_WELCOME", ids::SET_WELCOME),
+            ("SET_SCAN", ids::SET_SCAN),
+            ("SET_FOLDER_PATH", ids::SET_FOLDER_PATH),
+            ("SET_FOLDER_BROWSE", ids::SET_FOLDER_BROWSE),
+            ("SET_FOLDER_ADD", ids::SET_FOLDER_ADD),
+            ("EMPTY_SCAN", ids::EMPTY_SCAN),
             ("SET_UNUSED", ids::SET_UNUSED),
             ("RCP_NEW", ids::RCP_NEW),
             ("RCP_NAME", ids::RCP_NAME),

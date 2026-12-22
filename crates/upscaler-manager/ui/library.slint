@@ -1,0 +1,111 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+// Where the games come from: what an empty library says, and the Settings block that scans
+// again and keeps the player's own game folders.
+import { Theme } from "theme.slint";
+import { Ids } from "ids.slint";
+import { FolderItem } from "types.slint";
+import { Btn, Card, SearchField } from "widgets.slint";
+
+// In place of the games when there are none to show. With none found at all it offers to
+// look again.
+export component EmptyState inherits Rectangle {
+    in property <string> text;
+    in property <bool> can-scan;
+    in property <bool> scanning;
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.space-5;
+        spacing: Theme.space-4;
+        // A sentence this long reads better in a narrow column.
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                width: min(Theme.s(620px), root.width - 2 * Theme.space-5);
+                text: root.text;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                font-family: Theme.sans;
+                font-size: Theme.text-xl;
+                color: Theme.muted;
+            }
+        }
+        if root.can-scan: HorizontalLayout {
+            alignment: center;
+            Btn {
+                nav-id: Ids.empty-scan;
+                text: root.scanning ? "Scanning..." : "Scan again";
+            }
+        }
+    }
+}
+
+// One self-contained block, so it can sit in any part of Settings.
+export component GameFolders inherits Card {
+    in property <[FolderItem]> folders;
+    in-out property <string> path;
+    in property <bool> can-browse;
+    in property <bool> scanning;
+    accessible-role: AccessibleRole.none;
+    HorizontalLayout {
+        spacing: Theme.space-4;
+        Text {
+            horizontal-stretch: 1;
+            text: "The app looks in your launchers' libraries (Steam, Epic, GOG and others). For games from anywhere else, add the folder that holds them: each folder inside it with a program (.exe) in it is listed as a game.";
+            wrap: word-wrap;
+            font-family: Theme.sans;
+            font-size: Theme.text-l;
+            color: Theme.text-2;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                nav-id: Ids.set-scan;
+                group: 5;
+                text: root.scanning ? "Scanning..." : "Scan again";
+            }
+        }
+    }
+    for f in root.folders: HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            horizontal-stretch: 1;
+            text: f.path;
+            font-family: Theme.mono;
+            font-size: Theme.text-m;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Btn {
+            nav-id: f.id;
+            group: 5;
+            text: "Stop looking here";
+            description: "Takes " + f.path + " off the list. Nothing is deleted.";
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        SearchField {
+            nav-id: Ids.set-folder-path;
+            group: 5;
+            label: "Path of a folder of games";
+            placeholder: "Path of a folder that holds games";
+            text <=> root.path;
+            horizontal-stretch: 1;
+            min-width: 160px;
+        }
+        if root.can-browse: Btn {
+            nav-id: Ids.set-folder-browse;
+            group: 5;
+            text: "Browse";
+            y: (parent.height - self.height) / 2;
+        }
+        Btn {
+            nav-id: Ids.set-folder-add;
+            group: 5;
+            text: "Add folder";
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}

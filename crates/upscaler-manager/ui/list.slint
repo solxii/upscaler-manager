@@ -3,6 +3,7 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
+import { EmptyState } from "library.slint";
 import { GameItem, MenuItem } from "types.slint";
 import { BulkStrip } from "results.slint";
 import { NavItem, MonoLabel, Badge, Btn, SearchField, ActionMenu, RevealFlick, Chevron, CheckMark, Nav, Cover, RowMark } from "widgets.slint";
@@ -25,6 +26,10 @@ component Cell inherits Rectangle {
 
 export component ListView inherits Rectangle {
     in property <[GameItem]> games;
+    // Shown in place of the games when there are none.
+    in property <string> empty-text;
+    in property <bool> can-scan;
+    in property <bool> scanning;
     in property <string> search-placeholder;
     in-out property <string> search;
     in property <string> sort-label;
@@ -73,6 +78,8 @@ export component ListView inherits Rectangle {
         HorizontalLayout {
             spacing: Theme.space-4;
             FilterRow {
+                // Nothing to search or filter in an empty library.
+                visible: !root.can-scan;
                 horizontal-stretch: 1;
                 search-placeholder: root.search-placeholder;
                 search <=> root.search;
@@ -83,12 +90,14 @@ export component ListView inherits Rectangle {
                 updates-only: root.updates-only;
                 updates-label: root.updates-label;
                 Btn {
+                    visible: !root.can-scan;
                     nav-id: Ids.list-sort;
                     group: 12;
                     text: root.sort-label;
                     y: (Theme.control-m - Theme.control-s) / 2;
                 }
                 Btn {
+                    visible: !root.can-scan;
                     nav-id: Ids.list-selected;
                     group: 12;
                     text: root.selected-label;
@@ -101,6 +110,7 @@ export component ListView inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Btn {
+                    visible: !root.can-scan;
                     nav-id: Ids.list-update;
                     text: root.update-label;
                     kind: 1;
@@ -224,6 +234,15 @@ export component ListView inherits Rectangle {
                     height: parent.height - Theme.control-m;
                     // Room under the last row for its focus ring.
                     content-height: root.games.length * root.row-h + Theme.focus-pad + (root.menu-open ? 330px : 0px);
+                    if root.games.length == 0: EmptyState {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.empty-text;
+                        can-scan: root.can-scan;
+                        scanning: root.scanning;
+                    }
                     for g[i] in root.games: Rectangle {
                         y: i * root.row-h;
                         height: root.row-h;

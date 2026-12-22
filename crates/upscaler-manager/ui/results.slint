@@ -193,6 +193,15 @@ export component Toast inherits Rectangle {
                     color: Theme.text;
                     vertical-alignment: center;
                 }
+                // It stays until viewed or closed, so it says how to close it.
+                if root.kept.view != "": VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        nav-id: Ids.toast-close;
+                        text: "Close";
+                        kind: 2;
+                    }
+                }
                 if root.kept.view != "": VerticalLayout {
                     alignment: center;
                     Btn {

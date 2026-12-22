@@ -6,6 +6,7 @@ import { FilterRow } from "filters.slint";
 import { GameItem, TagItem, MenuItem, ResultData } from "types.slint";
 import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner } from "results.slint";
+import { EmptyState } from "library.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine } from "widgets.slint";
 
 // The status badge on a strip cover. Where the words are wider than the cover (large text,
@@ -52,6 +53,8 @@ export component Gallery inherits Rectangle {
     in property <bool> update-ready;
     in property <bool> empty;
     in property <string> empty-text;
+    in property <bool> can-scan;
+    in property <bool> scanning;
     in property <string> search-placeholder;
     in-out property <string> search;
     in property <string> store-label;
@@ -147,13 +150,11 @@ export component Gallery inherits Rectangle {
     property <int> title-lines: root.hero-room >= Theme.s(400px) ? 2 : 1;
 
     VerticalLayout {
-        if root.empty: Rectangle {
-            Text {
-                text: root.empty-text;
-                font-family: Theme.sans;
-                font-size: Theme.title-s;
-                color: Theme.muted;
-            }
+        if root.empty: EmptyState {
+            vertical-stretch: 1;
+            text: root.empty-text;
+            can-scan: root.can-scan;
+            scanning: root.scanning;
         }
         if !root.empty: hero := HorizontalLayout {
             vertical-stretch: 1;
@@ -334,6 +335,7 @@ export component Gallery inherits Rectangle {
             HorizontalLayout {
                 spacing: Theme.space-3;
                 Text {
+                    visible: !root.can-scan;
                     text: root.updates-only ? "Games with an update" : root.installed-only ? "Installed games" : "All games";
                     font-family: Theme.sans;
                     font-weight: 600;
@@ -352,6 +354,8 @@ export component Gallery inherits Rectangle {
                     min-width: 16px;
                 }
                 FilterRow {
+                    // Nothing to search or filter in an empty library.
+                    visible: !root.can-scan;
                     horizontal-stretch: 1;
                     at-end: true;
                     search-placeholder: root.search-placeholder;

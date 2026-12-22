@@ -22,20 +22,44 @@ pub fn available() -> bool {
 
 /// Asks the desktop for a file. `None` when cancelled or when no chooser could be started.
 pub fn pick_file() -> Option<PathBuf> {
+    pick(
+        &["--file-selection", "--title=Choose a file to import"],
+        &[
+            "--getopenfilename",
+            ".",
+            "--title",
+            "Choose a file to import",
+        ],
+    )
+}
+
+/// The same for a folder.
+pub fn pick_folder() -> Option<PathBuf> {
+    pick(
+        &[
+            "--file-selection",
+            "--directory",
+            "--title=Choose a folder of games",
+        ],
+        &[
+            "--getexistingdirectory",
+            ".",
+            "--title",
+            "Choose a folder of games",
+        ],
+    )
+}
+
+fn pick(zenity: &[&str], kdialog: &[&str]) -> Option<PathBuf> {
     let output = if on_path("zenity") {
         Command::new("zenity")
-            .args(["--file-selection", "--title=Choose a file to import"])
+            .args(zenity)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
     } else if on_path("kdialog") {
         Command::new("kdialog")
-            .args([
-                "--getopenfilename",
-                ".",
-                "--title",
-                "Choose a file to import",
-            ])
+            .args(kdialog)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
