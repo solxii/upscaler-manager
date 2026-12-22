@@ -18,7 +18,7 @@ import { BulkDialog } from "bulk.slint";
 import { Toast, ResultsDialog } from "results.slint";
 import { ConfirmDialog } from "confirm.slint";
 import { RecipesPage } from "recipes.slint";
-import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData } from "types.slint";
+import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData, SettingsTab } from "types.slint";
 
 export * from "types.slint";
 export { Theme, Motion, Nav, Pop, RecipePick, Filters }
@@ -130,6 +130,12 @@ export component AppWindow inherits Window {
     // Game page
     in property <PageData> page;
     // Settings and Doctor
+    in property <int> settings-tab;
+    in property <[SettingsTab]> settings-tabs;
+    // The focus is on the list of sections or on Back, for the hint bar.
+    in property <bool> settings-in-list;
+    // Too narrow for the list of sections beside their content.
+    out property <bool> settings-narrow: root.width < Theme.s(940px);
     in property <[ChoiceItem]> themes;
     in property <[ChoiceItem]> text-sizes;
     in property <[NetItem]> net;
@@ -373,6 +379,9 @@ export component AppWindow inherits Window {
                     active: root.screen == 2;
                     dy: Motion.reduce ? 0px : root.dir-y * 14px;
                     if settings.alive: SettingsPage {
+                        tab: root.settings-tab;
+                        tabs: root.settings-tabs;
+                        narrow: root.settings-narrow;
                         device-checks: root.device-checks;
                         themes: root.themes;
                         text-sizes: root.text-sizes;
@@ -403,6 +412,7 @@ export component AppWindow inherits Window {
                 avail: root.width;
                 screen: root.screen;
                 games: root.screen != 0 || root.section != 4;
+                in-list: root.settings-in-list;
                 filters: root.screen == 1 || (root.screen == 0 && root.section != 4 && root.view != 0);
                 note: root.footer-note;
             }

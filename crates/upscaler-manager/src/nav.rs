@@ -83,6 +83,10 @@ pub mod ids {
     /// Pop-up menu items: MENU + 0..6.
     pub const MENU: Id = 510;
     pub const SET_BACK: Id = 600;
+    /// Settings sections: SET_TAB + 0..4 (General, OptiScaler, Network, About).
+    pub const SET_TAB: Id = 660;
+    /// Lines of "This device": SET_CHECK + 0..8.
+    pub const SET_CHECK: Id = 690;
     /// Colour choices: SET_THEME + 0..3.
     pub const SET_THEME: Id = 601;
     /// Text size choices: SET_SIZE + 0..3.
@@ -475,6 +479,8 @@ mod tests {
             ("SET_LOGS", ids::SET_LOGS),
             ("SET_PAD", ids::SET_PAD),
             ("SET_WELCOME", ids::SET_WELCOME),
+            ("SET_TAB", ids::SET_TAB),
+            ("SET_CHECK", ids::SET_CHECK),
             ("SET_UNUSED", ids::SET_UNUSED),
             ("RCP_NEW", ids::RCP_NEW),
             ("RCP_NAME", ids::RCP_NAME),

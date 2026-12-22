@@ -64,7 +64,7 @@ impl Session {
         if item.tier == StorageTier::KeptBackup && !confirmed {
             return Err(SessionError::msg(format!(
                 "{} is kept: it may hold a game's only original files. Delete it on its own \
-                 in Settings > Storage.",
+                 in Settings > About.",
                 item.label
             )));
         }

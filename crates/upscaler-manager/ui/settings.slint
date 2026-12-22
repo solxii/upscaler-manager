@@ -1,9 +1,10 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-// Settings: look, network list with switches for everything automatic, updates, about.
+// Settings, in four sections: General, OptiScaler, Network (a switch for everything automatic)
+// and About.
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { ChoiceItem, NetItem, StorageItem, DoctorRow } from "types.slint";
-import { NavItem, MonoLabel, Btn, Card, RevealFlick, SearchField, Nav, RowMark } from "widgets.slint";
+import { ChoiceItem, NetItem, StorageItem, DoctorRow, SettingsTab } from "types.slint";
+import { NavItem, MonoLabel, Btn, Card, RevealFlick, SearchField, Nav, RowMark, Layer } from "widgets.slint";
 
 component Section inherits VerticalLayout {
     in property <string> title;
@@ -141,7 +142,31 @@ component DoctorLine inherits HorizontalLayout {
     }
 }
 
+// A settings section that scrolls. Sections are made anew when chosen, so each starts at its
+// top. A finger can drag it.
+component Scroller inherits RevealFlick {
+    group: 5;
+    snap-ends: true;
+    interactive: true;
+    content-width: self.width;
+    content-height: col.preferred-height + 32px;
+    col := VerticalLayout {
+        x: 8px;
+        y: 4px;
+        width: min(820px, root.width - 16px);
+        height: self.preferred-height;
+        spacing: 22px;
+        alignment: start;
+        @children
+    }
+}
+
 export component SettingsPage inherits Rectangle {
+    // The chosen section, and the list of them.
+    in property <int> tab;
+    in property <[SettingsTab]> tabs;
+    // Too narrow for the list beside the content: the sections go in a row on top.
+    in property <bool> narrow;
     in property <[DoctorRow]> device-checks;
     in property <[ChoiceItem]> themes;
     in property <[ChoiceItem]> text-sizes;
@@ -166,436 +191,586 @@ export component SettingsPage inherits Rectangle {
     in property <bool> can-browse;
     in-out property <string> import-path;
 
-    RevealFlick {
-        group: 5;
-        // The column starts below the top edge, so its offset counts too.
-        content-height: col.y + col.preferred-height + 28px;
-        interactive: false;
-        col := VerticalLayout {
-            height: self.preferred-height;
-            x: max(28px, (parent.width - 820px) / 2);
-            y: 20px;
-            width: min(820px, parent.width - 56px);
-            spacing: 22px;
-            HorizontalLayout {
-                spacing: Theme.space-4;
-                Btn {
-                    nav-id: Ids.set-back;
-                    text: "\u{2039} Back";
-                    label: "Back";
-                    group: 5;
-                    kind: 2;
-                    horizontal-stretch: 0;
-                }
-                Text {
-                    text: "Settings";
-                    font-family: Theme.sans;
-                    font-weight: 600;
-                    font-size: Theme.title-l;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                    accessible-role: text;
-                }
+    property <length> list-w: Theme.s(230px);
+    property <length> margin: root.narrow ? 16px : 48px;
+    // Which way the last change of section went, so the new one arrives from that side.
+    property <int> last-tab;
+    property <float> dir: 1;
+    changed tab => {
+        self.dir = self.tab > self.last-tab ? 1 : -1;
+        self.last-tab = self.tab;
+    }
+    init => {
+        self.last-tab = self.tab;
+    }
+
+    head := VerticalLayout {
+        x: root.margin;
+        y: root.narrow ? 12px : 24px;
+        width: root.narrow ? root.width - 2 * root.margin : root.list-w;
+        height: self.preferred-height;
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            // The text button's own padding, so its words line up with the title.
+            padding-left: -12px;
+            spacing: Theme.space-3;
+            alignment: start;
+            Btn {
+                nav-id: Ids.set-back;
+                text: "\u{2039} Back";
+                label: "Back";
+                group: 15;
+                kind: 2;
+                y: (parent.height - self.height) / 2;
             }
-            Section {
-                title: "Look";
-                Panel {
-                    VerticalLayout {
-                        Choice {
-                            title: "Colours";
-                            choices: root.themes;
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Choice {
-                            title: "Text size";
-                            choices: root.text-sizes;
-                        }
+            if root.narrow: Text {
+                text: "Settings";
+                font-family: Theme.sans;
+                font-weight: 600;
+                font-size: Theme.title-m;
+                color: Theme.text;
+                vertical-alignment: center;
+                accessible-role: text;
+            }
+        }
+        if !root.narrow: Text {
+            text: "Settings";
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: Theme.title-l;
+            color: Theme.text;
+            accessible-role: text;
+        }
+        if root.narrow: HorizontalLayout {
+            spacing: Theme.space-2;
+            for t[i] in root.tabs: Btn {
+                nav-id: t.id;
+                text: t.label;
+                group: 15;
+                on: t.on;
+                font: Theme.text-l;
+                height: Theme.control-m;
+                horizontal-stretch: 1;
+                accessible-role: AccessibleRole.tab;
+                accessible-item-selectable: true;
+                accessible-item-selected: t.on;
+                accessible-item-index: i;
+                border-color: t.on ? Theme.chosen : Theme.border;
+            }
+        }
+        if !root.narrow: VerticalLayout {
+            spacing: Theme.space-2;
+            for t[i] in root.tabs: NavItem {
+                nav-id: t.id;
+                group: 15;
+                label: t.label + ". " + t.line;
+                accessible-role: AccessibleRole.tab;
+                accessible-item-selectable: true;
+                accessible-item-selected: t.on;
+                accessible-item-index: i;
+                as-row: true;
+                marked: t.on;
+                height: card.preferred-height;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: t.on ? Theme.chosen : Theme.border;
+                background: t.on ? Theme.selected : self.hovered ? Theme.surface-2 : Theme.surface;
+                card := VerticalLayout {
+                    padding: 12px;
+                    padding-left: Theme.space-4;
+                    spacing: 4px;
+                    Text {
+                        text: t.label;
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.text-xl;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: t.line;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-m;
+                        color: Theme.muted;
                     }
                 }
             }
-            Section {
-                title: "Network";
-                Text {
-                    text: "These are all the places the app can connect to. Nothing about you is sent. Anything that happens on its own has a switch.";
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-l;
-                    color: Theme.muted;
-                }
-                Panel {
-                    VerticalLayout {
-                        for n[i] in root.net: VerticalLayout {
-                            if i > 0: Rectangle {
+        }
+    }
+
+    Rectangle {
+        x: root.narrow ? root.margin - 8px : root.margin + root.list-w + 24px;
+        y: root.narrow ? head.y + head.height + 12px : 32px;
+        width: root.width - self.x - (root.narrow ? root.margin - 8px : 40px);
+        height: root.height - self.y;
+        clip: true;
+        Layer {
+            active: true;
+            key: root.tab;
+            dx: Motion.reduce || !root.narrow ? 0px : root.dir * 14px;
+            dy: Motion.reduce || root.narrow ? 0px : root.dir * 14px;
+            if root.tab == 0: Scroller {
+                Section {
+                    title: "Look";
+                    Panel {
+                        VerticalLayout {
+                            Choice {
+                                title: "Colours";
+                                choices: root.themes;
+                            }
+                            Rectangle {
                                 height: 1px;
                                 background: Theme.border;
                             }
-                            Rectangle {
-                              height: nrow.preferred-height;
-                              RowMark {
-                                lit: Nav.ring && n.automatic && Nav.focus-id == n.id;
-                              }
-                              nrow := HorizontalLayout {
+                            Choice {
+                                title: "Text size";
+                                choices: root.text-sizes;
+                            }
+                        }
+                    }
+                }
+                Section {
+                    title: "Controllers";
+                    Text {
+                        text: root.controllers;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.text-2;
+                    }
+                    Panel {
+                        VerticalLayout {
+                            HorizontalLayout {
                                 padding: 14px;
                                 padding-left: Theme.space-4;
                                 spacing: Theme.space-4;
-                                accessible-role: text;
-                                accessible-label: n.host + ". " + n.purpose + ". " + n.when + (n.automatic ? "" : ". Only when you press a button.");
-                                VerticalLayout {
-                                    spacing: 3px;
-                                    Text {
-                                        text: n.host;
-                                        font-family: Theme.mono;
-                                        font-size: Theme.text-l;
-                                        color: Theme.text;
-                                        wrap: word-wrap;
-                                    }
-                                    Text {
-                                        text: n.purpose;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.text-l;
-                                        color: Theme.text-2;
-                                        wrap: word-wrap;
-                                    }
-                                    Text {
-                                        text: n.when;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.text-m;
-                                        color: Theme.muted;
-                                        wrap: word-wrap;
-                                    }
+                                Text {
+                                    text: "Move around with a controller";
+                                    font-family: Theme.sans;
+                                    font-size: Theme.text-xl;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
                                 }
-                                if n.automatic: VerticalLayout {
-                                    alignment: center;
-                                    Switch {
-                                        nav-id: n.id;
-                                        group: 5;
-                                        on: n.on;
-                                        // The row shows the focus (see RowMark), not the switch.
-                                        ring-width: 0px;
-                                        focus-scale: 1.0;
-                                        label: n.purpose + (n.on ? ": on" : ": off");
-                                        description: n.when;
-                                    }
+                                Rectangle { }
+                                Switch {
+                                    nav-id: Ids.set-pad;
+                                    group: 5;
+                                    on: root.pad-on;
+                                    label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                                    y: (parent.height - self.height) / 2;
                                 }
-                                if !n.automatic: VerticalLayout {
-                                    alignment: center;
-                                    Text {
-                                        text: "Only when you press a button";
-                                        font-family: Theme.sans;
-                                        font-size: Theme.text-m;
-                                        color: Theme.muted;
-                                        horizontal-alignment: right;
-                                    }
-                                }
-                              }
                             }
                         }
                     }
                 }
-            }
-            Section {
-                title: "Updates";
-                Panel {
-                    VerticalLayout {
-                        Choice {
-                            title: "Updates";
-                            choices: root.update-channels;
-                        }
-                        if root.update-channel-note != "": HorizontalLayout {
-                            padding-left: Theme.space-4;
-                            padding-right: 14px;
-                            padding-bottom: Theme.space-3;
-                            Text {
-                                text: root.update-channel-note;
-                                wrap: word-wrap;
-                                font-family: Theme.sans;
-                                font-size: Theme.text-m;
-                                color: Theme.muted;
+                Section {
+                    title: "App updates";
+                    Panel {
+                        VerticalLayout {
+                            Choice {
+                                title: "Channel";
+                                choices: root.update-channels;
                             }
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                    HorizontalLayout {
-                        padding: 14px;
-                        padding-left: Theme.space-4;
-                        spacing: Theme.space-4;
-                        Text {
-                            text: root.update-text;
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.text-l;
-                            color: Theme.text-2;
-                            vertical-alignment: center;
-                        }
-                        Btn {
-                            nav-id: Ids.set-update-now;
-                            text: "Check now";
-                            group: 5;
-                            horizontal-stretch: 0;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        if root.update-available: Btn {
-                            nav-id: Ids.set-update-apply;
-                            text: root.update-apply-label;
-                            kind: root.update-testing ? 0 : 1;
-                            group: 5;
-                            horizontal-stretch: 0;
-                            y: (parent.height - self.height) / 2;
-                        }
-                    }
-                    }
-                }
-            }
-            Section {
-                title: "Controllers and overlay";
-                Text {
-                    text: root.controllers;
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-l;
-                    color: Theme.text-2;
-                }
-                Panel {
-                    VerticalLayout {
+                            if root.update-channel-note != "": HorizontalLayout {
+                                padding-left: Theme.space-4;
+                                padding-right: 14px;
+                                padding-bottom: Theme.space-3;
+                                Text {
+                                    text: root.update-channel-note;
+                                    wrap: word-wrap;
+                                    font-family: Theme.sans;
+                                    font-size: Theme.text-m;
+                                    color: Theme.muted;
+                                }
+                            }
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
                         HorizontalLayout {
                             padding: 14px;
                             padding-left: Theme.space-4;
                             spacing: Theme.space-4;
                             Text {
-                                text: "Move around with a controller";
+                                text: root.update-text;
+                                wrap: word-wrap;
                                 font-family: Theme.sans;
-                                font-size: Theme.text-xl;
-                                color: Theme.text;
+                                font-size: Theme.text-l;
+                                color: Theme.text-2;
                                 vertical-alignment: center;
                             }
-                            Rectangle { }
-                            Switch {
-                                nav-id: Ids.set-pad;
+                            Btn {
+                                nav-id: Ids.set-update-now;
+                                text: "Check now";
                                 group: 5;
-                                on: root.pad-on;
-                                label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                                horizontal-stretch: 0;
                                 y: (parent.height - self.height) / 2;
                             }
-                        }
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        Choice {
-                            title: "Overlay key";
-                            choices: root.overlay-keys;
-                        }
-                    }
-                }
-            }
-            Section {
-                title: "This device";
-                Panel {
-                    for r[i] in root.device-checks: VerticalLayout {
-                        if i > 0: Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        DoctorLine {
-                            r: r;
-                            group: 5;
-                        }
-                    }
-                }
-            }
-            Section {
-                title: "Files you import";
-                Text {
-                    text: root.import-note;
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-l;
-                    color: Theme.muted;
-                }
-                Panel {
-                    VerticalLayout {
-                        padding: 14px;
-                        padding-left: Theme.space-4;
-                        padding-right: Theme.space-4;
-                        spacing: Theme.space-2;
-                        HorizontalLayout {
-                            spacing: Theme.space-2;
-                            SearchField {
-                                nav-id: Ids.set-path;
-                                label: "Path of the file or folder to import";
-                                placeholder: "Path of a file or folder, then pick what it is";
-                                text <=> root.import-path;
-                                horizontal-stretch: 1;
-                                min-width: 160px;
-                            }
-                            if root.can-browse: Btn {
-                                nav-id: Ids.set-browse;
-                                text: "Browse";
+                            if root.update-available: Btn {
+                                nav-id: Ids.set-update-apply;
+                                text: root.update-apply-label;
+                                kind: root.update-testing ? 0 : 1;
                                 group: 5;
                                 horizontal-stretch: 0;
                                 y: (parent.height - self.height) / 2;
                             }
                         }
-                        HorizontalLayout {
-                            spacing: Theme.space-2;
-                            alignment: start;
-                            Btn {
-                                nav-id: Ids.set-import-custom;
-                                text: "Custom FSR 4 DLLs";
-                                group: 5;
-                            }
-                            Btn {
-                                nav-id: Ids.set-import-swap;
-                                text: "DLLs to swap in";
-                                group: 5;
-                            }
-                            Btn {
-                                nav-id: Ids.set-import-ini;
-                                text: "OptiScaler.ini profile";
-                                group: 5;
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-2;
-                            alignment: start;
-                            Btn {
-                                nav-id: Ids.set-import-nukem;
-                                text: "Nukem's DLL";
-                                group: 5;
-                            }
-                            Btn {
-                                nav-id: Ids.set-import-amd;
-                                text: "AMD driver files";
-                                group: 5;
-                            }
-                        }
-                        if root.import-result != "": Text {
-                            text: root.import-result;
-                            wrap: word-wrap;
-                            font-family: Theme.sans;
-                            font-size: Theme.text-l;
-                            color: Theme.text-2;
-                            accessible-role: text;
                         }
                     }
                 }
             }
-            Section {
-                title: "Storage";
-                HorizontalLayout {
-                    spacing: Theme.space-4;
+            if root.tab == 1: Scroller {
+                Section {
+                    title: "OptiScaler menu";
+                    Panel {
+                        VerticalLayout {
+                            padding: 14px;
+                            padding-left: Theme.space-4;
+                            spacing: Theme.space-2;
+                            Text {
+                                text: "OptiScaler menu key";
+                                font-family: Theme.sans;
+                                font-size: Theme.text-xl;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: "The key that opens OptiScaler's own menu inside a game. It applies to games set up from now on.";
+                                wrap: word-wrap;
+                                font-family: Theme.sans;
+                                font-size: Theme.text-m;
+                                color: Theme.muted;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.space-2;
+                                for c in root.overlay-keys: Btn {
+                                    nav-id: c.id;
+                                    text: c.label;
+                                    group: 5;
+                                    on: c.on;
+                                    checkable: true;
+                                    checked: c.on;
+                                    label: "OptiScaler menu key: " + c.label;
+                                    font: Theme.text-l;
+                                    pad: 14px;
+                                    border-color: c.on ? Theme.chosen : Theme.border;
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    title: "Files you import";
                     Text {
-                        text: root.storage-note;
+                        text: root.import-note;
                         wrap: word-wrap;
                         font-family: Theme.sans;
                         font-size: Theme.text-l;
                         color: Theme.muted;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
                     }
-                    Btn {
-                        nav-id: Ids.set-unused;
-                        text: root.unused-label;
-                        group: 5;
-                        kind: 3;
-                        on: root.unused-armed;
-                        disabled: !root.unused-enabled;
-                        horizontal-stretch: 0;
-                        description: "Removes backups no game needs and OptiScaler downloads no game uses. Press twice.";
-                    }
-                }
-                Panel {
-                    VerticalLayout {
-                        for st[i] in root.storage: VerticalLayout {
-                            if i > 0: Rectangle {
-                                height: 1px;
-                                background: Theme.border;
-                            }
+                    Panel {
+                        VerticalLayout {
+                            padding: 14px;
+                            padding-left: Theme.space-4;
+                            padding-right: Theme.space-4;
+                            spacing: Theme.space-2;
                             HorizontalLayout {
-                                padding: Theme.space-3;
-                                padding-left: Theme.space-4;
-                                spacing: Theme.space-3;
-                                accessible-role: text;
-                                accessible-label: st.label + ", " + st.size + ". " + st.note;
-                                VerticalLayout {
+                                spacing: Theme.space-2;
+                                SearchField {
+                                    nav-id: Ids.set-path;
+                                    label: "Path of the file or folder to import";
+                                    placeholder: "Path of a file or folder, then pick what it is";
+                                    text <=> root.import-path;
                                     horizontal-stretch: 1;
-                                    spacing: 2px;
-                                    Text {
-                                        text: st.label;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.text-l;
-                                        color: Theme.text;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: st.note;
-                                        font-family: Theme.sans;
-                                        font-size: Theme.text-s;
-                                        color: Theme.muted;
-                                        wrap: word-wrap;
-                                    }
+                                    min-width: 160px;
                                 }
-                                Text {
-                                    text: st.size;
-                                    font-family: Theme.mono;
-                                    font-size: Theme.text-m;
-                                    color: Theme.text-2;
-                                    vertical-alignment: center;
-                                }
-                                if st.can-delete: Btn {
-                                    nav-id: st.id;
-                                    text: st.armed ? "Press again to remove" : "Remove";
+                                if root.can-browse: Btn {
+                                    nav-id: Ids.set-browse;
+                                    text: "Browse";
                                     group: 5;
-                                    kind: 3;
-                                    on: st.armed;
                                     horizontal-stretch: 0;
                                     y: (parent.height - self.height) / 2;
-                                    label: (st.armed ? "Confirm removing " : "Remove ") + st.label;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-2;
+                                alignment: start;
+                                Btn {
+                                    nav-id: Ids.set-import-custom;
+                                    text: "Custom FSR 4 DLLs";
+                                    group: 5;
+                                }
+                                Btn {
+                                    nav-id: Ids.set-import-swap;
+                                    text: "DLLs to swap in";
+                                    group: 5;
+                                }
+                                Btn {
+                                    nav-id: Ids.set-import-ini;
+                                    text: "OptiScaler.ini profile";
+                                    group: 5;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-2;
+                                alignment: start;
+                                Btn {
+                                    nav-id: Ids.set-import-nukem;
+                                    text: "Nukem's DLL";
+                                    group: 5;
+                                }
+                                Btn {
+                                    nav-id: Ids.set-import-amd;
+                                    text: "AMD driver files";
+                                    group: 5;
+                                }
+                            }
+                            if root.import-result != "": Text {
+                                text: root.import-result;
+                                wrap: word-wrap;
+                                font-family: Theme.sans;
+                                font-size: Theme.text-l;
+                                color: Theme.text-2;
+                                accessible-role: text;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.tab == 2: Scroller {
+                Section {
+                    title: "Network";
+                    Text {
+                        text: "These are all the places the app can connect to. Nothing about you is sent. Anything that happens on its own has a switch.";
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.muted;
+                    }
+                    Panel {
+                        VerticalLayout {
+                            for n[i] in root.net: VerticalLayout {
+                                if i > 0: Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+                                Rectangle {
+                                  height: nrow.preferred-height;
+                                  RowMark {
+                                    lit: Nav.ring && n.automatic && Nav.focus-id == n.id;
+                                  }
+                                  nrow := HorizontalLayout {
+                                    padding: 14px;
+                                    padding-left: Theme.space-4;
+                                    spacing: Theme.space-4;
+                                    accessible-role: text;
+                                    accessible-label: n.host + ". " + n.purpose + ". " + n.when + (n.automatic ? "" : ". Only when you press a button.");
+                                    VerticalLayout {
+                                        spacing: 3px;
+                                        Text {
+                                            text: n.host;
+                                            font-family: Theme.mono;
+                                            font-size: Theme.text-l;
+                                            color: Theme.text;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: n.purpose;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-l;
+                                            color: Theme.text-2;
+                                            wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: n.when;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-m;
+                                            color: Theme.muted;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    if n.automatic: VerticalLayout {
+                                        alignment: center;
+                                        Switch {
+                                            nav-id: n.id;
+                                            group: 5;
+                                            on: n.on;
+                                            // The row shows the focus (see RowMark), not the switch.
+                                            ring-width: 0px;
+                                            focus-scale: 1.0;
+                                            label: n.purpose + (n.on ? ": on" : ": off");
+                                            description: n.when;
+                                        }
+                                    }
+                                    if !n.automatic: VerticalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: "Only when you press a button";
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-m;
+                                            color: Theme.muted;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                  }
                                 }
                             }
                         }
                     }
                 }
             }
-            Section {
-                title: "About";
-                Text {
-                    text: "Upscaler Manager " + root.version + " by SOLXII. Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects you switch on under Network, where every connection is listed.";
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-l;
-                    color: Theme.text-2;
+            if root.tab == 3: Scroller {
+                Section {
+                    title: "This device";
+                    Panel {
+                        for r[i] in root.device-checks: VerticalLayout {
+                            if i > 0: Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                            if r.action == "": NavItem {
+                                nav-id: r.id;
+                                group: 5;
+                                as-row: true;
+                                clickable: false;
+                                accessible-role: text;
+                                label: r.title + ". " + r.detail;
+                                height: line.preferred-height;
+                                line := DoctorLine {
+                                    r: r;
+                                    group: 5;
+                                }
+                            }
+                            if r.action != "": DoctorLine {
+                                r: r;
+                                group: 5;
+                            }
+                        }
+                    }
                 }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: Theme.space-4;
-                    Btn {
-                        nav-id: Ids.set-logs;
-                        text: "Open log folder";
-                        group: 5;
-                    }
-                    Btn {
-                        nav-id: Ids.set-welcome;
-                        text: "Show the welcome screen";
-                        group: 5;
-                    }
-                    NavItem {
-                        nav-id: Ids.set-donate;
-                        group: 5;
-                        label: "Support the project. Optional, and nothing is locked behind it.";
-                        width: dt.preferred-width + 8px;
-                        height: Theme.s(28px);
-                        dt := Text {
-                            text: "Support the project (optional)";
+                Section {
+                    title: "Storage";
+                    HorizontalLayout {
+                        spacing: Theme.space-4;
+                        Text {
+                            text: root.storage-note;
+                            wrap: word-wrap;
                             font-family: Theme.sans;
                             font-size: Theme.text-l;
-                            color: Theme.cobalt;
+                            color: Theme.muted;
                             vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Btn {
+                            nav-id: Ids.set-unused;
+                            text: root.unused-label;
+                            group: 5;
+                            kind: 3;
+                            on: root.unused-armed;
+                            disabled: !root.unused-enabled;
+                            horizontal-stretch: 0;
+                            description: "Removes backups no game needs and OptiScaler downloads no game uses. Press twice.";
+                        }
+                    }
+                    Panel {
+                        VerticalLayout {
+                            for st[i] in root.storage: VerticalLayout {
+                                if i > 0: Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+                                Rectangle {
+                                    height: srow.preferred-height;
+                                    // A row with nothing to press still takes the focus, so a
+                                    // controller can scroll the whole list.
+                                    if !st.can-delete: NavItem {
+                                        nav-id: st.id;
+                                        group: 5;
+                                        as-row: true;
+                                        clickable: false;
+                                        accessible-role: text;
+                                        label: st.label + ", " + st.size + ". " + st.note;
+                                    }
+                                    srow := HorizontalLayout {
+                                    padding: Theme.space-3;
+                                    padding-left: Theme.space-4;
+                                    spacing: Theme.space-3;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text {
+                                            text: st.label;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-l;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: st.note;
+                                            font-family: Theme.sans;
+                                            font-size: Theme.text-s;
+                                            color: Theme.muted;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    Text {
+                                        text: st.size;
+                                        font-family: Theme.mono;
+                                        font-size: Theme.text-m;
+                                        color: Theme.text-2;
+                                        vertical-alignment: center;
+                                    }
+                                    if st.can-delete: Btn {
+                                        nav-id: st.id;
+                                        text: st.armed ? "Press again to remove" : "Remove";
+                                        group: 5;
+                                        kind: 3;
+                                        on: st.armed;
+                                        horizontal-stretch: 0;
+                                        y: (parent.height - self.height) / 2;
+                                        label: (st.armed ? "Confirm removing " : "Remove ") + st.label;
+                                    }
+                                }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    title: "Upscaler Manager";
+                    Text {
+                        text: "Version " + root.version + ", by SOLXII. Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects you switch on under Network, where every connection is listed.";
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.text-2;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.space-4;
+                        Btn {
+                            nav-id: Ids.set-logs;
+                            text: "Open log folder";
+                            group: 5;
+                        }
+                        Btn {
+                            nav-id: Ids.set-welcome;
+                            text: "Show the welcome screen";
+                            group: 5;
+                        }
+                        NavItem {
+                            nav-id: Ids.set-donate;
+                            group: 5;
+                            label: "Support the project. Optional, and nothing is locked behind it.";
+                            width: dt.preferred-width + 8px;
+                            height: Theme.s(28px);
+                            dt := Text {
+                                text: "Support the project (optional)";
+                                font-family: Theme.sans;
+                                font-size: Theme.text-l;
+                                color: Theme.cobalt;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
@@ -603,5 +778,4 @@ export component SettingsPage inherits Rectangle {
         }
     }
 }
-
 // Doctor section: what the app found about this device.

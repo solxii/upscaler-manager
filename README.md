@@ -136,7 +136,7 @@ third-party files, not AMD's, and the app says which source each one comes from.
 
 **FSR 4 through AMD's own driver files, if you have them.** These are optional and
 bring-your-own: the app never downloads them. On Linux there is no AMD driver for
-OptiScaler to find them in, so you import them (*Settings → Files you import → AMD driver
+OptiScaler to find them in, so you import them (*Settings → OptiScaler → AMD driver
 files*) and *FSR 4 from* then offers them by the FSR version they carry. On Windows your
 installed driver already provides them.
 - **The model** can be picked at install, on OptiScaler releases that offer the choice,
@@ -172,7 +172,7 @@ FidelityFX DLLs on the same basis — those are fetched for you.
 A binary its owner does not distribute separately is **never** downloaded, bundled or
 linked. AMD's FSR 4 driver files are the example: `amdxcffx64.dll` (DirectX 12) and
 `amdvkffx64.dll` (Vulkan) ship only inside the Adrenalin driver package, so they are
-strictly bring-your-own. *Settings → Files you import → AMD driver files* takes them
+strictly bring-your-own. *Settings → OptiScaler → AMD driver files* takes them
 from AMD's installer, an unpacked driver folder or the files themselves, checks that each
 is AMD's driver file (it hands FSR 4 out through `UpdateFfxApiProvider`), and keeps one
 copy per version.
@@ -192,12 +192,12 @@ builds:
 
 ## Update
 
-**Settings → Updates** says when a new version is out. **Check now** asks again, and
+**Settings → General** says when a new version is out. **Check now** asks again, and
 nothing is downloaded until you press the **Update to …** button. On Linux and macOS the
 app replaces itself and restarts, without a terminal, so it works in Steam Gaming Mode.
 On Windows it closes, updates and opens again. Your settings, backups and downloads stay.
 
-Updates normally follow releases only. **Settings → Updates** can also offer testing
+Updates normally follow releases only. **Settings → General** can also offer testing
 builds; they are marked as not recommended, may break, and are made for Linux x64 only.
 
 You can also run the updater in the app's folder: `sh update.sh`, or on Windows

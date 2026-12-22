@@ -52,6 +52,9 @@ export struct SwapItem { title: string, detail: string, a-id: int, a-label: stri
 export struct DoctorRow { id: int, state: int, title: string, detail: string, action: string, action-id: int }
 
 
+// One section of Settings; `line` says what is in it.
+export struct SettingsTab { id: int, label: string, line: string, on: bool }
+
 export struct StorageItem { id: int, label: string, size: string, note: string, can-delete: bool, armed: bool }
 
 export struct DeviceInfo { name: string, gpu: string, battery: string }

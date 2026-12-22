@@ -456,6 +456,8 @@ export component Footer inherits Rectangle {
     // Game actions (install, play, change view) apply: not in Recipes or Doctor.
     in property <bool> games: true;
     in property <bool> filters;
+    // In Settings: the focus is on the list of sections.
+    in property <bool> in-list;
     // The count of games found (or the scan in progress), at the right.
     in property <string> note;
     // Hints keep their words only where there is room; the buttons themselves always stay.
@@ -522,7 +524,7 @@ export component Footer inherits Rectangle {
             if Nav.pad: HintItem {
                 letter: "A";
                 tint: Theme.pad-a;
-                text: root.s == 1 || !root.g ? "Choose" : root.s == 2 ? "Change" : "Open";
+                text: root.s == 2 ? (root.in-list ? "Open" : "Change") : root.s == 1 || !root.g ? "Choose" : "Open";
             }
             if Nav.pad && root.s != 2 && root.g: HintItem {
                 letter: "X";
@@ -539,7 +541,7 @@ export component Footer inherits Rectangle {
                 tint: Theme.pad-b;
                 text: "Back";
             }
-            if Nav.pad && root.s == 0: KeyItem {
+            if Nav.pad && root.s != 1: KeyItem {
                 keys: "L1 R1";
                 text: root.labelled ? "Sections" : "";
             }
@@ -552,7 +554,8 @@ export component Footer inherits Rectangle {
                 text: "Change view";
                 labelled: root.labelled;
             }
-            if Nav.pad: GlyphItem {
+            // Menu opens Settings, so there is nothing for it to do there.
+            if Nav.pad && root.s != 2: GlyphItem {
                 kind: 1;
                 text: "Settings";
                 labelled: root.labelled;

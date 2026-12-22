@@ -453,6 +453,8 @@ pub struct App {
     /// Games with a change running, by id, and what it is.
     busy: HashMap<String, String>,
     screen: Screen,
+    /// The Settings section shown, kept while the app is open.
+    tab: usize,
     view: View,
     section: usize,
     /// The Library's own control that last held the focus, for coming back to it.
@@ -576,6 +578,7 @@ impl App {
             checked: HashSet::new(),
             busy: HashMap::new(),
             screen: Screen::Home,
+            tab: settings_nav::GENERAL,
             view: View::Gallery,
             section: 0,
             library_focus: ids::HERO_MAIN,
@@ -978,6 +981,8 @@ impl App {
         let opener = self.menu.take().map(|m| m.back_to);
         match id {
             ids::APP_MENU_UPDATE => {
+                // App updates are in General.
+                self.tab = settings_nav::GENERAL;
                 self.open_settings();
                 if self.update_available() {
                     self.focus = ids::SET_UPDATE_APPLY;
@@ -1807,44 +1812,7 @@ impl App {
                 }
                 l.regions = vec![rows, foot];
             }
-            Screen::Settings => {
-                let mut rows = vec![
-                    vec![ids::SET_BACK],
-                    (0..3).map(|i| ids::SET_THEME + i).collect(),
-                    (0..3).map(|i| ids::SET_SIZE + i).collect(),
-                ];
-                for (i, c) in connections().iter().enumerate() {
-                    if c.setting.is_some() {
-                        rows.push(vec![self.net_id(i)]);
-                    }
-                }
-                rows.push((0..2).map(|i| ids::SET_CHANNEL + i).collect());
-                let mut update = vec![ids::SET_UPDATE_NOW];
-                if self.update_available() {
-                    update.push(ids::SET_UPDATE_APPLY);
-                }
-                rows.push(update);
-                rows.push(vec![ids::SET_PAD]);
-                rows.push((0..=OTHER_KEY).map(|i| ids::SET_KEY + i as Id).collect());
-                let mut path = vec![ids::SET_PATH];
-                if self.can_browse {
-                    path.push(ids::SET_BROWSE);
-                }
-                rows.push(path);
-                // As shown: your own files first, AMD's driver files last.
-                rows.push([2, 3, 4].map(|i| ids::SET_IMPORT + i).to_vec());
-                rows.push([1, 0].map(|i| ids::SET_IMPORT + i).to_vec());
-                if !self.unused_storage().is_empty() {
-                    rows.push(vec![ids::SET_UNUSED]);
-                }
-                for (i, e) in self.storage.iter().take(STORAGE_ROWS).enumerate() {
-                    if e.can_delete {
-                        rows.push(vec![ids::STORAGE + i as Id]);
-                    }
-                }
-                rows.push(vec![ids::SET_LOGS, ids::SET_WELCOME, ids::SET_DONATE]);
-                l.regions = vec![rows];
-            }
+            Screen::Settings => self.settings_layout(&mut l),
         }
         l
     }
@@ -1879,16 +1847,6 @@ impl App {
         rows
     }
 
-    /// Focus id of the `i`-th connection's switch (only the ones that have one).
-    fn net_id(&self, i: usize) -> Id {
-        let n = connections()
-            .iter()
-            .take(i)
-            .filter(|c| c.setting.is_some())
-            .count();
-        ids::SET_NET + n as Id
-    }
-
     fn update_available(&self) -> bool {
         self.app_update.as_ref().is_some_and(|u| u.update_available)
     }
@@ -1900,16 +1858,16 @@ impl App {
         if self.key_capture {
             self.key_capture = false;
             match (text, vk_from_key(text)) {
-                ("\u{1b}", _) => self.toast(4, "Overlay key unchanged."),
+                ("\u{1b}", _) => self.toast(4, "OptiScaler menu key unchanged."),
                 (_, Some(vk)) => {
                     let name = vk_name(&vk);
                     self.change(Change::OverlayKey(Some(vk)));
                     self.toast(
                         1,
-                        format!("The OptiScaler overlay opens with {name} in games set up from now on."),
+                        format!("The OptiScaler menu opens with {name} in games set up from now on."),
                     );
                 }
-                _ => self.toast(2, "That key cannot open the overlay. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete."),
+                _ => self.toast(2, "That key cannot open the menu. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete."),
             }
             self.sync();
             return;
@@ -1937,7 +1895,7 @@ impl App {
                 }
                 if self.key_capture {
                     self.key_capture = false;
-                    self.toast(4, "Overlay key unchanged.");
+                    self.toast(4, "OptiScaler menu key unchanged.");
                 } else if self.cfg.gamepad_navigation {
                     self.ring = true;
                     self.command(command_from_pad(i.action));
@@ -1989,11 +1947,19 @@ impl App {
                 if self.editing && matches!(d, Dir::Left | Dir::Right) {
                     return;
                 }
-                let next = self.layout().step(self.focus, d);
+                let next = if self.in_settings() {
+                    self.settings_step(d)
+                } else {
+                    self.layout().step(self.focus, d)
+                };
                 self.set_focus(next);
             }
             Command::Tab(fwd) => {
-                let next = self.layout().step_linear(self.focus, fwd);
+                let next = if self.in_settings() {
+                    self.settings_tab_order(fwd)
+                } else {
+                    self.layout().step_linear(self.focus, fwd)
+                };
                 self.set_focus(next);
             }
             Command::Activate => self.activate(self.focus),
@@ -2055,6 +2021,10 @@ impl App {
             && (ids::TILE..ids::TILE + 1000).contains(&id);
         let was = self.focus;
         self.set_focus(id);
+        // A click on a section only shows it; A on it goes into it.
+        if self.in_settings() && settings_nav::tab_of(id).is_some() {
+            return;
+        }
         if gallery_tile && was != id {
             return;
         }
@@ -2074,6 +2044,12 @@ impl App {
 
     /// Moving over a tile or a list row also chooses that game.
     fn note_focus(&mut self) {
+        // In Settings the section with the focus is the one shown.
+        if self.screen == Screen::Settings
+            && let Some(t) = settings_nav::tab_of(self.focus)
+        {
+            self.set_tab(t);
+        }
         if self.screen != Screen::Home {
             return;
         }
@@ -2137,6 +2113,10 @@ impl App {
             };
             if !closed {
                 match screen {
+                    // Out of a section's content first, then out of Settings.
+                    Screen::Settings if !self.on_tab_list() => {
+                        self.set_focus(self.tab_id());
+                    }
                     Screen::Game | Screen::Settings => self.leave_screen(),
                     Screen::Home if self.section != 0 => self.set_section(0),
                     Screen::Home => {}
@@ -2192,6 +2172,7 @@ impl App {
     }
 
     fn leave_screen(&mut self) {
+        self.key_capture = false;
         self.screen = Screen::Home;
         self.editing = false;
         self.armed = None;
@@ -2204,6 +2185,9 @@ impl App {
     }
 
     fn step_section(&mut self, d: i32) {
+        if self.screen == Screen::Settings {
+            return self.step_tab(d);
+        }
         if self.screen == Screen::Home && self.menu.is_none() {
             // Tab order: Library, Recipes.
             const ORDER: [usize; 2] = [0, 4];
@@ -2311,7 +2295,7 @@ impl App {
         self.return_focus = self.focus;
         self.screen = Screen::Settings;
         self.menu = None;
-        self.focus = ids::SET_BACK;
+        self.focus = self.tab_id();
         self.armed = None;
         self.load_storage();
         self.sync();
@@ -2328,7 +2312,11 @@ impl App {
         self.storage = list;
         self.armed = None;
         if self.screen == Screen::Settings && !self.layout().contains(self.focus) {
-            self.focus = ids::SET_LOGS;
+            self.focus = if self.tab == settings_nav::ABOUT {
+                ids::SET_LOGS
+            } else {
+                self.tab_id()
+            };
         }
         self.sync();
     }
@@ -3436,6 +3424,9 @@ impl App {
                 ),
             ));
         }
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.id = ids::SET_CHECK + i as Id;
+        }
         rows
     }
 
@@ -4472,7 +4463,7 @@ impl App {
         {
             self.toast(
                 2,
-                "Nukem's DLL has not been imported yet. Add it in Settings, Files you import.",
+                "Nukem's DLL has not been imported yet. Add it in Settings, OptiScaler.",
             );
         }
     }
@@ -4578,6 +4569,7 @@ impl App {
     fn activate_settings(&mut self, id: Id) {
         match id {
             ids::SET_BACK => return self.leave_screen_and_sync(),
+            x if settings_nav::tab_of(x).is_some() => self.enter_tab(),
             x if (ids::SET_THEME..ids::SET_THEME + 3).contains(&x) => {
                 self.change(Change::Theme(THEMES[(x - ids::SET_THEME) as usize].1));
                 self.apply_look();
@@ -4625,7 +4617,7 @@ impl App {
                 self.key_capture = true;
                 self.toast(
                     4,
-                    "Press the key to open the OptiScaler overlay with. Esc cancels.",
+                    "Press the key to open the OptiScaler menu with. Esc cancels.",
                 );
             }
             x if (ids::SET_KEY..ids::SET_KEY + OVERLAY_KEYS.len() as Id).contains(&x) => {
@@ -4653,7 +4645,13 @@ impl App {
                 self.import((x - ids::SET_IMPORT) as usize)
             }
             ids::SET_UNUSED => self.remove_unused(),
-            x if (ids::STORAGE..ids::STORAGE + 90).contains(&x) => {
+            // A row with nothing to remove only holds the focus.
+            x if (ids::STORAGE..ids::STORAGE + 90).contains(&x)
+                && self
+                    .storage
+                    .get((x - ids::STORAGE) as usize)
+                    .is_some_and(|e| e.can_delete) =>
+            {
                 self.remove_storage((x - ids::STORAGE) as usize)
             }
             ids::SET_LOGS => {
@@ -5719,7 +5717,7 @@ impl App {
             swaps_note: if self.cfg.swap_repository_downloads {
                 "Swap a game's own DLL for a newer build. The game's file is backed up first and Undo puts it back.".into()
             } else {
-                "Swap a game's own DLL for a newer build you already have. Downloads from the DLSS Swapper archive are off in Settings. Undo puts the game's file back.".into()
+                "Swap a game's own DLL for a newer build you already have. Downloads from the DLSS Swapper archive are off in Settings, Network. Undo puts the game's file back.".into()
             },
         }
     }
@@ -6141,25 +6139,44 @@ impl App {
             ui.set_page(self.page_data());
         }
 
-        // Settings
-        ui.set_themes(choices(
-            ids::SET_THEME,
-            &THEMES.map(|t| t.0),
-            self.theme_index(),
-        ));
-        ui.set_text_sizes(choices(
-            ids::SET_SIZE,
-            &TEXT_SIZES.map(|t| t.0),
-            self.text_size_index(),
-        ));
-        ui.set_update_channels(choices(
-            ids::SET_CHANNEL,
-            &UPDATE_CHANNELS.map(|t| t.0),
-            UPDATE_CHANNELS
-                .iter()
-                .position(|t| t.1 == self.cfg.update_channel)
-                .unwrap_or(0),
-        ));
+        // Settings. Rows are updated where they are: a row made anew already holds the focus,
+        // so the list would not scroll to it.
+        macro_rules! rows {
+            ($get:ident, $set:ident, $new:expr) => {
+                if let Some(m) = fill_model(&ui.$get(), $new) {
+                    ui.$set(m);
+                }
+            };
+        }
+        ui.set_settings_tab(self.tab as i32);
+        rows!(get_settings_tabs, set_settings_tabs, self.settings_tabs());
+        ui.set_settings_in_list(self.on_tab_list());
+        rows!(
+            get_themes,
+            set_themes,
+            choices(ids::SET_THEME, &THEMES.map(|t| t.0), self.theme_index(),)
+        );
+        rows!(
+            get_text_sizes,
+            set_text_sizes,
+            choices(
+                ids::SET_SIZE,
+                &TEXT_SIZES.map(|t| t.0),
+                self.text_size_index(),
+            )
+        );
+        rows!(
+            get_update_channels,
+            set_update_channels,
+            choices(
+                ids::SET_CHANNEL,
+                &UPDATE_CHANNELS.map(|t| t.0),
+                UPDATE_CHANNELS
+                    .iter()
+                    .position(|t| t.1 == self.cfg.update_channel)
+                    .unwrap_or(0),
+            )
+        );
         ui.set_update_channel_note(
             if self.cfg.update_channel == UpdateChannel::Testing {
                 "Testing builds are for trying changes early. They are not recommended and may break."
@@ -6173,7 +6190,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|u| u.latest_is_testing),
         );
-        ui.set_net(ModelRc::new(VecModel::from(self.net_rows())));
+        rows!(get_net, set_net, self.net_rows());
         let version = app_version();
         let channel = match self.cfg.update_channel {
             UpdateChannel::Testing => "Testing",
@@ -6222,11 +6239,11 @@ impl App {
         };
         let mut key_labels: Vec<&str> = OVERLAY_KEYS.iter().map(|k| k.0).collect();
         key_labels.push(&other);
-        ui.set_overlay_keys(choices(
-            ids::SET_KEY,
-            &key_labels,
-            key_on.unwrap_or(OTHER_KEY),
-        ));
+        rows!(
+            get_overlay_keys,
+            set_overlay_keys,
+            choices(ids::SET_KEY, &key_labels, key_on.unwrap_or(OTHER_KEY),)
+        );
         let unused = self.unused_storage();
         let bytes: u64 = unused.iter().map(|e| e.bytes).sum();
         ui.set_unused_label(
@@ -6246,7 +6263,7 @@ impl App {
         ui.set_unused_armed(self.armed == Some(usize::MAX));
         ui.set_controllers(self.controllers_text().into());
         ui.set_version(version.into());
-        ui.set_storage(ModelRc::new(VecModel::from(self.storage_items())));
+        rows!(get_storage, set_storage, self.storage_items());
         ui.set_storage_note(
             if self.storage.len() > STORAGE_ROWS {
                 format!(
@@ -6275,7 +6292,11 @@ impl App {
             }
         }
         if self.screen == Screen::Settings {
-            ui.set_device_checks(ModelRc::new(VecModel::from(self.doctor_device_rows())));
+            rows!(
+                get_device_checks,
+                set_device_checks,
+                self.doctor_device_rows()
+            );
         }
     }
 
@@ -6504,18 +6525,16 @@ fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
     parts.join(" \u{B7} ")
 }
 
-fn choices(base: Id, labels: &[&str], on: usize) -> ModelRc<ChoiceItem> {
-    ModelRc::new(VecModel::from(
-        labels
-            .iter()
-            .enumerate()
-            .map(|(i, l)| ChoiceItem {
-                id: base + i as Id,
-                label: (*l).into(),
-                on: i == on,
-            })
-            .collect::<Vec<_>>(),
-    ))
+fn choices(base: Id, labels: &[&str], on: usize) -> Vec<ChoiceItem> {
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, l)| ChoiceItem {
+            id: base + i as Id,
+            label: (*l).into(),
+            on: i == on,
+        })
+        .collect()
 }
 
 /// The words for what a bulk install will do, from the kinds of game ticked.
@@ -6946,6 +6965,13 @@ mod tests {
         );
     }
 }
+
+#[path = "settings_nav.rs"]
+mod settings_nav;
+
+#[cfg(test)]
+#[path = "settings_tests.rs"]
+mod settings_tests;
 
 #[cfg(test)]
 #[path = "app_tests.rs"]

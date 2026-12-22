@@ -41,7 +41,7 @@ pub fn explain_error(raw: &str) -> String {
         return "The download stalled and was stopped. Check your connection and try again.".into();
     }
     if has("network access to this host is switched off") {
-        return "Downloads from that site are switched off. Turn them on in Settings, then try again.".into();
+        return "Downloads from that site are switched off. Turn them on in Settings, Network, then try again.".into();
     }
     if has("the server answered http 404") {
         return "The server doesn't have that file any more. Pick another version.".into();

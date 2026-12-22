@@ -527,7 +527,7 @@ pub fn uninstall_app_traces_in(
 pub fn backups_needed_message(games: &[String]) -> String {
     format!(
         "Backups are kept: they hold, or may hold, original files of {}. Run 'remove' or \
-         'unswap' for those games first, or delete their backups in Settings > Storage.",
+         'unswap' for those games first, or delete their backups in Settings > About.",
         games.join(", ")
     )
 }

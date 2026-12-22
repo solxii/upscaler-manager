@@ -218,6 +218,9 @@ export component RevealFlick inherits Flickable {
     in property <int> group;
     in property <int> seq: Nav.reveal-seq;
     in property <length> margin: 24px;
+    // A control in the first or last half screen scrolls all the way to that end, so headings
+    // above the first control and text below the last one come into view.
+    in property <bool> snap-ends;
     // Glides to the focused control and stops: no overshoot on a surface the eye follows.
     animate content-x, content-y {
         duration: Motion.travel;
@@ -226,6 +229,19 @@ export component RevealFlick inherits Flickable {
     changed seq => {
         if Nav.reveal-group != root.group {
             return;
+        }
+        if root.snap-ends && root.content-height > root.height {
+            // The middle of the control, measured in the content.
+            let middle = Nav.reveal-y + Nav.reveal-h / 2 - root.absolute-position.y - root.content-y;
+            if middle < root.content-height / 2 {
+                if middle <= root.height / 2 {
+                    root.content-y = 0px;
+                    return;
+                }
+            } else if middle >= root.content-height - root.height / 2 {
+                root.content-y = root.height - root.content-height;
+                return;
+            }
         }
         if root.content-height > root.height {
             // Position of the control inside the visible area.
