@@ -550,7 +550,7 @@ pub struct RemoveReport {
     /// Files kept in `moved_to` because they may be the player's or the game's.
     pub moved_aside: Vec<String>,
     pub moved_to: Option<String>,
-    /// Libraries whose owner is in doubt, the game or OptiScaler.
+    /// Files whose owner is in doubt, the game or OptiScaler.
     pub uncertain: Vec<String>,
     /// Files changed since the install by something else, a game update or a file check:
     /// left in the game as they are. A stored older original of one is in `moved_to`.

@@ -245,6 +245,13 @@ fn list_uncertain(own: &Ownership, game_dir: &Path, seen: bool, report: &mut Uni
             crate::log!("[Uninstall] '{name}' has a name OptiScaler also uses; left as it is.");
         }
     }
+    // Where OptiScaler was unpacked by hand, what is left under its archive's names may be
+    // from that, or the game's: named, and left for the player to judge.
+    if seen {
+        for name in ownership::archive_extras_in(game_dir) {
+            report.note_uncertain(&name);
+        }
+    }
 }
 
 /// A recorded file that is not as the install left it.

@@ -45,6 +45,36 @@ const UNAMBIGUOUS_NAMES: &[&str] = &[
     "fakenvapi.ini",
     "fakenvapi.log",
 ];
+/// The empty file OptiScaler's archives carry to be noticed by whoever unpacks them.
+const ARCHIVE_MARKER: &str = "!! EXTRACT ALL FILES TO GAME FOLDER !!";
+/// What else an archive unpacked by hand leaves that a game or another mod could name the
+/// same: certainly OptiScaler's only where it matches a cached release byte for byte.
+const ARCHIVE_EXTRAS: &[&str] = &[
+    "setup_linux.sh",
+    "setup_windows.bat",
+    "Licenses/DirectX_LICENSE.txt",
+    "Licenses/FidelityFX_v1_LICENSE.md",
+    "Licenses/FidelityFX_v2_LICENSE.md",
+    "Licenses/XeSS_LICENSE.txt",
+];
+
+fn is_archive_marker(rel: &str, path: &Path) -> bool {
+    file_name_of(rel).eq_ignore_ascii_case(ARCHIVE_MARKER)
+        && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0)
+}
+
+/// The files still in the game under a name an OptiScaler archive uses.
+pub(crate) fn archive_extras_in(game_dir: &Path) -> Vec<String> {
+    ARCHIVE_EXTRAS
+        .iter()
+        .filter_map(|rel| {
+            let path = join_safe(game_dir, rel).ok()?;
+            is_real_file(&path)
+                .then(|| super::paths::relative_to(game_dir, &path))
+                .flatten()
+        })
+        .collect()
+}
 
 pub(crate) use crate::hash::same_contents;
 
@@ -274,6 +304,10 @@ impl Ownership {
     }
 
     pub(crate) fn is_known_bytes(&self, path: &Path) -> bool {
+        // Every empty file is like every other: a cache holding one says nothing.
+        if fs::metadata(path).is_ok_and(|m| m.len() == 0) {
+            return false;
+        }
         let same_length = |b: &[u8]| fs::metadata(path).is_ok_and(|m| m.len() == b.len() as u64);
         omniloader::embedded()
             .is_some_and(|b| same_length(b) && fs::read(path).is_ok_and(|f| f == b))
@@ -288,6 +322,7 @@ impl Ownership {
         }
         in_own_folder(rel)
             || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
             || self.is_optiscaler_dll(path)
             || ((witnessed || !is_shared_name(rel)) && self.is_known_bytes(path))
     }
@@ -296,6 +331,7 @@ impl Ownership {
     pub(crate) fn recognised(&self, rel: &str, path: &Path) -> bool {
         in_runtime_folder(rel)
             || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
             || self.is_optiscaler_dll(path)
             || self.is_known_bytes(path)
     }
@@ -303,7 +339,11 @@ impl Ownership {
     /// Whether a file being taken out of the game must be copied aside first: it is not
     /// known, or it is a library the game could have shipped itself.
     pub(crate) fn keep_copy(&self, rel: &str, path: &Path) -> bool {
-        if in_runtime_folder(rel) || is_unambiguous(rel) || self.is_optiscaler_dll(path) {
+        if in_runtime_folder(rel)
+            || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
+            || self.is_optiscaler_dll(path)
+        {
             return false;
         }
         if !self.is_known_bytes(path) {

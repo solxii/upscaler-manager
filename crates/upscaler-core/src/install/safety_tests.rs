@@ -1211,3 +1211,69 @@ fn forgetting_a_patched_swap_leaves_its_original_where_it_can_be_found() {
     w.swaps().revert_what_remains(&w.game(), &record).unwrap();
     assert!(in_leftovers(&w, b"GAME-DLSS"));
 }
+
+// ── An archive unpacked by hand ─────────────────────────────────────────────
+
+const MARKER: &str = "!! EXTRACT ALL FILES TO GAME FOLDER !!";
+const ARCHIVE_LICENSES: [&str; 2] = ["XeSS_LICENSE.txt", "FidelityFX_v1_LICENSE.md"];
+
+/// OptiScaler's files copied into the game by hand, from a release the app does not have.
+fn unpacked_by_hand(w: &World) {
+    put(&w.game_dir.join("dxgi.dll"), b"OPTI-v1");
+    put(&w.game_dir.join("OptiScaler.ini"), INI.as_bytes());
+    put(&w.game_dir.join(MARKER), b"");
+    for name in ARCHIVE_LICENSES {
+        put(
+            &w.game_dir.join("Licenses").join(name),
+            b"another release's text",
+        );
+    }
+    put(&w.game_dir.join("Licenses/game.txt"), b"the game's");
+}
+
+/// The empty file the cache holds must not make every empty file of a game OptiScaler's.
+#[test]
+fn an_empty_file_of_the_games_is_left_alone() {
+    let w = World::new();
+    put(&w.release.join(MARKER), b"");
+    put(
+        &crate::paths::cache()
+            .join("OptiScaler/nightly")
+            .join(MARKER),
+        b"",
+    );
+    put(&w.game_dir.join("portable.txt"), b"");
+    put(&w.game_dir.join("dxgi.dll"), b"OPTI-v1");
+    put(&w.game_dir.join("OptiScaler.ini"), INI.as_bytes());
+    w.install().unwrap();
+    w.remove();
+    assert!(w.game_dir.join("portable.txt").is_file());
+}
+
+#[test]
+fn removal_takes_the_marker_and_names_what_it_cannot_be_sure_of() {
+    let w = World::new();
+    unpacked_by_hand(&w);
+    w.install().unwrap();
+    let report = w.remove();
+    assert!(!w.game_dir.join(MARKER).exists());
+    for name in ARCHIVE_LICENSES {
+        assert!(w.game_dir.join("Licenses").join(name).is_file());
+        let listed = format!("Licenses/{name}");
+        assert!(report.uncertain.contains(&listed), "{:?}", report.uncertain);
+    }
+    assert!(report.check_files);
+    assert!(!report.uncertain.iter().any(|u| u.ends_with("game.txt")));
+    assert_eq!(read(&w, "Licenses/game.txt"), "the game's");
+}
+
+/// The same names in a game nothing shows OptiScaler was unpacked into are the game's.
+#[test]
+fn a_games_own_licenses_are_not_named() {
+    let w = World::new();
+    put(&w.game_dir.join("Licenses/XeSS_LICENSE.txt"), b"the game's");
+    w.install().unwrap();
+    let report = w.remove();
+    assert!(report.uncertain.is_empty(), "{:?}", report.uncertain);
+    assert_eq!(read(&w, "Licenses/XeSS_LICENSE.txt"), "the game's");
+}
