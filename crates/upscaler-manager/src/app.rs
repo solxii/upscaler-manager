@@ -27,7 +27,7 @@ use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
 use crate::pad::PadGate;
-use crate::page::{CHANNELS, Options, Page, SwapAction, swap_rows};
+use crate::page::{AdvKind, CHANNELS, Options, Page, SwapAction, swap_rows};
 use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
 use crate::writer::Writer;
@@ -5403,6 +5403,84 @@ impl App {
                 .any(|(id, st, _)| *id == g.id && *st == DR_FAIL)
     }
 
+    /// The FSR 4 source named by a page's choices.
+    fn page_source_label(&self, page: &Page) -> String {
+        let mut o = self.opts.clone();
+        o.default_source = page.src;
+        o.default_omni = page.omni.then(|| page.picks.clone());
+        source_label(&o)
+    }
+
+    /// Where game `gi`'s FSR 4 comes from: by what was last installed in it when the app
+    /// remembers that, else by what its files show.
+    fn fsr_from(&self, gi: usize) -> String {
+        let g = &self.games[gi];
+        if g.installed.is_some()
+            && self.waiting().is_none()
+            && self.cfg.last_installs.contains_key(&g.id)
+            && self.missing(&self.effective(gi)).is_empty()
+        {
+            self.page_source_label(&self.effective_page(gi))
+        } else {
+            g.fsr_from.clone()
+        }
+    }
+
+    /// The grid's side panel: what is in the selected game when that is known, else what
+    /// Install would write.
+    fn side_rows(&self) -> Vec<(&'static str, String)> {
+        let gi = self.selected;
+        let Some(g) = self.games.get(gi) else {
+            return Vec::new();
+        };
+        let page = self.effective_page(gi);
+        let version = match (&g.installed, page.follow_spec.as_deref()) {
+            (Some(v), _) => format!("Installed {v}"),
+            (None, None) => format!("Stable {}", self.target().unwrap_or("(newest)")),
+            (None, Some(spec)) => match (spec, page.follow.as_deref()) {
+                ("beta", Some(v)) => format!("Beta {v}"),
+                ("beta", None) => "Newest beta".into(),
+                ("nightly", Some(v)) => v.into(),
+                ("nightly", None) => "Newest nightly".into(),
+                (pinned, _) => pinned.into(),
+            },
+        };
+        let upscaler = self
+            .opts
+            .upscalers
+            .get(page.up)
+            .map_or("Whatever OptiScaler picks", |c| c.label);
+        let source = if g.installed.is_some() {
+            self.fsr_from(gi)
+        } else {
+            self.page_source_label(&page)
+        };
+        let mut profile = 0;
+        let mut changed = 0;
+        for (def, &v) in self.opts.adv.iter().zip(&page.adv) {
+            if def.kind == AdvKind::Profile {
+                profile = v;
+            } else if v != 0 {
+                changed += 1;
+            }
+        }
+        let rest = match changed {
+            0 => "nothing else changed".to_string(),
+            1 => "1 other change".to_string(),
+            n => format!("{n} other changes"),
+        };
+        vec![
+            ("OptiScaler", version),
+            ("Upscaler", upscaler.to_string()),
+            ("FSR 4 from", source),
+            ("FSR version", "Newest it can use".into()),
+            (
+                "Advanced",
+                format!("{} \u{B7} {rest}", profile_label(&self.opts, profile)),
+            ),
+        ]
+    }
+
     fn game_item(&self, gi: usize, pos: usize) -> GameItem {
         let g = &self.games[gi];
         let st = self.status_of(gi);
@@ -5430,7 +5508,7 @@ impl App {
                 (Some(v), _) => v.as_str().into(),
                 _ => "\u{2014}".into(),
             },
-            fsr: g.fsr_from.as_str().into(),
+            fsr: self.fsr_from(gi).into(),
             action: st.primary(broken).into(),
             checked: self.checked.contains(&gi),
             selected: gi == self.selected,
@@ -6272,29 +6350,14 @@ impl App {
 
         // Grid
         let sel_game = self.games.get(self.selected);
-        let default_source = source_label(&self.opts);
-        let rows = [
-            (
-                "OptiScaler",
-                match sel_game.and_then(|g| g.installed.as_deref()) {
-                    Some(v) => format!("Installed {v}"),
-                    None => format!("Stable {}", self.target().unwrap_or("(newest)")),
-                },
-            ),
-            ("Upscaler", "Whatever OptiScaler picks".into()),
-            ("FSR 4 from", default_source),
-            ("FSR version", "Newest it can use".into()),
-            (
-                "Advanced",
-                "Default profile \u{B7} nothing else changed".into(),
-            ),
-        ];
         ui.set_side_rows(ModelRc::new(VecModel::from(
-            rows.map(|(l, v)| LabelValue {
-                label: l.into(),
-                value: v.into(),
-            })
-            .to_vec(),
+            self.side_rows()
+                .into_iter()
+                .map(|(l, v)| LabelValue {
+                    label: l.into(),
+                    value: v.into(),
+                })
+                .collect::<Vec<_>>(),
         )));
         ui.set_doctor_line(
             match sel_game.map(|_| self.status_of(self.selected)) {

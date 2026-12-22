@@ -408,6 +408,35 @@ fn a_game_that_does_not_start_says_what_to_do() {
 }
 
 #[test]
+fn the_side_panel_and_the_list_describe_what_was_installed() {
+    let mut cfg = AppConfiguration::default();
+    cfg.last_installs.insert(
+        "test:a".into(),
+        InstallRecipe {
+            upscaler: Some("xess".into()),
+            fsr4_source: Some("extras:4.0.2".into()),
+            ..Default::default()
+        },
+    );
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4")), game("b", None)], cfg);
+    a.opts.sources.push(crate::page::Source {
+        label: "FSR 4.0.2".into(),
+        sub: String::new(),
+        group: "Extras".into(),
+        kind: crate::page::SourceKind::Extras("4.0.2".into()),
+    });
+    a.selected = 0;
+    let rows = a.side_rows();
+    assert_eq!(rows[0].1, "Installed 0.9.4");
+    assert_eq!(rows[1].1, a.opts.upscalers[a.effective_page(0).up].label);
+    assert_ne!(rows[1].1, "Whatever OptiScaler picks");
+    assert!(rows[2].1.contains("FSR 4.0.2"), "{}", rows[2].1);
+    assert!(a.fsr_from(0).contains("FSR 4.0.2"));
+    a.selected = 1;
+    assert_eq!(a.side_rows()[1].1, "Whatever OptiScaler picks");
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;
