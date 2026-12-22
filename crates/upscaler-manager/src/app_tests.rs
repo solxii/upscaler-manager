@@ -215,3 +215,60 @@ fn update_and_reinstall_keep_what_was_installed() {
     a.row_action(0, false);
     assert!(!spoofed(&a));
 }
+
+#[test]
+fn a_clicked_text_field_takes_the_keyboard() {
+    use slint::platform::WindowEvent;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let settle =
+        || i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let shortcuts = Rc::new(RefCell::new(String::new()));
+    let typed = Rc::new(RefCell::new(String::new()));
+    let nav = ui.global::<Nav>();
+    let seen = shortcuts.clone();
+    nav.on_key(move |text, _| seen.borrow_mut().push_str(&text));
+    let seen = typed.clone();
+    nav.on_search_edited(move |text| *seen.borrow_mut() = text.to_string());
+    ui.show().expect("a window");
+
+    let type_x = || {
+        for event in [
+            WindowEvent::KeyPressed { text: "x".into() },
+            WindowEvent::KeyReleased { text: "x".into() },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+    };
+    for view in [View::Gallery, View::Grid, View::List] {
+        a.set_view(view);
+        a.set_focus(ids::HERO_DROP);
+        settle();
+        typed.borrow_mut().clear();
+        a.click(ids::SEARCH);
+        settle();
+        type_x();
+        assert_eq!(*typed.borrow(), "x", "{view:?}");
+        assert_eq!(*shortcuts.borrow(), "", "{view:?}");
+        a.back();
+        settle();
+    }
+}
+
+#[test]
+fn letter_shortcuts_do_nothing_while_typing() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.click(ids::SEARCH);
+    assert!(a.editing);
+    for key in ["x", "y", "v", "s", " ", ",", ".", "[", "\u{8}"] {
+        a.key(key, false);
+    }
+    assert!(a.retry_of.is_empty() && a.toast.is_none());
+    assert!(a.editing && a.view == View::Gallery && a.screen == Screen::Home);
+    for c in [Command::QuickInstall, Command::Play, Command::ChangeView] {
+        a.command(c);
+    }
+    assert!(a.retry_of.is_empty() && a.view == View::Gallery);
+}

@@ -1887,6 +1887,16 @@ impl App {
             self.sync();
             return;
         }
+        // In a text field only the keys that move or leave do anything here; a letter that
+        // did not reach the field must not act as a shortcut.
+        if self.editing
+            && !matches!(
+                text,
+                "\u{f700}" | "\u{f701}" | "\u{f702}" | "\u{f703}" | "\n" | "\r" | "\u{1b}" | "\t"
+            )
+        {
+            return;
+        }
         if let Some(c) = command_from_key(text, shift) {
             self.command(c);
         }
@@ -1915,6 +1925,14 @@ impl App {
             && !matches!(
                 cmd,
                 Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back
+            )
+        {
+            return;
+        }
+        if self.editing
+            && matches!(
+                cmd,
+                Command::QuickInstall | Command::Play | Command::ChangeView
             )
         {
             return;

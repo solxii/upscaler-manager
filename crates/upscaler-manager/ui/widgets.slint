@@ -120,6 +120,8 @@ export component NavItem inherits Rectangle {
     // A faint shade over the control while it is held down, for controls with no pressed fill
     // of their own.
     in property <bool> press-shade: true;
+    // A text field: while it is being typed in, its TextInput holds the keyboard.
+    in property <bool> text-entry: false;
     callback pressed();
     public function take-focus() {
         fs.focus();
@@ -195,13 +197,17 @@ export component NavItem inherits Rectangle {
     // marker takes keyboard focus again, or keys would go nowhere.
     in property <int> refocus: Nav.refocus;
     changed refocus => {
-        if root.focused && !fs.has-focus {
+        if root.focused && !fs.has-focus && !(root.text-entry && Nav.editing) {
             fs.focus();
         }
     }
     changed focused => {
         if root.focused {
-            fs.focus();
+            // A click that focuses a text field also starts typing in it: the keyboard
+            // must not be taken back from the field.
+            if !(root.text-entry && Nav.editing) {
+                fs.focus();
+            }
             Nav.reveal(root.group, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
     }
@@ -943,6 +949,7 @@ export component SearchField inherits NavItem {
     in property <string> placeholder;
     in property <bool> typing: Nav.editing && self.focused;
     clickable: false;
+    text-entry: true;
     height: Theme.control-m;
     border-radius: Theme.radius;
     ring-width: 0px;
