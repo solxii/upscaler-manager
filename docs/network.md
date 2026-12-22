@@ -26,8 +26,8 @@ connections below only read lists.
   control in the app; to name one in `config.json`, set `UseSystemProxy` to `false` in
   its `Network` block, with `ProxyType` (`HTTPS` or `SOCKS5`), `ProxyHost` and `ProxyPort`.
   Certificates are checked against the system certificate store.
-- `SourceOptiScalerExtras` stops the builds being offered and downloaded. Its list is
-  still read with the other release lists until `CheckComponentReleases` is off.
+- `SourceOptiScalerExtras` off stops the builds being offered and downloaded, and their
+  list being read.
 - GitHub allows a limited number of requests per hour without a token. Release lists are
   cached on disk and re-read with `ETag`, which costs nothing against that limit when
   nothing changed. If you set the environment variable `UPSCALER_MANAGER_GITHUB_TOKEN`,

@@ -194,6 +194,41 @@ fn a_check_lists_every_component_and_keeps_the_caches() {
     assert_eq!(again.extras_available_versions(), ["4.0.2d"]);
 }
 
+/// Another project's repository that is gone must not hide the stable releases, and a
+/// source that is switched off is not contacted.
+#[test]
+fn a_missing_beta_list_and_a_switched_off_source_leave_the_rest() {
+    let url = Arc::new(std::sync::OnceLock::new());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let extras = Arc::new(AtomicUsize::new(0));
+    let all = github(url.clone(), calls);
+    let seen = extras.clone();
+    let server = TestServer::start(move |r: &Request| {
+        if r.target.contains("/Betas/") {
+            return Reply::status(404);
+        }
+        if r.target.contains("/Extras/") {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+        all(r)
+    });
+    url.set(server.url("")).unwrap();
+    let mut f = fx(
+        &server,
+        AppConfiguration {
+            source_opti_scaler_extras: false,
+            ..config()
+        },
+    );
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    assert_eq!(
+        f.mgr.optiscaler_available_versions(),
+        ["0.9.4", "0.9.3", "nightly-20260101"]
+    );
+    assert_eq!(extras.load(Ordering::SeqCst), 0);
+    assert!(f.mgr.extras_available_versions().is_empty());
+}
+
 #[test]
 fn the_cooldown_holds_back_a_second_check() {
     let (server, calls) = github_server();
@@ -410,6 +445,8 @@ fn a_package_without_the_main_dll_leaves_nothing_behind() {
         .unwrap_err();
     assert!(e.to_string().contains("incomplete"), "{e}");
     assert!(!f.mgr.optiscaler_cache_path("2.0-incomplete").exists());
+    let unpacking = f.tmp.path().join("root").join("Cache").join("Unpacking");
+    assert_eq!(fs::read_dir(unpacking).unwrap().count(), 0);
     assert_eq!(f.mgr.optiscaler_version(), None);
 }
 

@@ -772,19 +772,27 @@ impl ComponentManager {
 
     fn fetch_and_merge(&mut self, cancel: &CancelToken) -> Result<()> {
         // Requests are staggered so GitHub's burst detection is not triggered. They run one
-        // after the other; a failed stable or beta listing ends the check there (the C#
-        // app had already sent the rest, and then discarded them all).
+        // after the other; a failed stable listing ends the check there.
         let cfg = self.config.clone();
         let stable = self
             .github
             .opti_scaler_releases(&cfg.opti_scaler, false, false, cancel)?;
         self.pause(cancel)?;
+        // The beta and nightly lists, or nothing: another project's repository that is gone
+        // or cannot be reached must not take the stable list with it.
         let betas =
-            self.github
-                .opti_scaler_releases(&cfg.opti_scaler_betas, true, false, cancel)?;
+            match self
+                .github
+                .opti_scaler_releases(&cfg.opti_scaler_betas, true, false, cancel)
+            {
+                Ok(v) => v,
+                Err(NetError::Cancelled) => return Err(NetError::Cancelled.into()),
+                Err(e) => {
+                    log!("[ComponentCheck] The beta list failed: {e}");
+                    Vec::new()
+                }
+            };
         self.pause(cancel)?;
-        // The nightly list, or nothing: a nightly repository that cannot be reached must
-        // not fail the stable and beta lists fetched beside it.
         let nightly =
             match self
                 .github
@@ -798,9 +806,14 @@ impl ComponentManager {
         let fake =
             fakenvapi_entries(&self.list_stream(&cfg.fakenvapi, "FakenvapiVersions", cancel)?);
         self.pause(cancel)?;
-        let extras =
-            extras_entries(&self.list_stream(&cfg.opti_scaler_extras, "ExtrasVersions", cancel)?);
-        self.pause(cancel)?;
+        // Switched off means not contacted at all.
+        let extras = if cfg.source_opti_scaler_extras {
+            let list = self.list_stream(&cfg.opti_scaler_extras, "ExtrasVersions", cancel)?;
+            self.pause(cancel)?;
+            extras_entries(&list)
+        } else {
+            Vec::new()
+        };
         let patcher = optipatcher_entries(&self.list_stream(
             &cfg.opti_patcher,
             "OptiPatcherVersions",

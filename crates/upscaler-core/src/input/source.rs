@@ -10,7 +10,7 @@
 //! thread that posts to the UI). Dropping the source (or [`GamepadSource::stop`]) stops
 //! every thread within ~100 ms and joins them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::os::fd::AsRawFd;
@@ -25,7 +25,8 @@ use std::time::Duration;
 use super::action::{GamepadEvent, GamepadScroll};
 use super::decoder::{DecoderConfig, EvdevGamepadDecoder, evdev};
 use super::discovery::{
-    default_input_root, discover_candidate_paths, friendly_name, looks_like_gamepad,
+    JOYSTICK_SUFFIX, default_input_root, discover_candidate_paths, friendly_name,
+    looks_like_gamepad,
 };
 use super::ioctl;
 
@@ -193,7 +194,16 @@ struct Inner {
     input_root: PathBuf,
     tx: Sender<GamepadEvent>,
     readers: Mutex<HashMap<PathBuf, DeviceReader>>,
+    /// Devices that could not be opened, so each is logged once and not every rescan.
+    refused: Mutex<HashSet<PathBuf>>,
     permission_denied: AtomicBool,
+}
+
+/// Whether udev named this node as a controller. Every other node may be a keyboard or a
+/// mouse, which nobody expects this app to read.
+fn is_named_joystick(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().ends_with(JOYSTICK_SUFFIX))
 }
 
 impl Inner {
@@ -203,6 +213,10 @@ impl Inner {
             return;
         };
         let mut changed = false;
+        let Ok(mut refused) = self.refused.lock() else {
+            return;
+        };
+        refused.retain(|p| found.contains(p));
 
         // Drop readers whose device disappeared or died.
         let gone: Vec<PathBuf> = readers
@@ -225,8 +239,11 @@ impl Inner {
                 continue;
             }
             match DeviceReader::try_open(&path, target, self.tx.clone()) {
-                Ok(None) => {}
+                Ok(None) => {
+                    refused.remove(&path);
+                }
                 Ok(Some(reader)) => {
+                    refused.remove(&path);
                     crate::log!(
                         "[Gamepad] Reading controller: {} ({})",
                         reader.name,
@@ -236,15 +253,25 @@ impl Inner {
                     changed = true;
                 }
                 Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                    self.permission_denied.store(true, Ordering::Release);
-                    crate::log!(
-                        "[Gamepad] No permission to read {} (add your user to the 'input' group).",
-                        path.display()
-                    );
+                    if refused.insert(path.clone()) && is_named_joystick(&path) {
+                        crate::log!(
+                            "[Gamepad] No permission to read {} (add your user to the 'input' group).",
+                            path.display()
+                        );
+                    }
                 }
-                Err(e) => crate::log!("[Gamepad] Could not open {}: {e}", path.display()),
+                Err(e) => {
+                    if refused.insert(path.clone()) {
+                        crate::log!("[Gamepad] Could not open {}: {e}", path.display());
+                    }
+                }
             }
         }
+        self.permission_denied.store(
+            refused.iter().any(|p| is_named_joystick(p)),
+            Ordering::Release,
+        );
+        drop(refused);
         drop(readers);
 
         if changed {
@@ -279,6 +306,7 @@ impl GamepadSource {
             input_root,
             tx,
             readers: Mutex::new(HashMap::new()),
+            refused: Mutex::new(HashSet::new()),
             permission_denied: AtomicBool::new(false),
         });
         inner.rescan();
@@ -312,7 +340,7 @@ impl GamepadSource {
         }
     }
 
-    /// True when a device was found but could not be opened (permissions).
+    /// True when a controller was found but could not be opened (permissions).
     pub fn permission_denied(&self) -> bool {
         self.inner.permission_denied.load(Ordering::Acquire)
     }

@@ -116,8 +116,11 @@ impl Session {
             keys.into_iter()
                 .find_map(|k| store.load_manifest(&k).map(|m| (k, m)))
         };
+        let unfinished_install = found
+            .as_ref()
+            .is_some_and(|(_, m)| !m.operation_status.eq_ignore_ascii_case("committed"));
         match &found {
-            Some((_, m)) if !m.operation_status.eq_ignore_ascii_case("committed") => {
+            Some((_, m)) if unfinished_install => {
                 checks.push(fail(
                     "OptiScaler install",
                     format!(
@@ -235,6 +238,7 @@ impl Session {
 
         let healthy = checks.iter().all(|c| c.state != CheckState::Fail);
         Ok(DoctorReport {
+            unfinished_install,
             game: GameSummary::of(&game),
             checks,
             healthy,

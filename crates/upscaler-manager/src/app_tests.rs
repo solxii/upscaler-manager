@@ -443,13 +443,13 @@ fn anti_cheat_is_agreed_to_once_on_every_route_to_an_install() {
     g.anti_cheat_name = "Easy Anti-Cheat".into();
     let (_ui, mut a) = app(vec![g], AppConfiguration::default());
     // Asked first: nothing starts.
-    a.row_action(0, false);
+    a.install_default(0, false);
     assert!(a.confirm.is_some() && a.retry_of.is_empty());
     a.confirm = None;
     // Agreed: what starts carries it, from the library as from the page.
     a.anyway_asked.insert("test:a".into());
     a.leave_screen();
-    a.row_action(0, false);
+    a.install_default(0, false);
     assert!(a.retry_of["test:a"].req.allow_anti_cheat);
     finish(&mut a);
     a.open_game(0);
@@ -462,4 +462,21 @@ fn an_install_without_agreement_never_claims_it() {
     let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
     a.row_action(0, false);
     assert!(!a.retry_of["test:a"].req.allow_anti_cheat);
+}
+
+#[test]
+fn closing_waits_for_a_running_change_and_a_second_try_closes() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    assert!(a.request_close(), "nothing runs: it closes");
+    a.row_action(0, false);
+    a.apply_update();
+    assert!(!a.updating, "the app does not replace itself meanwhile");
+    assert!(!a.request_close());
+    assert!(a.cancels["test:a"].is_cancelled());
+    a.row_action(1, false);
+    assert!(!a.busy.contains_key("test:b"), "nothing new starts");
+    assert!(a.request_close());
 }

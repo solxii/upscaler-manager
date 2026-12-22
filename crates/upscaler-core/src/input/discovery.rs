@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-const JOYSTICK_SUFFIX: &str = "-event-joystick";
+pub(super) const JOYSTICK_SUFFIX: &str = "-event-joystick";
 
 /// Where input devices live. `OSM_INPUT_ROOT` overrides it (diagnostics/tests).
 pub fn default_input_root() -> PathBuf {

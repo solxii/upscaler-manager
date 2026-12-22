@@ -341,13 +341,17 @@ pub struct ScratchDir(PathBuf);
 impl ScratchDir {
     /// A new, empty directory under the system temp folder.
     pub fn new(prefix: &str) -> io::Result<Self> {
+        Self::new_in(&std::env::temp_dir(), prefix)
+    }
+
+    /// A new, empty directory in `parent`.
+    pub fn new_in(parent: &Path, prefix: &str) -> io::Result<Self> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or_default();
         let n = SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("{prefix}{}_{nanos:x}_{n}", std::process::id()));
+        let dir = parent.join(format!("{prefix}{}_{nanos:x}_{n}", std::process::id()));
         fs::create_dir_all(&dir)?;
         Ok(Self(dir))
     }

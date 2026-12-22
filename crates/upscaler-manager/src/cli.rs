@@ -10,6 +10,18 @@ use upscaler_core::session::{
     SessionError,
 };
 
+/// The standard ones panic when the reader of a pipe has gone (`... | head`). The command
+/// goes on without its words instead, so a change to a game is never cut short.
+macro_rules! println {
+    ($($t:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($t)*); }};
+}
+macro_rules! eprintln {
+    ($($t:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($t)*); }};
+}
+macro_rules! eprint {
+    ($($t:tt)*) => {{ let _ = write!(std::io::stderr(), $($t)*); }};
+}
+
 pub const OK: i32 = 0;
 pub const FAILED: i32 = 1;
 pub const USAGE: i32 = 2;
@@ -38,9 +50,14 @@ const COMMANDS: &[&str] = &[
     "-V",
 ];
 
-/// True when the first argument is a command line subcommand; the window starts otherwise.
+/// What the window takes; the last two are only for development builds.
+const WINDOW_OPTIONS: &[&str] = &["--software", "--fixture", "--screenshots"];
+
+/// True when the arguments are for the command line: a subcommand, or anything the window
+/// does not take, which is then answered with the usage and not with a window.
 pub fn is_command(args: &[String]) -> bool {
-    args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))
+    args.first()
+        .is_some_and(|a| !WINDOW_OPTIONS.contains(&a.as_str()))
 }
 
 pub fn help() -> String {
@@ -80,7 +97,7 @@ Exit codes: 0 done, 1 failed (or a health check failed), 2 wrong usage,
             3 no game or more than one game matches, 4 you answered no.
 Games are only ever changed by install, remove, swap, unswap and uninstall-app; every
 change can be undone. Log: the Logs folder in the Manager's data folder.",
-        ver = env!("CARGO_PKG_VERSION")
+        ver = crate::app::app_version()
     )
 }
 
@@ -171,7 +188,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     match command.as_str() {
         "--version" | "-V" => {
-            println!("Upscaler Manager {}", env!("CARGO_PKG_VERSION"));
+            println!("Upscaler Manager {}", crate::app::app_version());
             return OK;
         }
         "--help" | "-h" | "help" => {
@@ -179,6 +196,13 @@ pub fn run(args: &[String]) -> i32 {
             return OK;
         }
         _ => {}
+    }
+    if !COMMANDS.contains(&command.as_str()) {
+        return usage(&if command.starts_with('-') {
+            format!("{command} cannot come first. Give the command, then its options.")
+        } else {
+            format!("There is no command '{command}'.")
+        });
     }
     if rest.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", help());
@@ -455,7 +479,9 @@ fn health(args: &Args, json: bool) -> Result<i32, Failure> {
         }
         println!(
             "{}",
-            if report.healthy {
+            if report.healthy && report.checks.iter().any(|c| c.state == CheckState::Warn) {
+                "It works, but see the lines marked warn."
+            } else if report.healthy {
                 "Nothing is wrong."
             } else {
                 "Something is wrong. See the lines marked FAIL."
@@ -596,6 +622,11 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
     let report = session.uninstall(&game.id)?;
     if json {
         print_json(&report);
+    } else if report.deleted == 0 && report.restored == 0 && report.failed.is_empty() {
+        println!(
+            "OptiScaler is not installed in {}. Nothing was changed.",
+            report.game
+        );
     } else {
         println!(
             "Removed from {}: {} file(s) deleted, {} original(s) restored.",

@@ -63,6 +63,18 @@ impl Drop for ActiveGuard {
 }
 
 /// Marks `version` as downloading, as `ensure_optiscaler` does, until the guard is dropped.
+/// Moves an unpacked release to its place in the cache, over an unusable one.
+fn put_in_cache(unpacked: &Path, place: &Path) -> Result<()> {
+    if place.is_dir() {
+        fs::remove_dir_all(place)?;
+    }
+    if let Some(parent) = place.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(unpacked, place)?;
+    Ok(())
+}
+
 #[cfg(test)]
 pub(super) fn hold_for_test(version: &str) -> impl Drop {
     ActiveGuard::take(version).expect("not already held")
@@ -379,7 +391,6 @@ impl ComponentManager {
             return Err(VersionUnavailable::new(version, reason).into());
         };
 
-        fs::create_dir_all(extract_path)?;
         let tmp = ScratchDir::new("OptiScaler_dl_")?;
         let archive = tmp.path().join(format!("OptiScaler_{version}.zip"));
         self.download(&url, &archive, progress, cancel)?;
@@ -390,7 +401,8 @@ impl ComponentManager {
             extract_path.display()
         );
         let started = std::time::Instant::now();
-        let count = extract_archive(&archive, extract_path)?;
+        let unpacking = self.unpacking_dir()?;
+        let count = extract_archive(&archive, unpacking.path())?;
         log!(
             "[Extract] Extraction completed: {count} files in {:.1}s",
             started.elapsed().as_secs_f64()
@@ -399,14 +411,35 @@ impl ComponentManager {
         // Guard against a truncated/partial archive that extracts most files but silently
         // omits the main DLL - persisting that would fail every install until the user
         // manually cleared the cache.
-        if !optiscaler_cache_has_main_dll(extract_path) {
+        if !optiscaler_cache_has_main_dll(unpacking.path()) {
             return Err(ManageError::invalid(
                 "The downloaded OptiScaler package was incomplete (no OptiScaler.dll after \
                  extraction) - usually an interrupted download. The partial cache has been \
                  discarded; please try again.",
             ));
         }
+        put_in_cache(unpacking.path(), extract_path)?;
         Ok(())
+    }
+
+    /// A folder to unpack into, beside the cache folders it will be renamed to: a release
+    /// is in the cache whole or not at all, whenever the app is stopped, and a second copy
+    /// of the app never sees half of one. What an earlier stop left is cleared after a day.
+    fn unpacking_dir(&self) -> Result<ScratchDir> {
+        let root = self.cache.join("Unpacking");
+        fs::create_dir_all(&root)?;
+        for entry in fs::read_dir(&root)?.flatten() {
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(24 * 60 * 60));
+            if old {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+        Ok(ScratchDir::new_in(&root, "")?)
     }
 
     // -- OptiScaler-Extras (FSR 4 INT8) ---------------------------------------------------------
@@ -553,11 +586,9 @@ impl ComponentManager {
         let archive = tmp.path().join("Fakenvapi.zip");
         log!("[FakenvapiDownload] Downloading {url}");
         self.download(&url, &archive, progress, cancel)?;
-        if dir.is_dir() {
-            fs::remove_dir_all(&dir)?;
-        }
-        fs::create_dir_all(&dir)?;
-        extract_archive(&archive, &dir)?;
+        let unpacking = self.unpacking_dir()?;
+        extract_archive(&archive, unpacking.path())?;
+        put_in_cache(unpacking.path(), &dir)?;
         log!(
             "[FakenvapiDownload] Extracted v{version} to {}",
             dir.display()

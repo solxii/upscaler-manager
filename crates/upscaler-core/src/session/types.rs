@@ -226,6 +226,8 @@ pub struct DoctorReport {
     pub checks: Vec<Check>,
     /// No check failed (warnings do not count).
     pub healthy: bool,
+    /// An earlier install stopped halfway; a repair puts the game's files back.
+    pub unfinished_install: bool,
 }
 
 // ---------------------------------------------------------------------------------------

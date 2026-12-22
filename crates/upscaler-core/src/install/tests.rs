@@ -457,8 +457,8 @@ fn reverting_an_install_the_csharp_app_made() {
   "PreInstallKeyFiles": [{{"RelativePath": "dxgi.dll", "Existed": true, "Sha256": "EF"}}]
 }}"#,
         dir = serde_json::to_string(fx.game_dir.to_str().unwrap()).unwrap(),
-        installed = crate::hash::sha256(&fx.game_dir.join("dxgi.dll")).unwrap(),
-        license = crate::hash::sha256(&fx.game_dir.join("Licenses/OptiScaler.txt")).unwrap(),
+        installed = crate::hash::sha256(fx.game_dir.join("dxgi.dll")).unwrap(),
+        license = crate::hash::sha256(fx.game_dir.join("Licenses/OptiScaler.txt")).unwrap(),
     );
     put(&store.manifest_path(&fx.game_dir), manifest.as_bytes());
 

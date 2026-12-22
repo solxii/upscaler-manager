@@ -6,6 +6,9 @@
 //! the app starts itself again with Slint's software renderer. `--software` or
 //! `SLINT_BACKEND=winit-software` force it.
 
+// No console window beside the app on Windows; commands use the terminal they came from.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod cli;
 mod errors;
@@ -32,9 +35,30 @@ pub fn log_line(s: &str) {
     upscaler_core::log!("{s}");
 }
 
+/// A windowed program starts without the terminal's output: take it from the parent.
+/// Output that is redirected to a file or another program is not affected.
+#[cfg(windows)]
+fn attach_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+        fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: plain calls with constant arguments, before any other thread is started.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if cli::is_command(&args) {
+        #[cfg(windows)]
+        attach_console();
         std::process::exit(cli::run(&args));
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -126,6 +150,15 @@ fn keep_desktop_entry(args: &[String]) {
 }
 
 fn wire(ui: &AppWindow) {
+    ui.window().on_close_requested(|| {
+        let mut close = true;
+        app::with_app(|a| close = a.request_close());
+        if close {
+            slint::CloseRequestResponse::HideWindow
+        } else {
+            slint::CloseRequestResponse::KeepWindowShown
+        }
+    });
     let nav = ui.global::<Nav>();
     nav.on_key(|text, shift| {
         app::with_app(|a| a.key(&text, shift));

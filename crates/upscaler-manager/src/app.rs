@@ -400,6 +400,7 @@ fn remove_body(record: Option<usize>) -> String {
     }
 }
 
+const CLOSING_SOON: &str = "The app is about to close. Do this after it opens again.";
 const BATCH_RUNNING: &str = "A batch is still running.";
 
 /// The first install in a game with anti-cheat each run asks once.
@@ -496,6 +497,8 @@ pub struct App {
     toast_timer: slint::Timer,
     /// A batch of installs running, and how each game of the last one went.
     bulk_run: Option<BulkRun>,
+    /// The window was closed while a change was running: the app closes when it is done.
+    closing: bool,
     summary: Option<BulkSummary>,
     results_open: bool,
     /// Which controller presses count.
@@ -604,6 +607,7 @@ impl App {
             toast_seq: 0,
             toast_timer: slint::Timer::default(),
             bulk_run: None,
+            closing: false,
             summary: None,
             results_open: false,
             pad: PadGate::default(),
@@ -1309,11 +1313,17 @@ impl App {
     }
 
     fn page_damaged(&self) -> bool {
-        self.games
-            .get(self.page.game)
-            .is_some_and(|g| g.installed.is_some())
-            && (self.page.doctor.as_ref().is_some_and(|d| !d.healthy)
-                || self.broken(self.page.game))
+        // An install that stopped halfway may not read as installed, and still needs undoing.
+        self.page
+            .doctor
+            .as_ref()
+            .is_some_and(|d| d.unfinished_install)
+            || self
+                .games
+                .get(self.page.game)
+                .is_some_and(|g| g.installed.is_some())
+                && (self.page.doctor.as_ref().is_some_and(|d| !d.healthy)
+                    || self.broken(self.page.game))
     }
 
     // ----- menus and labels ----------------------------------------------------------
@@ -1344,8 +1354,8 @@ impl App {
             return "Working...".into();
         }
         match &g.installed {
+            _ if self.page_damaged() => "Repair".into(),
             None => "Install".into(),
-            Some(_) if self.page_damaged() => "Repair".into(),
             // The button names the version it writes (see `page_version`).
             Some(v) => match self.page_version() {
                 Some(to) if !to.eq_ignore_ascii_case(v) => format!("Update to {to}"),
@@ -2767,6 +2777,9 @@ impl App {
             let msg = format!("{} is busy: {what}", game.name);
             return self.say(msg);
         }
+        if self.updating || self.closing {
+            return self.say(CLOSING_SOON.into());
+        }
         self.busy.insert(id.clone(), working.to_string());
         self.ops.insert(
             id.clone(),
@@ -2824,7 +2837,8 @@ impl App {
                         cancelled,
                     },
                     play_after,
-                )
+                );
+                a.close_if_done();
             });
         });
     }
@@ -3093,17 +3107,27 @@ impl App {
         let keep = self.page.choices(&self.opts, self.target());
         let name = g.name.clone();
         let id = g.id.clone();
-        self.run_op(
+        let was_installed = g.installed.is_some();
+        self.run_op_cancel(
             gi,
             &format!("Repairing {name}..."),
             false,
-            move |s, progress| {
+            move |s, progress, cancel| {
                 let summary = s.repair(&id)?;
+                if summary.recovered_incomplete_install && !was_installed {
+                    return Ok(format!(
+                        "The unfinished install in {name} is undone. The game's own files are back."
+                    )
+                    .into());
+                }
                 if summary.issues.is_empty() && !summary.recovered_incomplete_install {
-                    return Ok(format!("Nothing to repair in {name}.").into());
+                    return Ok(format!(
+                        "No missing or changed files in {name}. The checks on its page say what else needs a look."
+                    )
+                    .into());
                 }
                 // Missing or changed files are written again from the same install.
-                s.install(&req, progress, &CancelToken::new())?;
+                s.install(&req, progress, cancel)?;
                 post(move |a| a.remember(&id, Some(keep)));
                 Ok(format!(
                     "Repaired {name}: {} file{} put back.",
@@ -3536,6 +3560,9 @@ impl App {
         if self.bulk_run.is_some() {
             return self.say(BATCH_RUNNING.into());
         }
+        if self.updating || self.closing {
+            return self.say(CLOSING_SOON.into());
+        }
         let list: Vec<BulkGameJob> = list
             .into_iter()
             .filter(|(g, _, _)| {
@@ -3643,7 +3670,10 @@ impl App {
             let left: Vec<String> = list.iter().skip(rows.len()).map(|g| g.id.clone()).collect();
             done_as.truncate(rows.len());
             let word = done_word(&done_as);
-            post(move |a| a.bulk_finished(rows, word, left, total));
+            post(move |a| {
+                a.bulk_finished(rows, word, left, total);
+                a.close_if_done();
+            });
         });
     }
 
@@ -4520,8 +4550,8 @@ impl App {
             }
             SwapAction::Fsr4Apply(build) => {
                 let working = format!("Setting up FSR 4 in {name}...");
-                self.run_op(gi, &working, false, move |s, progress| {
-                    s.fsr4_apply(&id, &build, allow, progress, &CancelToken::new())?;
+                self.run_op_cancel(gi, &working, false, move |s, progress, cancel| {
+                    s.fsr4_apply(&id, &build, allow, progress, cancel)?;
                     Ok(format!("FSR 4 is set up in {name}, without OptiScaler.").into())
                 });
             }
@@ -4971,6 +5001,10 @@ impl App {
         if self.updating {
             return;
         }
+        if self.working() {
+            // The update replaces the running app, which would stop the change halfway.
+            return self.say("Wait until the change to your games is done, then update.".into());
+        }
         self.updating = true;
         self.update_line = "Updating. The app reopens by itself when it is done...".into();
         spawn(&self.session, |s| {
@@ -4986,6 +5020,39 @@ impl App {
             // Windows the updater script is running and the app has to quit.
             post(move |a| a.update_finished(result.map_err(|e| plain_error(&e))));
         });
+    }
+
+    /// A change to a game is running or waiting its turn.
+    fn working(&self) -> bool {
+        !self.busy.is_empty() || self.bulk_run.is_some()
+    }
+
+    /// The window was asked to close: whether it may now. A running change is finished
+    /// first (downloads are stopped), and then the app closes by itself; asking again
+    /// closes at once.
+    pub fn request_close(&mut self) -> bool {
+        if self.closing || !self.working() {
+            return true;
+        }
+        self.closing = true;
+        for c in self.cancels.values() {
+            c.cancel();
+        }
+        if let Some(b) = &self.bulk_run {
+            b.ctl.request_stop(b.downloading);
+        }
+        self.toast(
+            2,
+            "Finishing the files of the running change, then closing. Close again to close now.",
+        );
+        self.sync();
+        false
+    }
+
+    fn close_if_done(&mut self) {
+        if self.closing && !self.working() {
+            let _ = slint::quit_event_loop();
+        }
     }
 
     fn update_progress(&mut self, m: String) {
