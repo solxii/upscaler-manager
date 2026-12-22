@@ -86,6 +86,9 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
+      - name: Third-party notices are current
+        if: runner.os == 'Linux'
+        run: python3 scripts/third-party-notices.py --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test

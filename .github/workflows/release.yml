@@ -187,7 +187,7 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then mkdir pkg/mcp; mcp=pkg/mcp; else mcp=pkg; fi
           cp "target/${{ matrix.target }}/release/upscaler-mcp$ext" "$mcp/"
           if [ "${{ runner.os }}" = "Windows" ]; then cp scripts/update.ps1 pkg/; else cp scripts/update.sh pkg/; chmod +x pkg/*; fi
-          cp LICENSE pkg/
+          cp LICENSE THIRD-PARTY-NOTICES.txt pkg/
           echo "$v" > pkg/VERSION
           if [ "${{ runner.os }}" = "Windows" ]; then
             pwsh -Command "Compress-Archive -Path pkg/* -DestinationPath $out.zip"
