@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 const INI: &str = "[Upscalers]\nDx12Upscaler=auto\n\n[FSR]\nUpscalerIndex=auto\n";
 
 pub(super) struct World {
-    _app: crate::paths::ScopedAppData,
+    /// `None` for a world that shares the app data a test holds, so that several can run
+    /// at once.
+    _app: Option<crate::paths::ScopedAppData>,
     _root: tempfile::TempDir,
     pub root: PathBuf,
     pub game_dir: PathBuf,
@@ -78,9 +80,21 @@ pub(super) fn set_mode(path: &Path, bits: u32) {
     }
 }
 
+impl Drop for World {
+    fn drop(&mut self) {
+        // The analysis cache is one for the process and is written out whole after every
+        // install: left to grow over thousands of worlds it dominates the run time.
+        crate::analyze::invalidate_cache_for_path(&self.game_dir);
+    }
+}
+
 impl World {
     pub fn new() -> Self {
-        let app = crate::paths::ScopedAppData::new();
+        Self::within(Some(crate::paths::ScopedAppData::new()))
+    }
+
+    /// A world under the app data the caller holds a [`crate::paths::ScopedAppData`] for.
+    fn within(app: Option<crate::paths::ScopedAppData>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let r = root.path().to_path_buf();
         let game_dir = r.join("game");
@@ -273,7 +287,10 @@ impl World {
 }
 
 fn with_originals() -> World {
-    let w = World::new();
+    add_originals(World::new())
+}
+
+fn add_originals(w: World) -> World {
     for (name, bytes) in [
         ("dxgi.dll", "GAME-DXGI"),
         ("libxess.dll", "GAME-XESS"),
@@ -639,27 +656,54 @@ fn leftover_free(t: BTreeMap<String, String>) -> BTreeMap<String, String> {
     t
 }
 
+type Step<'a> = &'a (dyn Fn(&World) + Sync);
+
+/// Runs `f(worker, of)` on `of` threads under one app data folder.
+fn on_every_core<T: Send>(f: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    let _app = crate::paths::ScopedAppData::new();
+    let of = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        let f = &f;
+        let workers: Vec<_> = (0..of)
+            .map(|worker| scope.spawn(move || f(worker, of)))
+            .collect();
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+fn shared_with_originals() -> World {
+    add_originals(World::within(None))
+}
+
 /// Stops `op` before each of its file operations in turn, on a new copy of the game each
 /// time, and requires the folder to come back exactly. Returns the number of points.
-fn crash_everywhere(name: &str, setup: &dyn Fn(&World), op: &dyn Fn(&World)) -> usize {
+fn crash_everywhere(name: &str, setup: Step, op: Step) -> usize {
     let mut points = 0;
     for after in [After::Repair, After::Remove] {
-        for at in 0.. {
-            let w = with_originals();
-            let pristine = tree(&w.game_dir);
-            setup(&w);
-            let finished = fault::crash_at(at, || op(&w)).is_some();
-            take_everything_out(&w, after);
-            assert_eq!(
-                leftover_free(tree(&w.game_dir)),
-                pristine,
-                "{name}: stopped at operation {at}, then {after:?}"
-            );
-            if finished {
-                points = at;
-                break;
+        // Each worker takes every `of`th point until the operation runs to its end; the
+        // smallest point at which it did is the number of points.
+        let ends = on_every_core(|worker, of| {
+            for at in (worker..).step_by(of) {
+                let w = shared_with_originals();
+                let pristine = tree(&w.game_dir);
+                setup(&w);
+                let finished = fault::crash_at(at, || op(&w)).is_some();
+                take_everything_out(&w, after);
+                assert_eq!(
+                    leftover_free(tree(&w.game_dir)),
+                    pristine,
+                    "{name}: stopped at operation {at}, then {after:?}"
+                );
+                if finished {
+                    return at;
+                }
             }
-        }
+            unreachable!("the range of points has no end")
+        });
+        points = ends.into_iter().min().unwrap_or_default();
     }
     eprintln!("{name}: {points} crash points, each followed by Repair and by Remove");
     assert!(points > 0);
@@ -799,7 +843,6 @@ fn a_crash_during_recovery() {
         install_ok(w);
         newer_release(w);
     };
-    type Step<'a> = &'a dyn Fn(&World);
     let cases: [(&str, Step, Step); 2] = [
         ("install", &nothing, &full_install),
         ("update", &outdated, &install_ok),
@@ -810,33 +853,41 @@ fn a_crash_during_recovery() {
             setup(&w);
             fault::count(|| op(&w))
         };
-        let mut runs = 0;
-        // Every ninth point of the operation, and the last one, with every point of the
+        // Every third point of the operation, and the last one, with every point of the
         // recovery that follows; all of them with UM_ALL_CRASH_POINTS set, which takes
         // some minutes.
         let all = std::env::var_os("UM_ALL_CRASH_POINTS").is_some();
-        for at in (0..total).filter(|at| all || at % 9 == 4 || at + 1 == total) {
-            for again in 0.. {
-                let w = with_originals();
-                let pristine = tree(&w.game_dir);
-                setup(&w);
-                fault::crash_at(at, || op(&w));
-                let finished = fault::crash_at(again, || {
-                    w.installer().recover_incomplete_install(&w.game_dir);
-                })
-                .is_some();
-                runs += 1;
-                take_everything_out(&w, After::Repair);
-                assert_eq!(
-                    leftover_free(tree(&w.game_dir)),
-                    pristine,
-                    "{name} stopped at {at}, recovery stopped at {again}"
-                );
-                if finished {
-                    break;
+        let first: Vec<usize> = (0..total)
+            .filter(|at| all || at % 3 == 0 || at + 1 == total)
+            .collect();
+        let runs: usize = on_every_core(|worker, of| {
+            let mut runs = 0;
+            for &at in first.iter().skip(worker).step_by(of) {
+                for again in 0.. {
+                    let w = shared_with_originals();
+                    let pristine = tree(&w.game_dir);
+                    setup(&w);
+                    fault::crash_at(at, || op(&w));
+                    let finished = fault::crash_at(again, || {
+                        w.installer().recover_incomplete_install(&w.game_dir);
+                    })
+                    .is_some();
+                    runs += 1;
+                    take_everything_out(&w, After::Repair);
+                    assert_eq!(
+                        leftover_free(tree(&w.game_dir)),
+                        pristine,
+                        "{name} stopped at {at}, recovery stopped at {again}"
+                    );
+                    if finished {
+                        break;
+                    }
                 }
             }
-        }
+            runs
+        })
+        .into_iter()
+        .sum();
         eprintln!("recovery after a stopped {name}: {runs} pairs of crash points");
     }
 }
