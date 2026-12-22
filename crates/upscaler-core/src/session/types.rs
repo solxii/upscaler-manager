@@ -599,6 +599,9 @@ pub struct SwapReport {
     pub version: String,
     pub source: String,
     pub copies: usize,
+    /// Where an undo put the files it was about to overwrite and could not say this app
+    /// wrote.
+    pub kept: Vec<String>,
 }
 
 /// A build strictly newer than what a game holds for one swappable DLL: what swapping to

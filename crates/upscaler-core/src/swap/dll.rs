@@ -967,6 +967,19 @@ impl DllSwapService {
             || self.installed_over(game, copy, file_name)
     }
 
+    /// Whether the file at this copy is known to be replaceable: a build this app put
+    /// there, the game's own, or what an install laid over the swap. Stricter than
+    /// [`still_ours`], which gives an old record with no hash the benefit of the doubt.
+    fn wrote_or_stored(&self, game: &Game, copy: &SwappedCopy, file_name: &str) -> bool {
+        let Some(now) = hash::sha256(path_of(&copy.directory, file_name)) else {
+            return false;
+        };
+        copy.installed_sha256.as_ref() == Some(&now)
+            || copy.pending_sha256.contains(&now)
+            || copy.original_sha256.as_ref() == Some(&now)
+            || self.installed_over(game, copy, file_name)
+    }
+
     /// Where the file at a copy this app swapped is neither its build nor the stored
     /// original, a game update has replaced it: it becomes the original, and the older one
     /// is copied to the leftovers folder.
@@ -1123,7 +1136,15 @@ impl DllSwapService {
     /// Refuses when what is on disk is not the build this app installed: a game patch or
     /// another tool has been through, and restoring a backup from before that would undo
     /// their work. `force` is for a user who has been told that.
-    pub fn revert(&self, game: &Game, swapped: &SwappedFile, force: bool) -> Result<(), SwapError> {
+    ///
+    /// A file about to be overwritten that this app cannot say it wrote is copied to the
+    /// leftovers folder first. Returns where those copies are.
+    pub fn revert(
+        &self,
+        game: &Game,
+        swapped: &SwappedFile,
+        force: bool,
+    ) -> Result<Vec<PathBuf>, SwapError> {
         let mut swapped = swapped.clone();
         swapped.normalize();
 
@@ -1165,6 +1186,22 @@ impl DllSwapService {
             .iter()
             .filter(|c| self.installed_over(game, c, &swapped.file_name))
             .collect();
+        let mut kept = Vec::new();
+        for copy in &swapped.copies {
+            let target = path_of(&copy.directory, &swapped.file_name);
+            if !target.is_file() || self.wrote_or_stored(game, copy, &swapped.file_name) {
+                continue;
+            }
+            let name = swapped::aside_name(install, &target);
+            let at = swapped::keep_aside(install, &name, &target).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the {} now in {}: {e}. Nothing was changed.",
+                    swapped.file_name, copy.directory
+                ))
+            })?;
+            crate::log!("[Swap] Kept the changed {name} at {}", at.display());
+            kept.push(at);
+        }
         let failures = self.restore_copies(game, &swapped.file_name, &swapped.copies);
 
         if !failures.is_empty() {
@@ -1212,7 +1249,7 @@ impl DllSwapService {
             swapped.file_name,
             swapped.copies.len()
         );
-        Ok(())
+        Ok(kept)
     }
 
     /// Restores every copy this app still owns, leaves any that something else has

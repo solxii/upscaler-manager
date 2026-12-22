@@ -707,7 +707,14 @@ impl UpscalerServer {
             .run(true, move |s| s.undo_swap(&p.game, &p.file, p.force))
             .await?;
         Ok(from_session(r, |v| {
-            format!("Restored {} in {} place(s).", v.file_name, v.copies)
+            let mut text = format!("Restored {} in {} place(s).", v.file_name, v.copies);
+            if !v.kept.is_empty() {
+                text.push_str(&format!(
+                    " What was there had changed; it was copied to {} first.",
+                    v.kept.join(", ")
+                ));
+            }
+            text
         }))
     }
 

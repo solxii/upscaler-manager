@@ -453,6 +453,7 @@ impl Session {
             version: entry.version,
             source: entry.source_label,
             copies: swapped.copies.len().max(1),
+            kept: Vec::new(),
         })
     }
 
@@ -464,7 +465,7 @@ impl Session {
         let swapped: SwappedFile = slot.swapped.clone().ok_or_else(|| {
             SessionError::msg(format!("{} was not swapped by this app.", slot.file_name))
         })?;
-        self.dll_swaps.revert(&game, &swapped, force)?;
+        let kept = self.dll_swaps.revert(&game, &swapped, force)?;
         let mut game = game;
         self.reanalyze(&mut game);
         Ok(SwapReport {
@@ -473,6 +474,7 @@ impl Session {
             version: swapped.original_version.unwrap_or_default(),
             source: "the game's own".into(),
             copies: swapped.copies.len().max(1),
+            kept: shown(&kept),
         })
     }
 
@@ -760,14 +762,15 @@ impl Session {
         Ok(report)
     }
 
-    /// Puts the game's own files back and removes the ones the set added.
-    pub fn fsr4_undo(&self, query: &str, force: bool) -> Result<()> {
+    /// Puts the game's own files back and removes the ones the set added. Returns where
+    /// changed files were copied before being overwritten.
+    pub fn fsr4_undo(&self, query: &str, force: bool) -> Result<Vec<String>> {
         let game = self.game(query)?;
         let _op = self.begin(&game)?;
-        self.fsr4.revert(&game, force)?;
+        let kept = self.fsr4.revert(&game, force)?;
         let mut game = game;
         self.reanalyze(&mut game);
-        Ok(())
+        Ok(shown(&kept))
     }
 
     /// Undoes what is still ours when the game has replaced part of the set since, and
@@ -780,6 +783,13 @@ impl Session {
         self.reanalyze(&mut game);
         Ok(left)
     }
+}
+
+fn shown(paths: &[std::path::PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn fsr4_files(game: &Game) -> Vec<FidelityFxFile> {

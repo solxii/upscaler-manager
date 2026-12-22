@@ -1119,7 +1119,7 @@ fn undo_leaves_a_file_that_is_already_the_recorded_original() {
     assert!(still_there(&w, b"GAME-PATCHED"));
 }
 
-// ── Records dropped with originals behind them ──────────────────────────────
+// ── A forced undo, and records dropped with originals behind them ───────────
 
 /// Whether the leftovers folder of the game holds these bytes.
 fn in_leftovers(w: &World, bytes: &[u8]) -> bool {
@@ -1130,6 +1130,54 @@ fn in_leftovers(w: &World, bytes: &[u8]) -> bool {
         true
     });
     found
+}
+
+#[test]
+fn a_forced_undo_keeps_a_copy_of_the_changed_file() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD");
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+    let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+    let kept = w.swaps().revert(&w.game(), &record, true).unwrap();
+    assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(fs::read(&kept[0]).unwrap(), b"GAME-PATCHED");
+}
+
+#[test]
+fn a_plain_undo_keeps_no_copy() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD");
+    let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+    assert!(
+        w.swaps()
+            .revert(&w.game(), &record, false)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!super::ownership::leftovers_dir(&w.game_dir).exists());
+}
+
+#[test]
+fn a_forced_fsr4_undo_keeps_copies_of_changed_files() {
+    let w = World::new();
+    put(&w.game_dir.join("amd_fidelityfx_dx12.dll"), b"GAME-FFX");
+    w.fsr4_apply().unwrap();
+    put(
+        &w.game_dir.join("amd_fidelityfx_dx12.dll"),
+        b"GAME-FFX-PATCHED",
+    );
+    // One the setup added, and something else has written since.
+    let added = w.game_dir.join("amd_fidelityfx_framegeneration_dx12.dll");
+    put(&added, b"GAME-FG-NEW");
+    let kept = w.fsr4().revert(&w.game(), true).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(in_leftovers(&w, b"GAME-FFX-PATCHED"));
+    assert!(in_leftovers(&w, b"GAME-FG-NEW"));
+    assert_eq!(read(&w, "amd_fidelityfx_dx12.dll"), "GAME-FFX");
+    assert!(!added.exists());
 }
 
 #[test]

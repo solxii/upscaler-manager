@@ -571,7 +571,10 @@ impl Fsr4SwapService {
     /// Refuses when a file is no longer what this app wrote: a game patch or another tool
     /// has been through, and restoring an older original would undo their work. `force`
     /// is for a user who has been told that.
-    pub fn revert(&self, game: &Game, force: bool) -> Result<(), SwapError> {
+    ///
+    /// A file about to be overwritten that this app cannot say it wrote is copied to the
+    /// leftovers folder first. Returns where those copies are.
+    pub fn revert(&self, game: &Game, force: bool) -> Result<Vec<PathBuf>, SwapError> {
         let manifest = self.require_record(game)?;
         refuse_while_running(game)?;
 
@@ -587,6 +590,7 @@ impl Fsr4SwapService {
         }
 
         let install = Path::new(&game.install_path);
+        let kept = self.keep_changed(game, &manifest.files)?;
         let failures = self.put_back(game, &manifest.files)?;
         if !failures.is_empty() {
             analyze::invalidate_cache_for_path(install);
@@ -606,7 +610,7 @@ impl Fsr4SwapService {
             game.name,
             manifest.files.len()
         );
-        Ok(())
+        Ok(kept)
     }
 
     /// Restores every file this app still owns, leaves any that something else has
@@ -624,6 +628,7 @@ impl Fsr4SwapService {
 
         let install = Path::new(&game.install_path);
         self.set_originals_aside(game, &replaced)?;
+        self.keep_changed(game, &ours)?;
         let failures = self.put_back(game, &ours)?;
         if !failures.is_empty() {
             analyze::invalidate_cache_for_path(install);
@@ -670,6 +675,35 @@ impl Fsr4SwapService {
             game.name
         );
         true
+    }
+
+    /// Copies to the leftovers folder each file about to be overwritten that this app
+    /// cannot say it wrote.
+    fn keep_changed(&self, game: &Game, files: &[Fsr4SwapFile]) -> Result<Vec<PathBuf>, SwapError> {
+        let install = Path::new(&game.install_path);
+        let mut kept = Vec::new();
+        for file in files {
+            let target = target_of(file);
+            let Some(now) = hash::sha256(&target) else {
+                continue;
+            };
+            if file.installed_sha256.as_ref() == Some(&now)
+                || file.original_sha256.as_ref() == Some(&now)
+                || self.installed_over(game, file)
+            {
+                continue;
+            }
+            let name = swapped::aside_name(install, &target);
+            let at = swapped::keep_aside(install, &name, &target).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the {name} now in the game: {e}. Nothing was \
+                     changed."
+                ))
+            })?;
+            crate::log!("[Fsr4] Kept the changed {name} at {}", at.display());
+            kept.push(at);
+        }
+        Ok(kept)
     }
 
     /// Copies the stored originals of `files` to the leftovers folder, ahead of the record

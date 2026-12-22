@@ -806,6 +806,13 @@ fn removal_lines(report: &RemoveReport) -> Vec<String> {
     lines
 }
 
+/// Where an undo put the changed files it replaced, one line each.
+fn kept_lines(kept: &[String]) -> Vec<String> {
+    kept.iter()
+        .map(|f| format!("The file there had changed since. A copy is at {f}"))
+        .collect()
+}
+
 fn repair(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     let query = one_game(args, "repair <game>")?;
@@ -878,6 +885,9 @@ fn unswap(args: &Args, json: bool) -> Result<i32, Failure> {
             "{} is back to the original in {}.",
             report.file_name, report.game
         );
+        for line in kept_lines(&report.kept) {
+            println!("{line}");
+        }
     }
     Ok(OK)
 }
@@ -999,7 +1009,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_removal_names_the_newer_files_it_left() {
+    fn a_removal_names_the_newer_files_it_left_and_an_undo_where_copies_went() {
         let report = RemoveReport {
             kept_newer: vec!["libxess.dll".into()],
             ..Default::default()
@@ -1007,6 +1017,10 @@ mod tests {
         assert_eq!(
             removal_lines(&report),
             ["Changed since the install and left as it is: libxess.dll"]
+        );
+        assert_eq!(
+            kept_lines(&["/kept/a.dll".into()]),
+            ["The file there had changed since. A copy is at /kept/a.dll"]
         );
     }
 

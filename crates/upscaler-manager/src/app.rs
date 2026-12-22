@@ -2567,6 +2567,22 @@ fn removal_done(name: &str, r: &RemoveReport) -> Done {
     }
 }
 
+/// An undo's message, with where any changed file it overwrote was copied to.
+fn undone(text: String, kept: &[String]) -> Done {
+    if kept.is_empty() {
+        return text.into();
+    }
+    Done {
+        text,
+        details: format!(
+            "What was there had changed since. It was copied to {} before being replaced.",
+            kept.join(", ")
+        ),
+        warn: true,
+    }
+}
+
+/// What a change that worked says: one plain sentence, and more under Details.
 struct Done {
     text: String,
     details: String,
@@ -4739,7 +4755,10 @@ impl App {
                 let working = format!("Putting back {file} in {name}...");
                 self.run_op(gi, &working, false, move |s, _| {
                     let r = s.undo_swap(&id, &file, false)?;
-                    Ok(format!("{} is the game's own again.", r.file_name).into())
+                    Ok(undone(
+                        format!("{} is the game's own again.", r.file_name),
+                        &r.kept,
+                    ))
                 });
             }
             SwapAction::Fsr4Apply(build) => {
@@ -4752,8 +4771,11 @@ impl App {
             SwapAction::Fsr4Undo => {
                 let working = format!("Putting back the game's FSR files in {name}...");
                 self.run_op(gi, &working, false, move |s, _| {
-                    s.fsr4_undo(&id, false)?;
-                    Ok(format!("{name} has its own FSR files again.").into())
+                    let kept = s.fsr4_undo(&id, false)?;
+                    Ok(undone(
+                        format!("{name} has its own FSR files again."),
+                        &kept,
+                    ))
                 });
             }
         }
@@ -6934,6 +6956,12 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_undo_says_where_the_changed_file_went() {
+        let done = undone("Back.".into(), &["/kept/nvngx_dlss.dll".into()]);
+        assert!(done.warn && done.details.contains("/kept/nvngx_dlss.dll"));
+        assert!(undone("Back.".into(), &[]).details.is_empty());
+    }
     use std::cell::RefCell;
     use std::rc::Rc;
 
