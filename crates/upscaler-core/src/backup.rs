@@ -591,7 +591,7 @@ fn safe_join(base: &Path, relative: &str) -> Result<PathBuf, BackupError> {
         if part == ".." || (part.contains(':') && cfg!(windows)) {
             return Err(BackupError::UnsafePath(relative.to_string()));
         }
-        out.push(part);
+        out = fsutil::join_case(&out, part);
         any = true;
     }
     if !any || relative.starts_with(['/', '\\']) {

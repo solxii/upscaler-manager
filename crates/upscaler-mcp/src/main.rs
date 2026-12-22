@@ -6,7 +6,10 @@ use upscaler_mcp::{Command, HELP, parse_args};
 fn main() {
     match parse_args(std::env::args().skip(1)) {
         Ok(Command::Help) => println!("{HELP}"),
-        Ok(Command::Version) => println!("upscaler-mcp {}", env!("CARGO_PKG_VERSION")),
+        Ok(Command::Version) => println!(
+            "upscaler-mcp {}",
+            upscaler_core::net::app_update::current_version()
+        ),
         Ok(Command::Serve { allow_changes }) => {
             let runtime = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)

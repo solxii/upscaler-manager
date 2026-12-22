@@ -229,6 +229,27 @@ fn a_missing_beta_list_and_a_switched_off_source_leave_the_rest() {
     assert!(f.mgr.extras_available_versions().is_empty());
 }
 
+/// Switched on again within the cooldown, its list is read at once and only its list.
+#[test]
+fn switching_extras_on_reads_its_list_despite_the_cooldown() {
+    let (server, calls) = github_server();
+    let mut f = fx(
+        &server,
+        AppConfiguration {
+            source_opti_scaler_extras: false,
+            ..config()
+        },
+    );
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    assert!(f.mgr.extras_available_versions().is_empty());
+    let before = calls.load(Ordering::SeqCst);
+    f.mgr
+        .update_configuration(|c| c.source_opti_scaler_extras = true);
+    f.mgr.list_extras(&CancelToken::new()).unwrap();
+    assert_eq!(f.mgr.extras_available_versions(), ["4.0.2d"]);
+    assert_eq!(calls.load(Ordering::SeqCst), before + 1);
+}
+
 #[test]
 fn the_cooldown_holds_back_a_second_check() {
     let (server, calls) = github_server();
@@ -705,6 +726,49 @@ fn optipatcher_is_cached_by_tag_except_rolling() {
     assert_eq!(f.mgr.downloaded_optipatcher_versions(), ["1.0", "rolling"]);
 }
 
+#[test]
+fn a_download_is_checked_against_the_digest_and_size_github_publishes() {
+    let url = Arc::new(std::sync::OnceLock::<String>::new());
+    let published = url.clone();
+    let server = TestServer::start(move |r| {
+        let release = |digest: String, size: usize| {
+            Reply::ok(format!(
+                r#"{{"assets":[{{"name":"OptiPatcher.asi","browser_download_url":"{}/dl","size":{size},"digest":"sha256:{digest}"}}]}}"#,
+                published.get().unwrap()
+            ))
+        };
+        match r.target.as_str() {
+            "/repos/o/patcher/releases/tags/vgood" => release(sha_of(b"asi"), 3),
+            "/repos/o/patcher/releases/tags/vchanged" => release(sha_of(b"other"), 3),
+            "/repos/o/patcher/releases/tags/vshort" => release(sha_of(b"asi"), 4),
+            "/dl" => Reply::ok("asi"),
+            _ => Reply::status(404),
+        }
+    });
+    url.set(server.url("")).unwrap();
+    let mut f = fx(&server, config());
+    let c = CancelToken::new();
+    // The address is already known from the list: the file is checked all the same.
+    f.mgr
+        .optipatcher_cache
+        .releases
+        .push(crate::models::OptiPatcherReleaseEntry {
+            version: "changed".into(),
+            download_url: Some(server.url("/dl")),
+            is_latest: false,
+        });
+    assert!(f.mgr.ensure_optipatcher("good", None, &c).is_ok());
+    for bad in ["changed", "short"] {
+        assert!(f.mgr.ensure_optipatcher(bad, None, &c).is_err(), "{bad}");
+        assert!(
+            !f.mgr
+                .optipatcher_cache_path(bad)
+                .join("OptiPatcher.asi")
+                .exists()
+        );
+    }
+}
+
 // -- FSR 4 shader overrides -------------------------------------------------------------------
 
 fn override_zip(version: &str) -> Vec<u8> {
@@ -975,4 +1039,198 @@ fn a_release_check_does_not_touch_the_settings_file() {
     let before = fs::read(&file).unwrap();
     f.mgr.check_for_updates(true, &CancelToken::new()).unwrap();
     assert_eq!(fs::read(&file).unwrap(), before);
+}
+
+// -- A GitHub that does not answer ------------------------------------------------------------
+
+/// Accepts connections and never says anything; counts them.
+fn silent_server() -> (String, Arc<AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    std::thread::spawn(move || {
+        let mut open = Vec::new();
+        for stream in listener.incoming() {
+            count.fetch_add(1, Ordering::SeqCst);
+            open.push(stream);
+        }
+    });
+    (base, accepted)
+}
+
+/// A manager whose listings wait `attempt` each and `limit` in all.
+fn impatient(base: &str, attempt: Duration, limit: Duration) -> Fx {
+    let mut f = fx_at(base, config());
+    let http = HttpClient::new(None).with_retry(RetryPolicy {
+        max_retries: 1,
+        backoff: vec![Duration::from_millis(10)],
+        attempt_timeout: attempt,
+    });
+    f.mgr.github = GitHubClient::new(http).with_base(base);
+    f.mgr.check_limit = limit;
+    f
+}
+
+fn keep_a_list(mgr: &mut ComponentManager) {
+    let entry = |version: &str, is_beta: bool| crate::models::OptiScalerReleaseEntry {
+        version: version.into(),
+        is_beta,
+        is_latest_stable: !is_beta,
+        is_latest_beta: is_beta,
+        ..Default::default()
+    };
+    crate::manage::releases::merge_into_releases_cache(
+        &mut mgr.opti_cache,
+        vec![entry("0.7.0", false), entry("0.8.0-beta", true)],
+    );
+    crate::manage::releases::rebuild_optiscaler(&mgr.opti_cache, &mut mgr.opti);
+}
+
+#[test]
+fn the_real_listing_times_are_short() {
+    let listing = RetryPolicy::listing();
+    assert_eq!(listing.attempt_timeout, Duration::from_secs(8));
+    assert_eq!(listing.max_retries, 1);
+    assert_eq!(listing.backoff, [Duration::from_secs(1)]);
+    assert_eq!(
+        HttpClient::new(None).listing_policy().attempt_timeout,
+        listing.attempt_timeout
+    );
+    assert_eq!(
+        HttpClient::new(None).listing_policy().max_retries,
+        listing.max_retries
+    );
+    let f = fx_at("http://127.0.0.1:1", config());
+    assert_eq!(f.mgr.check_limit, Duration::from_secs(20));
+}
+
+#[test]
+fn a_silent_github_is_given_up_on_once_and_the_kept_list_stays() {
+    let (base, accepted) = silent_server();
+    let mut f = impatient(&base, Duration::from_millis(200), Duration::from_secs(5));
+    keep_a_list(&mut f.mgr);
+    let c = CancelToken::new();
+
+    let started = std::time::Instant::now();
+    f.mgr.check_for_updates(false, &c).unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    // One request and its retry; the other repositories are not asked.
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    assert!(f.mgr.last_error().is_some());
+    assert_eq!(f.mgr.latest_stable_version(), Some("0.7.0"));
+    assert_eq!(f.mgr.latest_beta_version(), Some("0.8.0-beta"));
+
+    // Nor is it asked again unasked straight away, by the check or the other listing.
+    f.mgr.opti = Default::default();
+    f.mgr.check_for_updates(false, &c).unwrap();
+    f.mgr.fsr4_overrides_releases(false, &c);
+    assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    assert!(f.mgr.last_error().is_some());
+
+    // The person asking still gets a try, and so does a later moment.
+    f.mgr.fsr4_overrides_releases(true, &c);
+    assert_eq!(accepted.load(Ordering::SeqCst), 4);
+    advance_minutes(2);
+    f.mgr.check_for_updates(false, &c).unwrap();
+    assert_eq!(accepted.load(Ordering::SeqCst), 6);
+}
+
+#[test]
+fn the_whole_check_ends_at_its_limit() {
+    let (base, _) = silent_server();
+    // Each attempt alone would take far longer than the whole check may.
+    let mut f = impatient(&base, Duration::from_secs(30), Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn cancelling_a_check_of_a_silent_github_works_at_once() {
+    let (base, _) = silent_server();
+    let mut f = impatient(&base, Duration::from_secs(30), Duration::from_secs(60));
+    let cancel = CancelToken::new();
+    let other = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        other.cancel();
+    });
+    let started = std::time::Instant::now();
+    let err = f.mgr.check_for_updates(false, &cancel).unwrap_err();
+    assert!(err.is_cancelled(), "{err}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn one_repository_failing_does_not_stop_the_others() {
+    for (broken, reply) in [
+        ("Betas", Reply::status(404)),
+        ("Betas", Reply::ok("not a list")),
+        ("OptiScaler", Reply::status(404)),
+    ] {
+        let status = reply.status;
+        let body = reply.body.clone();
+        let server = TestServer::start(move |r| {
+            if r.target.starts_with(&format!("/repos/o/{broken}/releases")) {
+                let mut reply = Reply::ok(body.clone());
+                reply.status = status;
+                reply
+            } else {
+                Reply::ok("[]")
+            }
+        });
+        let mut f = fx(&server, config());
+        keep_a_list(&mut f.mgr);
+        f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+        let asked: Vec<String> = server.requests().iter().map(|r| r.target.clone()).collect();
+        for repo in [
+            "OptiScaler",
+            "Betas",
+            "Nightly",
+            "fake",
+            "Extras",
+            "patcher",
+            "nukem",
+        ] {
+            assert!(
+                asked
+                    .iter()
+                    .any(|a| a.starts_with(&format!("/repos/o/{repo}/"))),
+                "{broken} {status}: {repo} not asked: {asked:?}"
+            );
+        }
+        assert_eq!(f.mgr.latest_stable_version(), Some("0.7.0"), "{broken}");
+        assert_eq!(f.mgr.latest_beta_version(), Some("0.8.0-beta"), "{broken}");
+    }
+}
+
+#[test]
+fn a_new_stable_list_leaves_the_beta_mark_when_the_beta_list_fails() {
+    let server = TestServer::start(|r| {
+        if r.target.starts_with("/repos/o/OptiScaler/releases") {
+            Reply::ok(
+                r#"[{"tag_name":"v0.9.0","assets":[{"name":"a.zip","browser_download_url":"https://x/a.zip"}]}]"#,
+            )
+        } else {
+            Reply::status(500)
+        }
+    });
+    let mut f = fx(&server, config());
+    keep_a_list(&mut f.mgr);
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    assert_eq!(f.mgr.latest_stable_version(), Some("0.9.0"));
+    assert_eq!(f.mgr.latest_beta_version(), Some("0.8.0-beta"));
 }

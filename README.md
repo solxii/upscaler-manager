@@ -154,7 +154,7 @@ ticked is the one the game starts on. AMD driver files can go behind it too, so 
 one session. OptiScaler's FSR 4 model choice and preset fixes do not reach builds behind
 it yet.
 
-**Works without its window.** `UpscalerManager --help` lists the command line, and
+**Works without its window.** `UpscalerManager --help` lists the command line (its `install` uses the same recipe as the window), and
 `upscaler-mcp` is an [MCP server](docs/mcp.md): an AI assistant can read your library and,
 only if you start it with `--allow-changes`, install or remove things for you.
 

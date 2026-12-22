@@ -402,10 +402,15 @@ fn advanced_rows(profiles: &[String]) -> Vec<AdvDef> {
         AdvDef {
             kind: AdvKind::Spoof,
             group: "Nvidia override",
-            label: "Report an Nvidia GPU to the game".into(),
-            options: ["Off", "Always", "Automatic", "OptiPatcher"]
-                .map(String::from)
-                .to_vec(),
+            label: "Report an Nvidia GPU".into(),
+            options: [
+                "Off",
+                "Always, ignoring game exceptions",
+                "Automatic, decided per game",
+                "OptiPatcher, patches the game",
+            ]
+            .map(String::from)
+            .to_vec(),
             fsr_only: false,
         },
         AdvDef {

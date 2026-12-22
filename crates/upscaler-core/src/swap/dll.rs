@@ -207,7 +207,7 @@ pub enum SwapStanding {
 // ── Helpers shared with the FSR 4 route ─────────────────────────────────────
 
 fn path_of(directory: &str, file_name: &str) -> PathBuf {
-    Path::new(directory).join(file_name)
+    fsutil::join_case(Path::new(directory), file_name)
 }
 
 /// A file name with no directory part, which is all a swap may write.
@@ -818,9 +818,19 @@ impl DllSwapService {
 
         // The record goes down before the first overwrite, so a crash halfway leaves
         // something Undo can finish from. Hashes are unknown until the write is done.
+        let source_hash = hash::sha256(&build.path);
         for copy in &mut existing.copies {
             if !held_by_optiscaler(&copy.directory) {
-                copy.installed_sha256 = None;
+                for left in copy
+                    .installed_sha256
+                    .take()
+                    .into_iter()
+                    .chain(source_hash.clone())
+                {
+                    if !copy.pending_sha256.contains(&left) {
+                        copy.pending_sha256.push(left);
+                    }
+                }
             }
         }
         existing.installed_version = build.version.clone();
@@ -834,7 +844,6 @@ impl DllSwapService {
         }
 
         // ── Phase 2: write every copy ───────────────────────────────────────
-        let source_hash = hash::sha256(&build.path);
         let mut failures: Vec<String> = Vec::new();
         for record in &mut existing.copies {
             let target = path_of(&record.directory, &slot.file_name);
@@ -852,7 +861,10 @@ impl DllSwapService {
                     }
                 });
             match outcome {
-                Ok(h) => record.installed_sha256 = h,
+                Ok(h) => {
+                    record.installed_sha256 = h;
+                    record.pending_sha256.clear();
+                }
                 Err((message, kind)) => {
                     crate::log!(
                         "[Swap] Could not write {} to {}: {message}",
@@ -1016,6 +1028,20 @@ impl DllSwapService {
         for copy in copies {
             let target = path_of(&copy.directory, file_name);
             discard_partial_copy(&target);
+            // Already what undo promises: whatever the store holds by now stays out of it.
+            if copy.existed_before
+                && copy.original_sha256.is_some()
+                && hash::sha256(&target) == copy.original_sha256
+            {
+                let stored = self.store.files_dir(install).join(&copy.backup_relative);
+                if stored.is_file()
+                    && hash::sha256(&stored) != copy.original_sha256
+                    && let Err(e) = swapped::keep_aside(install, file_name, &stored)
+                {
+                    failures.push(format!("{} (could not keep a copy: {e})", copy.directory));
+                }
+                continue;
+            }
             let result: Result<(), (String, Option<io::ErrorKind>)> = if copy.existed_before {
                 match self.store.restore_file(
                     install,
@@ -1359,12 +1385,16 @@ fn still_ours(copy: &SwappedCopy, file_name: &str) -> bool {
     if !path.is_file() {
         return true;
     }
-    let Some(expected) = copy.installed_sha256.as_deref().filter(|h| !h.is_empty()) else {
+    let Some(actual) = hash::sha256(&path) else {
         return true;
     };
-    match hash::sha256(&path) {
-        Some(actual) => actual == expected,
-        None => true,
+    match copy.installed_sha256.as_deref().filter(|h| !h.is_empty()) {
+        Some(expected) => actual == expected,
+        // An older record of an unfinished write says nothing about what may be here.
+        None if copy.pending_sha256.is_empty() => true,
+        None => {
+            copy.pending_sha256.contains(&actual) || copy.original_sha256.as_ref() == Some(&actual)
+        }
     }
 }
 

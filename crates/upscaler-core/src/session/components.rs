@@ -47,21 +47,35 @@ impl Session {
     /// (the person asked); the answer then comes from the caches. A spent GitHub allowance
     /// is a result (`rate_limited`), not an error; only a cancel is.
     pub fn check_for_updates(&self, force: bool, cancel: &CancelToken) -> Result<ComponentUpdates> {
-        let outcome = self.components().check_for_updates(force, cancel);
+        let settings = self.settings();
+        let warm = (settings.swap_repository_downloads
+            && (settings.check_component_releases || force))
+            .then(|| self.repository());
+        // The archive's index is another host: fetched beside the lists, so that a silent
+        // one does not add its wait to theirs.
+        let outcome = std::thread::scope(|scope| {
+            if let Some(repository) = &warm {
+                scope.spawn(|| repository.warm(cancel));
+            }
+            self.components().check_for_updates(force, cancel)
+        });
         let (rate_limited, error) = match outcome {
             Ok(()) => (false, self.components().last_error().map(str::to_string)),
             Err(e) if e.is_cancelled() => return Err(SessionError::Cancelled),
             Err(e) => (e.is_rate_limited(), Some(e.to_string())),
         };
-        let settings = self.settings();
-        if settings.swap_repository_downloads && (settings.check_component_releases || force) {
-            self.repository().warm(cancel);
-        }
         Self::check_cancel(cancel)?;
         let mut updates = self.component_updates();
         updates.rate_limited = rate_limited;
         updates.error = error;
         Ok(updates)
+    }
+
+    /// Reads the Extras list at once: the person just switched that source on. Best effort.
+    pub fn refresh_extras(&self, cancel: &CancelToken) {
+        if let Err(e) = self.components().list_extras(cancel) {
+            crate::log!("[ExtrasVersions] Could not read the list: {e}");
+        }
     }
 
     /// OptiScaler releases selectable at install, newest first within each channel (stable,
