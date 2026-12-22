@@ -4,10 +4,12 @@
 
 use super::*;
 use crate::backup::BackupStore;
+use crate::components::fsr4_swap::{Fsr4Plan, Fsr4Sources, Fsr4Step, Fsr4StepKind};
 use crate::fsutil::fault;
 use crate::hash;
 use crate::models::Game;
 use crate::swap::dll::{DllSwapService, SwapBuild, SwapCopy, SwapSlot, SwapVerdict};
+use crate::swap::fsr4::Fsr4SwapService;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -85,6 +87,11 @@ impl World {
         put(&release.join("OptiScaler.dll"), b"OPTI-v1");
         put(&release.join("OptiScaler.ini"), INI.as_bytes());
         put(&release.join("libxess.dll"), b"OPTI-XESS");
+        put(&release.join("amd_fidelityfx_dx12.dll"), b"OPTI-FFX");
+        put(
+            &release.join("amd_fidelityfx_framegeneration_dx12.dll"),
+            b"OPTI-FG",
+        );
         put(&release.join("OptiScaler/nvngx_dlss.dll"), b"OPTI-DLSS");
         put(&release.join("Licenses/OptiScaler.txt"), b"license");
         Self {
@@ -195,6 +202,272 @@ impl World {
         let record = self.slot(file, &[""]).swapped.expect("a swap record");
         self.swaps().revert(&self.game(), &record, false).unwrap();
     }
+}
+
+impl World {
+    pub fn fsr4(&self) -> Fsr4SwapService {
+        Fsr4SwapService::with_store(self.store())
+    }
+
+    /// FSR 4 without OptiScaler: the game's runtime replaced by a loader, and a frame
+    /// generation module added beside it.
+    pub fn fsr4_apply(&self) -> Result<(), crate::swap::dll::SwapError> {
+        let sources = Fsr4Sources {
+            upscaler_path: PathBuf::new(),
+            label: "test build".into(),
+            upscaler_version: None,
+            loader: None,
+            frame_generation: None,
+        };
+        let step = |kind, name: &str, bytes: &[u8]| Fsr4Step {
+            kind,
+            directory: self.game_dir.clone(),
+            file_name: name.into(),
+            source_path: self.build(name, bytes).path,
+            source_text: String::new(),
+            replaces_text: None,
+        };
+        let plan = Fsr4Plan {
+            steps: vec![
+                step(
+                    Fsr4StepKind::AddFrameGeneration,
+                    "amd_fidelityfx_framegeneration_dx12.dll",
+                    b"SWAP-FG",
+                ),
+                step(
+                    Fsr4StepKind::ReplaceRuntimeWithLoader,
+                    "amd_fidelityfx_dx12.dll",
+                    b"SWAP-LOADER",
+                ),
+            ],
+            ..Fsr4Plan::default()
+        };
+        self.fsr4().apply(&self.game(), &plan, &sources).map(|_| ())
+    }
+
+    pub fn fsr4_undo(&self) {
+        self.fsr4().revert(&self.game(), false).unwrap();
+    }
+
+    fn records(&self) -> usize {
+        let dll = self
+            .swaps()
+            .load_manifest(&self.game())
+            .unwrap()
+            .files
+            .len();
+        dll + usize::from(self.fsr4().is_active(&self.game()))
+    }
+
+    /// Puts `file` over an installed one the way an older version of the app could: with
+    /// no look at the install's record.
+    fn swap_blind(&self, file: &str, bytes: &[u8]) {
+        let manifest = self.store().manifest_path(&self.game_dir);
+        let aside = self.root.join("manifest.aside");
+        fs::rename(&manifest, &aside).unwrap();
+        self.swap(file, bytes);
+        fs::rename(&aside, &manifest).unwrap();
+    }
+}
+
+fn with_originals() -> World {
+    let w = World::new();
+    for (name, bytes) in [
+        ("dxgi.dll", "GAME-DXGI"),
+        ("libxess.dll", "GAME-XESS"),
+        ("nvngx_dlss.dll", "GAME-DLSS"),
+        ("amd_fidelityfx_dx12.dll", "GAME-FFX"),
+    ] {
+        put(&w.game_dir.join(name), bytes.as_bytes());
+    }
+    w
+}
+
+fn read(w: &World, name: &str) -> String {
+    fs::read_to_string(w.game_dir.join(name)).unwrap_or_else(|_| "<none>".into())
+}
+
+// ── Swaps and installs on one game ──────────────────────────────────────────
+
+/// A swap of a file the install does not touch, in either order: Remove takes OptiScaler
+/// out and nothing else, and Undo brings the game's own file back.
+#[test]
+fn removing_optiscaler_never_touches_a_swap() {
+    for swap_first in [true, false] {
+        let w = with_originals();
+        let before = tree(&w.game_dir);
+        if swap_first {
+            w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+            w.install().unwrap();
+        } else {
+            w.install().unwrap();
+            w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+        }
+        w.remove();
+        assert_eq!(
+            read(&w, "nvngx_dlss.dll"),
+            "NEW-DLSS",
+            "swap first: {swap_first}"
+        );
+        assert_eq!(w.records(), 1);
+        w.undo("nvngx_dlss.dll");
+        assert_eq!(tree(&w.game_dir), before, "swap first: {swap_first}");
+        // Remove on a game that only has a swap changes nothing.
+        w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+        let swapped = tree(&w.game_dir);
+        w.remove();
+        assert_eq!(tree(&w.game_dir), swapped);
+        w.undo("nvngx_dlss.dll");
+        assert_eq!(tree(&w.game_dir), before);
+    }
+}
+
+#[test]
+fn undoing_a_swap_while_optiscaler_is_installed_and_then_removing_it() {
+    for swap_first in [true, false] {
+        let w = with_originals();
+        let before = tree(&w.game_dir);
+        if swap_first {
+            w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+            w.install().unwrap();
+        } else {
+            w.install().unwrap();
+            w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+        }
+        w.undo("nvngx_dlss.dll");
+        assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS");
+        w.remove();
+        assert_eq!(tree(&w.game_dir), before, "swap first: {swap_first}");
+    }
+}
+
+/// libxess.dll is the game's, is swapped, and is also in the release.
+#[test]
+fn a_swap_installed_over_comes_back_on_remove_and_can_then_be_undone() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.swap("libxess.dll", b"NEW-XESS");
+    let swapped = tree(&w.game_dir);
+    w.install().unwrap();
+    assert_eq!(read(&w, "libxess.dll"), "OPTI-XESS");
+    w.remove();
+    assert_eq!(tree(&w.game_dir), swapped);
+    w.undo("libxess.dll");
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn a_swap_installed_over_and_undone_leaves_the_games_own_file_on_remove() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.swap("libxess.dll", b"NEW-XESS");
+    w.install().unwrap();
+    w.undo("libxess.dll");
+    assert_eq!(read(&w, "libxess.dll"), "GAME-XESS");
+    assert_eq!(w.records(), 0);
+    let report = w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+    assert!(report.moved_aside.is_empty(), "{:?}", report.moved_aside);
+}
+
+#[test]
+fn a_file_optiscaler_installed_is_not_swapped_over() {
+    let w = with_originals();
+    w.install().unwrap();
+    let slot = w.slot("libxess.dll", &[""]);
+    let refused = w
+        .swaps()
+        .swap(&w.game(), &slot, &w.build("libxess.dll", b"NEW-XESS"));
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("Remove OptiScaler first")
+    );
+    assert_eq!(read(&w, "libxess.dll"), "OPTI-XESS");
+    assert_eq!(w.records(), 0);
+}
+
+#[test]
+fn a_swap_made_over_an_installed_file_by_an_older_version_goes_with_the_install() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.install().unwrap();
+    w.swap_blind("libxess.dll", b"NEW-XESS");
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+    assert_eq!(w.records(), 0, "its 'original' was OptiScaler's file");
+
+    // Or undone first: back to OptiScaler's file, then Remove.
+    w.install().unwrap();
+    w.swap_blind("libxess.dll", b"NEW-XESS");
+    w.undo("libxess.dll");
+    assert_eq!(read(&w, "libxess.dll"), "OPTI-XESS");
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn the_fsr4_setup_survives_an_install_and_its_removal() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.fsr4_apply().unwrap();
+    let applied = tree(&w.game_dir);
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(tree(&w.game_dir), applied);
+    w.fsr4_undo();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn the_fsr4_setup_undone_under_an_install_then_removed() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.fsr4_apply().unwrap();
+    w.install().unwrap();
+    w.fsr4_undo();
+    assert_eq!(read(&w, "amd_fidelityfx_dx12.dll"), "GAME-FFX");
+    // The module the setup added is OptiScaler's by now, until it is removed.
+    assert_eq!(
+        read(&w, "amd_fidelityfx_framegeneration_dx12.dll"),
+        "OPTI-FG"
+    );
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn a_failed_first_install_keeps_the_swap_records() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+    let swapped = tree(&w.game_dir);
+    let ops = fault::count(|| w.install().unwrap());
+    w.remove();
+    assert_eq!(tree(&w.game_dir), swapped);
+    fault::fail_at(ops / 2, || w.install()).unwrap_err();
+    assert_eq!(tree(&w.game_dir), swapped);
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn a_swap_is_found_after_removal_under_another_spelling_of_the_folder() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+    #[cfg(unix)]
+    {
+        let link = w.root.join("link");
+        std::os::unix::fs::symlink(&w.game_dir, &link).unwrap();
+        let mut game = w.game();
+        game.install_path = link.to_string_lossy().into_owned();
+        game.executable_path = link.join("Game.exe").to_string_lossy().into_owned();
+        assert_eq!(w.swaps().load_manifest(&game).unwrap().files.len(), 1);
+    }
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(tree(&w.game_dir), before);
 }
 
 // ── Read-only files ─────────────────────────────────────────────────────────

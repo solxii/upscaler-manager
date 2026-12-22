@@ -64,6 +64,7 @@ mod paths;
 mod remove;
 #[cfg(test)]
 mod safety_tests;
+pub(crate) mod swapped;
 #[cfg(test)]
 mod tests;
 mod txn;

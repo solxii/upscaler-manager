@@ -14,6 +14,7 @@ use super::ini_select::{
 };
 use super::ownership::{Ownership, same_rel};
 use super::paths::{join_safe, same_path};
+use super::swapped::SwapHeld;
 use super::txn::Txn;
 use super::{InstallError, Installer};
 use crate::components::amd_driver_files::{self, AmdDriverApi};
@@ -613,6 +614,7 @@ impl Installer {
             library,
             placed: Vec::new(),
             kept: Vec::new(),
+            swapped: SwapHeld::load(&self.store, &store_key),
         });
         let result = result.and_then(|value| {
             self.store.save_manifest(&store_key, &manifest)?;

@@ -260,7 +260,12 @@ impl Ownership {
     /// version of this app backed up OptiScaler's own files as the game's, and restoring
     /// them would put OptiScaler back. They become files the install created. Only the
     /// manifest changes here; [`purge_dropped`] removes the copies once it is saved.
-    pub(crate) fn heal(&self, files_dir: &Path, m: &mut InstallationManifest) -> usize {
+    pub(crate) fn heal(
+        &self,
+        files_dir: &Path,
+        m: &mut InstallationManifest,
+        swapped_in: &dyn Fn(&str, &Path) -> bool,
+    ) -> usize {
         let mut originals: Vec<(String, String)> = m
             .files_overwritten
             .iter()
@@ -290,7 +295,8 @@ impl Ownership {
         let healed: Vec<(String, String)> = originals
             .into_iter()
             .filter(|(rel, stored)| {
-                join_safe(files_dir, stored).is_ok_and(|p| self.certain(rel, &p, witnessed))
+                join_safe(files_dir, stored)
+                    .is_ok_and(|p| !swapped_in(rel, &p) && self.certain(rel, &p, witnessed))
             })
             .collect();
         if healed.is_empty() {

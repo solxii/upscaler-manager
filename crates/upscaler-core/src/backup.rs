@@ -33,6 +33,10 @@ use std::sync::OnceLock;
 
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 const FILES_DIR_NAME: &str = "files";
+/// The records of the swap features, which live in a game's store entry beside the install
+/// manifest, and the folders under `files/` that hold their originals.
+const SWAP_RECORDS: &[&str] = &["swaps.json", "fsr4swap.json"];
+const SWAP_FOLDERS: &[&str] = &["swaps", "fsr4swap"];
 
 /// Names that are unambiguously OptiScaler's; no game ships these.
 const UNAMBIGUOUS_RESIDUE_NAMES: &[&str] = &[
@@ -139,7 +143,34 @@ impl BackupStore {
         if direct.join(MANIFEST_FILE_NAME).is_file() {
             return direct;
         }
-        self.root_by_real_path(game_dir).unwrap_or(direct)
+        if let Some(found) = self.root_by_real_path(game_dir) {
+            return found;
+        }
+        if SWAP_RECORDS.iter().any(|r| direct.join(r).is_file()) {
+            return direct;
+        }
+        self.swap_root_by_real_path(game_dir).unwrap_or(direct)
+    }
+
+    /// An entry holding only swap records, written under another spelling of this folder.
+    /// Such a record names no install folder, so it is read off the folders it swapped in:
+    /// the one whose slug is the entry's name.
+    fn swap_root_by_real_path(&self, game_dir: &Path) -> Option<PathBuf> {
+        let real = fs::canonicalize(game_dir).ok()?;
+        for entry in fs::read_dir(&self.root).ok()?.flatten() {
+            let dir = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let belongs = recorded_directories(&dir).iter().any(|d| {
+                Path::new(d)
+                    .ancestors()
+                    .find(|a| compute_game_slug(a) == name)
+                    .is_some_and(|a| fs::canonicalize(a).is_ok_and(|a| a == real))
+            });
+            if belongs {
+                return Some(dir);
+            }
+        }
+        None
     }
 
     fn root_by_real_path(&self, game_dir: &Path) -> Option<PathBuf> {
@@ -306,7 +337,56 @@ impl BackupStore {
         Ok(true)
     }
 
-    /// Deletes the whole store entry for the game. Failure is logged, not fatal.
+    /// Drops the record of an OptiScaler install and the originals it stored, once the game
+    /// no longer needs them. Swap records and their originals share the store entry and are
+    /// never touched: the entry goes only when nothing of theirs is left in it. Failure is
+    /// logged, not fatal.
+    pub fn delete_install_record(&self, game_dir: &Path) {
+        let root = self.backup_root(game_dir);
+        if !root.is_dir() {
+            return;
+        }
+        let fail = |what: &Path, e: io::Error| {
+            crate::log!("[BackupStore] Could not delete '{}': {e}", what.display());
+        };
+        // The manifest first: without it nothing claims the files below.
+        let manifest = root.join(MANIFEST_FILE_NAME);
+        if manifest.is_file()
+            && let Err(e) = fsutil::remove_file(&manifest)
+        {
+            fail(&manifest, e);
+            return;
+        }
+        let in_use = SWAP_RECORDS.iter().any(|r| has_entries(&root.join(r)))
+            || SWAP_FOLDERS
+                .iter()
+                .any(|f| holds_a_file(&root.join(FILES_DIR_NAME).join(f)));
+        if !in_use {
+            if let Err(e) = fsutil::remove_dir_all(&root) {
+                fail(&root, e);
+            }
+            return;
+        }
+        let files = root.join(FILES_DIR_NAME);
+        for entry in fs::read_dir(&files).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if SWAP_FOLDERS.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            let path = entry.path();
+            let removed = if path.is_dir() {
+                fsutil::remove_dir_all(&path)
+            } else {
+                fsutil::remove_file(&path)
+            };
+            if let Err(e) = removed {
+                fail(&path, e);
+            }
+        }
+    }
+
+    /// Deletes the whole store entry for the game, swap originals included. Only for a
+    /// caller that knows nothing in it is needed. Failure is logged, not fatal.
     pub fn delete_backup(&self, game_dir: &Path) {
         let root = self.backup_root(game_dir);
         if root.is_dir()
@@ -444,6 +524,44 @@ impl BackupStore {
         );
         Ok(MigrationOutcome::Migrated { files: copied })
     }
+}
+
+/// The folders a swap record in the store entry `dir` wrote in.
+fn recorded_directories(dir: &Path) -> Vec<String> {
+    let read = |name: &str| {
+        let bytes = fs::read(dir.join(name)).ok()?;
+        json::from_slice::<serde_json::Value>(&bytes).ok()
+    };
+    let mut found = Vec::new();
+    for record in SWAP_RECORDS.iter().filter_map(|r| read(r)) {
+        for file in record["Files"].as_array().into_iter().flatten() {
+            let copies = file["Copies"].as_array().into_iter().flatten();
+            for place in copies.chain([file]) {
+                for key in ["Directory", "InstalledInDirectory"] {
+                    found.extend(place[key].as_str().map(str::to_string));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether a swap record still names files. One that cannot be read counts as yes.
+fn has_entries(record: &Path) -> bool {
+    let Ok(bytes) = fs::read(record) else {
+        return record.exists();
+    };
+    json::from_slice::<serde_json::Value>(&bytes)
+        .map(|v| v["Files"].as_array().is_none_or(|f| !f.is_empty()))
+        .unwrap_or(true)
+}
+
+fn holds_a_file(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| !e.path().is_dir() || holds_a_file(&e.path()))
 }
 
 fn effective_relative<'a>(relative: &'a str, backup_relative: Option<&'a str>) -> &'a str {

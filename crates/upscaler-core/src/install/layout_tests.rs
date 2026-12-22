@@ -419,7 +419,8 @@ fn an_interrupted_healing_is_finished_and_restores_nothing_of_optiscaler() {
     fx.polluted_record(POLLUTED);
     let store = fx.installer.store();
     let mut m = store.load_manifest(&fx.game_dir).unwrap();
-    super::ownership::Ownership::new(&[]).heal(&store.files_dir(&fx.game_dir), &mut m);
+    super::ownership::Ownership::new(&[])
+        .heal(&store.files_dir(&fx.game_dir), &mut m, &|_, _| false);
     store.save_manifest(&fx.game_dir, &m).unwrap();
     let mut game = fx.game();
     fx.remove(&mut game);

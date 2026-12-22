@@ -8,6 +8,7 @@ use super::engine::{contains_ic, eq_ic, inside_game};
 use super::layout::{self, KNOWN_ARTIFACTS, KNOWN_DIRECTORIES};
 use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
 use super::paths::{is_within, join_safe, same_path};
+use super::swapped::{self, SwapHeld};
 use super::txn::RollbackCounts;
 use super::{InstallError, Installer};
 use crate::backup::MigrationOutcome;
@@ -125,7 +126,13 @@ fn take_out(game_dir: &Path, rel: &str, keep: bool, report: &mut UninstallReport
 /// Empties one of OptiScaler's own folders. Files the app knows are deleted; anything else
 /// may be the player's (a driver file, a plugin) and is moved aside. Links are left alone,
 /// so nothing outside the game is ever touched.
-fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut UninstallReport) {
+fn clear_own_folder(
+    own: &Ownership,
+    held: &SwapHeld,
+    game_dir: &Path,
+    rel: &str,
+    report: &mut UninstallReport,
+) {
     let Ok(dir) = join_safe(game_dir, rel) else {
         return;
     };
@@ -142,8 +149,8 @@ fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut Un
             continue;
         }
         if kind.is_dir() {
-            clear_own_folder(own, game_dir, &inner, report);
-        } else if kind.is_file() {
+            clear_own_folder(own, held, game_dir, &inner, report);
+        } else if kind.is_file() && !held.covers(game_dir, &inner) {
             let keep = !own.recognised(&inner, &e.path());
             take_out(game_dir, &inner, keep, report);
         } else {
@@ -158,9 +165,16 @@ fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut Un
 /// After the revert: what is certainly OptiScaler's and was not on any list. A file that
 /// says it is OptiScaler goes in any case. Known libraries go only when `witnessed`, which
 /// is when OptiScaler was in this folder before the install being removed.
-fn sweep(own: &Ownership, game_dir: &Path, witnessed: bool, report: &mut UninstallReport) {
+fn sweep(
+    own: &Ownership,
+    held: &SwapHeld,
+    game_dir: &Path,
+    witnessed: bool,
+    report: &mut UninstallReport,
+) {
     for rel in ownership::candidate_files(game_dir) {
-        if in_own_folder(&rel) || report.was_restored(&rel) {
+        // What a swap put there is its record's to take back.
+        if in_own_folder(&rel) || report.was_restored(&rel) || held.covers(game_dir, &rel) {
             continue;
         }
         let Ok(path) = join_safe(game_dir, &rel) else {
@@ -184,10 +198,15 @@ fn sweep(own: &Ownership, game_dir: &Path, witnessed: bool, report: &mut Uninsta
 }
 
 /// OptiScaler's own folders, whatever case the release spelled them in.
-fn clear_own_folders(own: &Ownership, game_dir: &Path, report: &mut UninstallReport) {
+fn clear_own_folders(
+    own: &Ownership,
+    held: &SwapHeld,
+    game_dir: &Path,
+    report: &mut UninstallReport,
+) {
     for folder in ["OptiScaler", "D3D12_Optiscaler"] {
         for name in ownership::folders_named(game_dir, folder) {
-            clear_own_folder(own, game_dir, &name, report);
+            clear_own_folder(own, held, game_dir, &name, report);
         }
         let link = game_dir.join(folder);
         if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink()) {
@@ -492,7 +511,7 @@ impl Installer {
                     .unwrap_or(true)
             });
         if all_back {
-            self.store.delete_backup(store_key);
+            self.store.delete_install_record(store_key);
         } else {
             return Err(InstallError::msg(
                 "An earlier install did not finish and some original files could not be put back. The backup was kept; use Repair.",
@@ -761,7 +780,9 @@ impl Installer {
         if let Some(m) = &mut manifest {
             // Backups an earlier version took of OptiScaler's own files are not restored.
             // Saved before the copies go, so an interrupted removal cannot lose track.
-            own.heal(&files_dir, m);
+            own.heal(&files_dir, m, &|rel, stored| {
+                super::engine::is_swapped_build(&self.store, &key, &game_dir, rel, stored)
+            });
             if stored_here {
                 self.store.save_manifest(&key, m)?;
             }
@@ -774,19 +795,33 @@ impl Installer {
         }
 
         let seen;
+        let mut held = SwapHeld::load(&self.store, &key);
         if let Some(m) = &manifest {
             // Originals dropped by healing count: the game's own copy of one may be gone.
             seen = m.optiscaler_was_present || !m.dropped_originals.is_empty();
             self.revert_with_manifest(&own, &key, &game_dir, &legacy_backup_dir, m, &mut report);
+            if report.failed.is_empty() {
+                match swapped::forget_swaps_on_top(&self.store, &key, &game_dir, m) {
+                    Ok(()) => held = SwapHeld::load(&self.store, &key),
+                    Err(e) => report.failed.push(format!("The swap record: {e}")),
+                }
+            }
             sweep(
                 &own,
+                &held,
                 &game_dir,
                 !m.dropped_originals.is_empty(),
                 &mut report,
             );
-            clear_own_folders(&own, &game_dir, &mut report);
+            clear_own_folders(&own, &held, &game_dir, &mut report);
         } else {
-            seen = self.revert_without_manifest(&own, &game_dir, &legacy_backup_dir, &mut report);
+            seen = self.revert_without_manifest(
+                &own,
+                &held,
+                &game_dir,
+                &legacy_backup_dir,
+                &mut report,
+            );
         }
 
         // Runtime files no game would have (created when the game runs with OptiScaler),
@@ -804,7 +839,7 @@ impl Installer {
 
         // The backup goes only when everything that had to be restored was.
         if report.failed.is_empty() {
-            self.store.delete_backup(&key);
+            self.store.delete_install_record(&key);
         } else {
             crate::log!(
                 "[Uninstall] Kept the backup: {} problem(s).",
@@ -961,6 +996,7 @@ impl Installer {
     fn revert_without_manifest(
         &self,
         own: &Ownership,
+        held: &SwapHeld,
         game_dir: &Path,
         legacy_backup_dir: &Path,
         report: &mut UninstallReport,
@@ -1030,8 +1066,8 @@ impl Installer {
         }
         let seen = witnessed.contains(&true);
         for (dir, witnessed) in dirs.iter().zip(witnessed) {
-            sweep(own, dir, witnessed, report);
-            clear_own_folders(own, dir, report);
+            sweep(own, held, dir, witnessed, report);
+            clear_own_folders(own, held, dir, report);
             let _ = fsutil::remove_dir(dir.join("Licenses")); // only when empty
         }
         seen

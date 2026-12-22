@@ -10,6 +10,7 @@ use super::ini_select::{
 use super::layout::{self, CRITICAL_FILES};
 use super::ownership::{self, Ownership, file_name_of, in_own_folder, is_real_file, same_rel};
 use super::paths::{is_plain_file_name, is_within, join_safe, relative_to};
+use super::swapped::SwapHeld;
 use super::txn::Txn;
 use super::{DriverFileInput, InstallError, Installer, OmniBuildInput};
 use crate::analyze;
@@ -337,6 +338,20 @@ fn capture_pre_install_key_snapshot(game_dir: &Path, injection_dll: &str) -> Vec
     snaps
 }
 
+/// Whether the stored copy of `rel` is a build a swap put there, and so what removal owes
+/// the player back, even where its bytes are also OptiScaler's.
+pub(crate) fn is_swapped_build(
+    store: &crate::backup::BackupStore,
+    store_key: &Path,
+    game_dir: &Path,
+    rel: &str,
+    stored: &Path,
+) -> bool {
+    let swapped = SwapHeld::load(store, store_key);
+    let sum = hash::sha256(stored);
+    swapped.at(game_dir, rel).any(|h| h.installed == sum)
+}
+
 // ---------------------------------------------------------------------------------------
 // Placing a file
 // ---------------------------------------------------------------------------------------
@@ -357,6 +372,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) placed: Vec<String>,
     /// Files copied to the leftovers folder before being replaced or removed.
     pub(crate) kept: Vec<String>,
+    /// What the swap records of this game name.
+    pub(crate) swapped: SwapHeld,
 }
 
 impl Ctx<'_> {
@@ -419,6 +436,8 @@ impl Ctx<'_> {
             && !came_back
             && !prior_backed_up
             && !prior_created
+            // What a swap put there is the player's, and comes back on removal.
+            && !self.swapped.covers(self.game_dir, relative)
             && self.own.certain(relative, &dest, self.witnessed);
         if leftover {
             prior_created = true;
@@ -946,7 +965,9 @@ impl Installer {
         // changes now: the copies go once the update has committed.
         let files_dir = self.store.files_dir(&store_key);
         if prior.is_some() {
-            own.heal(&files_dir, &mut manifest);
+            own.heal(&files_dir, &mut manifest, &|rel, stored| {
+                is_swapped_build(&self.store, &store_key, &game_dir, rel, stored)
+            });
         }
         let witnessed = if prior.is_some() {
             !manifest.dropped_originals.is_empty()
@@ -978,6 +999,7 @@ impl Installer {
                 library: release_library(&release),
                 placed: Vec::new(),
                 kept: Vec::new(),
+                swapped: SwapHeld::load(&self.store, &store_key),
             };
             let installed = self.run_install(
                 &mut ctx,
@@ -1051,7 +1073,7 @@ impl Installer {
                     manifest.finished_at_utc = IsoDateTime::utc_now().as_str().to_string();
                     let _ = self.store.save_manifest(&store_key, &manifest);
                     if counts.failed == 0 {
-                        self.store.delete_backup(&store_key);
+                        self.store.delete_install_record(&store_key);
                     }
                 }
             }
@@ -1204,7 +1226,9 @@ impl Installer {
                 let Ok(path) = join_safe(&game_dir, &residue) else {
                     continue;
                 };
-                if !ctx.own.certain(&residue, &path, ctx.witnessed) {
+                if ctx.swapped.covers(&game_dir, &residue)
+                    || !ctx.own.certain(&residue, &path, ctx.witnessed)
+                {
                     continue;
                 }
                 // The player's own files in OptiScaler's folders stay where they are.

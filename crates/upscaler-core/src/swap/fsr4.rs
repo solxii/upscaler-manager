@@ -26,6 +26,7 @@ use crate::components::fsr4_swap::{self, FidelityFxFile, Fsr4Plan, Fsr4Sources, 
 use crate::components::{fidelityfx_version, omniloader};
 use crate::fsutil::{self, copy_atomic as install_file};
 use crate::hash;
+use crate::install::swapped;
 use crate::models::{Fsr4SwapFile, Fsr4SwapManifest, Game, json};
 use crate::pe;
 use std::collections::HashSet;
@@ -246,13 +247,17 @@ impl Fsr4SwapService {
         Ok(())
     }
 
-    fn forget(&self, game: &Game) {
+    /// Removes the record. False when it is still there, and so are its stored originals
+    /// to be.
+    fn forget(&self, game: &Game) -> bool {
         let path = self.path_for(game);
         if path.is_file()
             && let Err(e) = fsutil::remove_file(&path)
         {
             crate::log!("[Fsr4] Could not remove the record {}: {e}", path.display());
+            return false;
         }
+        true
     }
 
     // ── What can be done here ───────────────────────────────────────────────
@@ -504,8 +509,9 @@ impl Fsr4SwapService {
             );
             let failures = self.restore_files(game, &manifest.files);
             let put = if failures.is_empty() {
-                self.drop_backups(game, &manifest.files);
-                self.forget(game);
+                if self.forget(game) {
+                    self.drop_backups(game, &manifest.files);
+                }
                 "Everything that was written has been put back.".to_string()
             } else {
                 format!(
@@ -571,7 +577,7 @@ impl Fsr4SwapService {
 
         // Every file is checked before any is touched: a partial undo would leave a
         // loader from one set beside a module from another.
-        if !force && let Some(file) = manifest.files.iter().find(|f| !still_ours(f)) {
+        if !force && let Some(file) = manifest.files.iter().find(|f| !self.can_put_back(game, f)) {
             return Err(SwapError::Refused(format!(
                 "{} in {} is no longer the file this app wrote \u{2014} the game has probably \
                  been patched, or another tool has replaced it. Restoring the older original \
@@ -581,7 +587,7 @@ impl Fsr4SwapService {
         }
 
         let install = Path::new(&game.install_path);
-        let failures = self.restore_files(game, &manifest.files);
+        let failures = self.put_back(game, &manifest.files)?;
         if !failures.is_empty() {
             analyze::invalidate_cache_for_path(install);
             return Err(SwapError::Failed(format!(
@@ -591,8 +597,9 @@ impl Fsr4SwapService {
             )));
         }
 
-        self.forget(game);
-        self.drop_backups(game, &manifest.files);
+        if self.forget(game) {
+            self.drop_backups(game, &manifest.files);
+        }
         analyze::invalidate_cache_for_path(install);
         crate::log!(
             "[Fsr4] {}: put the game's own files back ({} file(s)).",
@@ -609,11 +616,14 @@ impl Fsr4SwapService {
         let manifest = self.require_record(game)?;
         refuse_while_running(game)?;
 
-        let (ours, replaced): (Vec<Fsr4SwapFile>, Vec<Fsr4SwapFile>) =
-            manifest.files.iter().cloned().partition(still_ours);
+        let (ours, replaced): (Vec<Fsr4SwapFile>, Vec<Fsr4SwapFile>) = manifest
+            .files
+            .iter()
+            .cloned()
+            .partition(|f| self.can_put_back(game, f));
 
         let install = Path::new(&game.install_path);
-        let failures = self.restore_files(game, &ours);
+        let failures = self.put_back(game, &ours)?;
         if !failures.is_empty() {
             analyze::invalidate_cache_for_path(install);
             return Err(SwapError::Failed(format!(
@@ -622,10 +632,11 @@ impl Fsr4SwapService {
             )));
         }
 
-        self.forget(game);
         // The originals of the files left alone are kept: they may be the only copy of
         // that build, and the Storage page can remove them as spent backups.
-        self.drop_backups(game, &ours);
+        if self.forget(game) {
+            self.drop_backups(game, &ours);
+        }
         analyze::invalidate_cache_for_path(install);
         crate::log!(
             "[Fsr4] {}: forgot the FSR 4 setup; {} file(s) had been replaced since and were left \
@@ -654,6 +665,49 @@ impl Fsr4SwapService {
             game.name
         );
         true
+    }
+
+    fn installed_over(&self, game: &Game, file: &Fsr4SwapFile) -> bool {
+        swapped::installed_over(
+            self.store(),
+            Path::new(&game.install_path),
+            &target_of(file),
+            file.installed_sha256.as_deref(),
+            file.original_sha256.as_deref(),
+        )
+    }
+
+    /// As [`still_ours`], or changed only by an OptiScaler install laid over this setup.
+    fn can_put_back(&self, game: &Game, file: &Fsr4SwapFile) -> bool {
+        still_ours(file) || self.installed_over(game, file)
+    }
+
+    /// Undoes `files`, telling an install laid over them what the game's own now is.
+    /// Returns what failed.
+    fn put_back(&self, game: &Game, files: &[Fsr4SwapFile]) -> Result<Vec<String>, SwapError> {
+        let under: Vec<&Fsr4SwapFile> = files
+            .iter()
+            .filter(|f| self.installed_over(game, f))
+            .collect();
+        // A file this setup added, and an install has since taken over, stays: it is
+        // OptiScaler's now.
+        let restore: Vec<Fsr4SwapFile> = files
+            .iter()
+            .filter(|f| f.existed_before || !under.iter().any(|u| target_of(u) == target_of(f)))
+            .cloned()
+            .collect();
+        let failures = self.restore_files(game, &restore);
+        if failures.is_empty() {
+            for file in under {
+                swapped::rebase_original(
+                    self.store(),
+                    Path::new(&game.install_path),
+                    &target_of(file),
+                    file.existed_before,
+                )?;
+            }
+        }
+        Ok(failures)
     }
 
     /// Puts each file back, or removes it when nothing was there before. Returns what failed.

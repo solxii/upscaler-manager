@@ -21,6 +21,7 @@ use crate::components::fidelityfx_layout::{self as layout, FidelityFxRole};
 use crate::components::{fidelityfx_version, swappable};
 use crate::fsutil::{self, copy_atomic as install_file};
 use crate::hash;
+use crate::install::swapped;
 use crate::models::{
     DetectedComponent, Game, InstallationManifest, IsoDateTime, SwapManifest, SwappedCopy,
     SwappedFile, json,
@@ -704,6 +705,21 @@ impl DllSwapService {
         };
         let is_first_swap = existing_index.is_none();
         let had_copies = existing.copies.len();
+        // A file OptiScaler's install put there is its own to replace and restore.
+        let held_by_optiscaler = |directory: &str| {
+            swapped::installed_by_optiscaler(
+                &self.store,
+                install,
+                &path_of(directory, &slot.file_name),
+            )
+        };
+        if slot.copies.iter().all(|c| held_by_optiscaler(&c.directory)) {
+            return refused(format!(
+                "OptiScaler's install put {} there, so swapping it would fight the install. \
+                 Remove OptiScaler first, or change the upscaler from its overlay instead.",
+                slot.file_name
+            ));
+        }
 
         // ── Phase 1: back up every copy we have not already backed up ───────
         let mut created: Vec<String> = Vec::new();
@@ -714,6 +730,9 @@ impl DllSwapService {
                 .any(|c| c.directory.eq_ignore_ascii_case(&copy.directory))
             {
                 continue; // already ours; its original is already stored
+            }
+            if held_by_optiscaler(&copy.directory) {
+                continue;
             }
             let target = path_of(&copy.directory, &slot.file_name);
             let mut record = SwappedCopy {
@@ -784,7 +803,9 @@ impl DllSwapService {
         // The record goes down before the first overwrite, so a crash halfway leaves
         // something Undo can finish from. Hashes are unknown until the write is done.
         for copy in &mut existing.copies {
-            copy.installed_sha256 = None;
+            if !held_by_optiscaler(&copy.directory) {
+                copy.installed_sha256 = None;
+            }
         }
         existing.installed_version = build.version.clone();
         existing.source_label = build.source_label.clone();
@@ -801,6 +822,9 @@ impl DllSwapService {
         let mut failures: Vec<String> = Vec::new();
         for record in &mut existing.copies {
             let target = path_of(&record.directory, &slot.file_name);
+            if held_by_optiscaler(&record.directory) {
+                continue;
+            }
             let outcome = install_file(&build.path, &target)
                 .map_err(|e| (e.to_string(), Some(e.kind())))
                 .and_then(|_| {
@@ -889,6 +913,27 @@ impl DllSwapService {
             existing.copies.len()
         );
         Ok(existing)
+    }
+
+    fn installed_over(&self, game: &Game, copy: &SwappedCopy, file_name: &str) -> bool {
+        swapped::installed_over(
+            &self.store,
+            Path::new(&game.install_path),
+            &path_of(&copy.directory, file_name),
+            copy.installed_sha256.as_deref(),
+            copy.original_sha256.as_deref(),
+        )
+    }
+
+    /// Whether undo may write at this copy: it is still the build this app installed, it
+    /// is the game's own already (an undo that was interrupted), or all that has changed
+    /// it since is an OptiScaler install laid over the swap.
+    fn can_put_back(&self, game: &Game, copy: &SwappedCopy, file_name: &str) -> bool {
+        still_ours(copy, file_name)
+            || copy.original_sha256.as_deref().is_some_and(|h| {
+                hash::sha256(path_of(&copy.directory, file_name)).is_some_and(|now| now == h)
+            })
+            || self.installed_over(game, copy, file_name)
     }
 
     fn drop_created(&self, install: &Path, created: &[String]) {
@@ -984,7 +1029,7 @@ impl DllSwapService {
         // mixing its original in one place with our build in another.
         if !force {
             for copy in &swapped.copies {
-                if !still_ours(copy, &swapped.file_name) {
+                if !self.can_put_back(game, copy, &swapped.file_name) {
                     return refused(format!(
                         "{} in {} is no longer the build this app installed \u{2014} the game has \
                          probably been patched, or another tool has replaced it. Restoring the \
@@ -997,6 +1042,12 @@ impl DllSwapService {
 
         let install = Path::new(&game.install_path);
         let mut manifest = self.load_manifest(game)?;
+        // Where an install was laid over this swap, asked before the files change.
+        let under: Vec<&SwappedCopy> = swapped
+            .copies
+            .iter()
+            .filter(|c| self.installed_over(game, c, &swapped.file_name))
+            .collect();
         let failures = self.restore_copies(game, &swapped.file_name, &swapped.copies);
 
         if !failures.is_empty() {
@@ -1020,6 +1071,14 @@ impl DllSwapService {
             ));
         }
 
+        for copy in under {
+            swapped::rebase_original(
+                &self.store,
+                install,
+                &path_of(&copy.directory, &swapped.file_name),
+                copy.existed_before,
+            )?;
+        }
         manifest
             .files
             .retain(|f| !f.file_name.eq_ignore_ascii_case(&swapped.file_name));
@@ -1058,7 +1117,7 @@ impl DllSwapService {
             .copies
             .iter()
             .cloned()
-            .partition(|c| still_ours(c, &swapped.file_name));
+            .partition(|c| self.can_put_back(game, c, &swapped.file_name));
 
         if replaced.is_empty() {
             self.revert(game, &swapped, false)?;
