@@ -27,7 +27,7 @@ use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
 use crate::pad::PadGate;
-use crate::page::{AdvKind, CHANNELS, Options, Page, SwapAction, swap_rows};
+use crate::page::{AdvKind, CHANNELS, OMNI_KEY, Options, Page, SwapAction, swap_rows};
 use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
 use crate::writer::Writer;
@@ -1286,10 +1286,10 @@ impl App {
         let g = self.games.get(gi)?;
         let offer = self.offer_for(gi, page.follow_spec.as_deref());
         let version = page.version(self.installed_version(gi), offer);
-        Some((
-            page.request(&g.id, version, &self.opts),
-            page.choices(&self.opts, self.target()),
-        ))
+        let request = page.request(&g.id, version, &self.opts);
+        let mut keep = page.choices(&self.opts, self.target());
+        keep.fsr4_source_placed = plan::placed(&request);
+        Some((request, keep))
     }
 
     /// Puts the default recipe into the options quick installs read.
@@ -3217,13 +3217,23 @@ impl App {
             return self.say(why.into());
         }
         let Some(g) = self.games.get(gi) else { return };
-        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+        // Undoing an install that never finished adds nothing to the game, so there is
+        // no ban to ask about; nothing is installed on this way.
+        let rollback_only = g.installed.is_none()
+            && self.page.game == gi
+            && self
+                .page
+                .doctor
+                .as_ref()
+                .is_some_and(|d| d.unfinished_install);
+        if !rollback_only && needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
             return self.ask_anyway(gi, "Repair", false, true);
         }
         let version = self.page.repair_version(self.installed_version(gi));
         let mut req = self.page.request(&g.id, version, &self.opts);
         req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
-        let keep = self.page.choices(&self.opts, self.target());
+        let mut keep = self.page.choices(&self.opts, self.target());
+        keep.fsr4_source_placed = plan::placed(&req);
         let name = g.name.clone();
         let id = g.id.clone();
         let was_installed = g.installed.is_some();
@@ -3238,6 +3248,9 @@ impl App {
                         "The unfinished install in {name} is undone. The game's own files are back."
                     )
                     .into());
+                }
+                if rollback_only {
+                    return Ok(format!("There is no unfinished install left in {name}.").into());
                 }
                 if summary.issues.is_empty() && !summary.recovered_incomplete_install {
                     return Ok(format!(
@@ -4786,9 +4799,15 @@ impl App {
                         // A build source switch changes what the FSR 4 lists offer: write
                         // it, then read the lists again, in that order.
                         ch.apply(&mut self.cfg);
+                        let extras_on = matches!(ch, Change::Net("SourceOptiScalerExtras", true));
                         self.writer.write(move |s| {
                             s.update_settings(|c| ch.apply(c));
-                            spawn(s, read_device_and_options);
+                            spawn(s, move |s| {
+                                if extras_on {
+                                    s.refresh_extras(&CancelToken::new());
+                                }
+                                read_device_and_options(s);
+                            });
                         });
                     } else {
                         self.change(ch);
@@ -5411,10 +5430,32 @@ impl App {
         source_label(&o)
     }
 
+    /// The name of the FSR 4 files an install placed, whether or not they are on offer now.
+    fn placed_label(&self, key: &str, builds: Option<&[String]>) -> String {
+        if key == OMNI_KEY {
+            let picks = self.opts.multi_positions(builds.unwrap_or_default());
+            return match picks.is_empty() {
+                true => "Several builds".into(),
+                false => self.opts.picks_summary(&picks),
+            };
+        }
+        match self.opts.sources.iter().find(|s| s.kind.key() == key) {
+            Some(s) => s.full(),
+            None => plan::source_words(key),
+        }
+    }
+
     /// Where game `gi`'s FSR 4 comes from: by what was last installed in it when the app
     /// remembers that, else by what its files show.
     fn fsr_from(&self, gi: usize) -> String {
         let g = &self.games[gi];
+        if let Some(r) = self.cfg.last_installs.get(&g.id)
+            && g.installed.is_some()
+            && self.waiting().is_none()
+            && let Some(key) = r.fsr4_source_placed.as_deref()
+        {
+            return self.placed_label(key, r.fsr4_builds.as_deref());
+        }
         if g.installed.is_some()
             && self.waiting().is_none()
             && self.cfg.last_installs.contains_key(&g.id)

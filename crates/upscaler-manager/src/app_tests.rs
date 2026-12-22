@@ -437,6 +437,57 @@ fn the_side_panel_and_the_list_describe_what_was_installed() {
 }
 
 #[test]
+fn undoing_an_unfinished_install_asks_nothing_about_anti_cheat() {
+    use upscaler_core::session::{DoctorReport, GameSummary};
+    let mut g = game("a", None);
+    g.anti_cheat = true;
+    let (_ui, mut a) = app(vec![g], AppConfiguration::default());
+    a.open_game(0);
+    a.page.doctor = Some(DoctorReport {
+        game: GameSummary {
+            id: "test:a".into(),
+            name: "a".into(),
+            platform: "Steam".into(),
+            install_path: "/nowhere".into(),
+            app_id: "1".into(),
+            optiscaler_installed: false,
+            optiscaler_version: None,
+            dlss_version: None,
+            dlss_frame_gen_version: None,
+            fsr_version: None,
+            xess_version: None,
+            anti_cheat: Some("Easy Anti-Cheat".into()),
+            has_upscaler: true,
+            launchable: true,
+        },
+        checks: Vec::new(),
+        healthy: false,
+        unfinished_install: true,
+    });
+    assert_eq!(a.page_primary(), "Repair");
+    a.activate(ids::GAME_MAIN);
+    assert!(a.confirm.is_none());
+    assert!(a.busy.contains_key("test:a"));
+}
+
+#[test]
+fn what_an_install_placed_is_named_even_when_it_is_not_on_offer() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let (_, keep) = a.planned(0, &a.effective_page(0)).expect("a plan");
+    assert_eq!(keep.fsr4_source, None);
+    assert_eq!(keep.fsr4_source_placed.as_deref(), Some("optiscaler"));
+    a.games[0].installed = Some("0.9.5".into());
+    a.games[0].fsr_from = "from the files".into();
+    // No record, or an old one: as before.
+    assert_eq!(a.fsr_from(0), "from the files");
+    let mut placed = keep;
+    placed.fsr4_source_placed = Some("driver:9.9".into());
+    a.cfg.last_installs.insert("test:a".into(), placed);
+    assert_eq!(a.fsr_from(0), "AMD driver files 9.9");
+    assert_eq!(a.side_rows()[2].1, "AMD driver files 9.9");
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;
