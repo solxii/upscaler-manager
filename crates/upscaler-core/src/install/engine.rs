@@ -1319,6 +1319,7 @@ impl Installer {
             m.release_files = p.release_files.clone();
             m.dropped_originals = p.dropped_originals.clone();
             m.optiscaler_was_present = p.optiscaler_was_present;
+            ownership::seed_files_created(&mut m);
         }
         let marker = spelled_in(game_dir, &plan.injection_dll_name);
         if !contains_ic(&m.expected_final_markers, &marker) {

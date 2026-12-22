@@ -106,6 +106,30 @@ fn is_unambiguous(rel: &str) -> bool {
     UNAMBIGUOUS_NAMES.iter().any(|u| u.eq_ignore_ascii_case(n))
 }
 
+/// An old manifest lists what it created only as "installed and not an original". Once
+/// anything is added to `files_created`, that list alone is read, so it has to hold them
+/// all.
+pub(crate) fn seed_files_created(m: &mut InstallationManifest) {
+    if !m.files_created.is_empty() {
+        return;
+    }
+    m.files_created = m
+        .installed_files
+        .iter()
+        .filter(|f| {
+            !m.backed_up_files.iter().any(|b| same_rel(b, f))
+                && !m
+                    .files_overwritten
+                    .iter()
+                    .any(|r| same_rel(&r.relative_path, f))
+        })
+        .map(|f| ManifestFileRecord {
+            relative_path: f.clone(),
+            ..Default::default()
+        })
+        .collect();
+}
+
 /// Settings and logs change by design.
 pub(crate) fn changes_by_design(rel: &str) -> bool {
     let lower = rel.to_lowercase();
@@ -343,25 +367,7 @@ impl Ownership {
             return 0;
         }
         let is_healed = |rel: &str| healed.iter().any(|(r, _)| same_rel(r, rel));
-        // An old manifest lists what it created only as "installed and not an original".
-        // Adding to `files_created` below would otherwise hide all of those.
-        if m.files_created.is_empty() {
-            m.files_created = m
-                .installed_files
-                .iter()
-                .filter(|f| {
-                    !m.backed_up_files.iter().any(|b| same_rel(b, f))
-                        && !m
-                            .files_overwritten
-                            .iter()
-                            .any(|r| same_rel(&r.relative_path, f))
-                })
-                .map(|f| ManifestFileRecord {
-                    relative_path: f.clone(),
-                    ..Default::default()
-                })
-                .collect();
-        }
+        seed_files_created(m);
         for (rel, stored) in &healed {
             let post = m
                 .files_overwritten

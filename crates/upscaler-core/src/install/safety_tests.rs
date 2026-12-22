@@ -620,6 +620,42 @@ fn a_swap_writes_the_file_the_game_has_however_it_is_spelled() {
     assert_eq!(tree(&w.game_dir), before);
 }
 
+// ── Installs recorded by older versions ─────────────────────────────────────
+
+/// A record with only `InstalledFiles` and `BackedUpFiles`, updated to a release that no
+/// longer ships one of those files.
+#[test]
+fn updating_an_old_record_does_not_lose_track_of_what_it_installed() {
+    let w = World::new();
+    put(&w.game_dir.join("dxgi.dll"), b"GAME-DXGI");
+    let before = tree(&w.game_dir);
+    let store = w.store();
+    store
+        .backup_file(&w.game_dir, &w.game_dir, "dxgi.dll", None)
+        .unwrap();
+    for (name, bytes) in [
+        ("dxgi.dll", "OLD-OPTI"),
+        ("OptiScaler.ini", INI),
+        ("old_helper.dll", "OLD-HELPER"),
+    ] {
+        put(&w.game_dir.join(name), bytes.as_bytes());
+    }
+    let old = crate::models::InstallationManifest {
+        operation_status: "committed".into(),
+        injection_method: "dxgi.dll".into(),
+        installed_game_directory: Some(w.game_dir.to_string_lossy().into_owned()),
+        installed_files: ["dxgi.dll", "OptiScaler.ini", "old_helper.dll"]
+            .map(String::from)
+            .to_vec(),
+        backed_up_files: vec!["dxgi.dll".into()],
+        ..Default::default()
+    };
+    store.save_manifest(&w.game_dir, &old).unwrap();
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
 // ── Read-only files ─────────────────────────────────────────────────────────
 
 fn with_read_only_originals() -> World {
