@@ -187,7 +187,9 @@ impl Session {
     /// The ini keys are those of the release as far as it is downloaded; a release that is
     /// not yet downloaded is previewed against the keys of every release before it.
     pub fn install_preview(&self, request: &InstallRequest) -> Result<InstallPreviewReport> {
-        let game = self.game(&request.game)?;
+        // Read again: a game update may have added anti-cheat or changed files.
+        let mut game = self.game(&request.game)?;
+        self.read_again(&mut game);
         let settings = self.settings();
         let release_cache = self.release_cache(request.version.as_deref());
         let drivers = self.selected_drivers(request).unwrap_or_default();
@@ -266,6 +268,7 @@ impl Session {
             conflicts: preview.conflicts,
             problems: self.problems(&game, request),
             notes,
+            anti_cheat: game.anti_cheat.clone(),
         })
     }
 
@@ -284,6 +287,8 @@ impl Session {
     ) -> Result<InstallReport> {
         let mut game = self.game(&request.game)?;
         let _op = self.begin(&game)?;
+        self.reanalyze(&mut game);
+        Self::check_anti_cheat(&game, request.allow_anti_cheat)?;
         if let Some(first) = self.problems(&game, request).into_iter().next() {
             return Err(SessionError::msg(first));
         }

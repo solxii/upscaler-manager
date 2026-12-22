@@ -103,6 +103,13 @@ pub enum SessionError {
     /// was changed.
     #[error("{0}")]
     AlreadyNewest(String),
+    /// An install or swap in a game with anti-cheat, without the user's agreement.
+    #[error(
+        "{game} uses {anti_cheat}. Changing its files can get you banned in online play, so \
+         nothing was changed. If you accept the risk, do it in the app window or with the \
+         command line, which ask you first."
+    )]
+    AntiCheat { game: String, anti_cheat: String },
     #[error("Cancelled.")]
     Cancelled,
     #[error(transparent)]
@@ -363,6 +370,17 @@ impl Session {
             set: &self.busy,
             key,
         })
+    }
+
+    /// Refuses to change a game with anti-cheat unless the user agreed to it.
+    pub(crate) fn check_anti_cheat(game: &Game, allow: bool) -> Result<()> {
+        match &game.anti_cheat {
+            Some(anti_cheat) if !allow => Err(SessionError::AntiCheat {
+                game: game.name.clone(),
+                anti_cheat: anti_cheat.clone(),
+            }),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn check_cancel(cancel: &CancelToken) -> Result<()> {

@@ -674,6 +674,8 @@ impl UpscalerServer {
                     &p.file,
                     &p.version,
                     p.allow_download,
+                    // No override here: a game with anti-cheat is refused.
+                    false,
                     &mut |_| {},
                     &CancelToken::new(),
                 )
@@ -706,7 +708,7 @@ impl UpscalerServer {
         description = "Scan the game libraries again and refresh the app's analysis cache in its data folder. Does not touch game files."
     )]
     async fn scan_games(&self) -> Result<CallToolResult, McpError> {
-        let games = self.run(false, |s| s.scan_games(&mut |_| {})).await?;
+        let games = self.run(false, |s| s.rescan_games(&mut |_| {})).await?;
         Ok(ok_result(format!("Found {} game(s).", games.len()), &games))
     }
 }

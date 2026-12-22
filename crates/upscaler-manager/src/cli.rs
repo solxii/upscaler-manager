@@ -307,13 +307,16 @@ fn new_session() -> Session {
 
 fn scanned(json: bool) -> Session {
     let session = new_session();
-    let quiet = json;
-    session.scan_games(&mut |p| {
+    session.scan_games(&mut scan_printer(json));
+    session
+}
+
+fn scan_printer(quiet: bool) -> impl FnMut(&Progress) {
+    move |p: &Progress| {
         if !quiet {
             eprintln!("{}", p.message);
         }
-    });
-    session
+    }
 }
 
 fn progress_printer(json: bool) -> impl FnMut(&Progress) {
@@ -367,7 +370,9 @@ fn upscalers_text(g: &GameSummary) -> String {
 fn scan(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "scan [--json]")?;
-    let session = scanned(json);
+    // Asked for: every game folder is read again.
+    let session = new_session();
+    session.rescan_games(&mut scan_printer(json));
     let games = session.list_games(&GameFilter::default());
     if json {
         print_json(&games);
@@ -539,9 +544,18 @@ fn install(args: &Args, json: bool) -> Result<i32, Failure> {
             println!("Note: {n}");
         }
     }
-    if !confirm("Install now?", args) {
+    let question = match &preview.anti_cheat {
+        Some(anti_cheat) => {
+            // Said on stderr too: --yes and --json print no note.
+            eprintln!("This game uses {anti_cheat}: you can be banned in online play.");
+            "Install anyway?"
+        }
+        None => "Install now?",
+    };
+    if !confirm(question, args) {
         return Err(Failure::Declined);
     }
+    request.allow_anti_cheat = preview.anti_cheat.is_some();
     let cancel = upscaler_core::net::CancelToken::new();
     let mut progress = progress_printer(json);
     let report = session.install(&request, &mut progress, &cancel)?;
@@ -634,13 +648,23 @@ fn swap(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(3, "swap <game> <dll> <version>")?;
     let session = scanned(json);
+    let query = &args.positional[0];
+    session.refresh_game(query)?;
+    let anti_cheat = session.game(query)?.anti_cheat;
+    if let Some(anti_cheat) = &anti_cheat {
+        eprintln!("This game uses {anti_cheat}: you can be banned in online play.");
+        if !confirm("Swap anyway?", args) {
+            return Err(Failure::Declined);
+        }
+    }
     let cancel = upscaler_core::net::CancelToken::new();
     let mut progress = progress_printer(json);
     let report = session.swap_dll(
-        &args.positional[0],
+        query,
         &args.positional[1],
         &args.positional[2],
         true,
+        anti_cheat.is_some(),
         &mut progress,
         &cancel,
     )?;

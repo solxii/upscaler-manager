@@ -591,6 +591,7 @@ fn latest_swaps_only_to_a_strictly_newer_build() {
             "nvngx_dlss.dll",
             asked,
             false,
+            false,
             &mut |_| {},
             &CancelToken::new(),
         );
@@ -631,4 +632,61 @@ fn latest_swaps_only_to_a_strictly_newer_build() {
     let (result, changed, _) = swap(Some("310.4.0.0"), Some("310.2.1.0"), "310.2.1.0");
     assert_eq!(result.unwrap().version, "310.2.1.0");
     assert!(changed);
+}
+
+#[test]
+fn anti_cheat_added_by_a_game_update_is_seen_and_refused() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("game");
+    let nested = dir.join("bin").join("x64");
+    let g = game("Elden Ring", "1245620", &dir);
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("nvngx_dlss.dll"),
+        build_pe(TEST_AMD64, Some("310.1.0.0"), false),
+    )
+    .unwrap();
+    let s = Session::with_options(options(vec![g], None));
+    s.scan_games(&mut |_| {});
+
+    // The update drops a file deep down: the game folder's own write stamp is unchanged.
+    fs::write(nested.join("EasyAntiCheat_x64.dll"), "x").unwrap();
+    let anti_cheat = |s: &Session| s.game("Elden Ring").unwrap().anti_cheat;
+    s.scan_games(&mut |_| {});
+    assert_eq!(anti_cheat(&s), None, "a startup scan uses the cache");
+    let preview = s.install_preview(&request("Elden Ring")).unwrap();
+    assert!(
+        preview.anti_cheat.is_some(),
+        "the preview reads the game again"
+    );
+    assert_eq!(
+        anti_cheat(&s),
+        None,
+        "and leaves the list to scans and changes"
+    );
+    s.rescan_games(&mut |_| {});
+    assert!(anti_cheat(&s).is_some());
+
+    // Install and swap refuse before anything is downloaded or written.
+    s.scan_games(&mut |_| {});
+    let cancel = CancelToken::new();
+    let refused = s.install(&request("Elden Ring"), &mut |_| {}, &cancel);
+    assert!(matches!(refused, Err(SessionError::AntiCheat { .. })));
+    let swap = |allow| {
+        s.swap_dll(
+            "Elden Ring",
+            "nvngx_dlss.dll",
+            "310.9.0.0",
+            false,
+            allow,
+            &mut |_| {},
+            &cancel,
+        )
+    };
+    assert!(matches!(swap(false), Err(SessionError::AntiCheat { .. })));
+    // With the user's agreement it goes on to the next check.
+    assert!(!matches!(swap(true), Err(SessionError::AntiCheat { .. })));
+    let apply = s.fsr4_apply("Elden Ring", "any", false, &mut |_| {}, &cancel);
+    assert!(matches!(apply, Err(SessionError::AntiCheat { .. })));
 }

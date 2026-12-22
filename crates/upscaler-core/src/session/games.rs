@@ -113,11 +113,21 @@ impl Session {
     /// result for every other call and flushes the cache to disk. Returns all games, before
     /// any list filter. Scanning is read-only and makes no network connection.
     pub fn scan_games(&self, progress: ProgressFn) -> Vec<GameSummary> {
+        self.scan(false, progress)
+    }
+
+    /// [`Session::scan_games`] when the user asked for it: every game folder is read again,
+    /// so a file changed anywhere below it is seen.
+    pub fn rescan_games(&self, progress: ProgressFn) -> Vec<GameSummary> {
+        self.scan(true, progress)
+    }
+
+    fn scan(&self, force: bool, progress: ProgressFn) -> Vec<GameSummary> {
         progress(&Progress::step("Scanning your libraries..."));
         self.warm_analyzer();
         let config = self.settings();
         let allowed = (!config.scan_drive_roots.is_empty()).then_some(&config.scan_drive_roots[..]);
-        let analyzer = |game: &mut Game| self.analyzer.analyze_game(game, false);
+        let analyzer = |game: &mut Game| self.analyzer.analyze_game(game, force);
         let games = self
             .scanner
             .scan_all_games(&config.scan_sources, allowed, &analyzer);
@@ -205,10 +215,15 @@ impl Session {
     }
 
     pub(super) fn reanalyze(&self, game: &mut Game) {
+        self.read_again(game);
+        self.store_game(game);
+    }
+
+    /// Reads the game's folder as it is now, without touching the game list.
+    pub(super) fn read_again(&self, game: &mut Game) {
         self.warm_analyzer();
         analyze::invalidate_cache_for_path(Path::new(&game.install_path));
         self.analyzer.analyze_game(game, true);
-        self.store_game(game);
     }
 
     // -- A game's page ----------------------------------------------------------------

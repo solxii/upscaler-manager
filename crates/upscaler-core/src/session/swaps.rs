@@ -402,17 +402,21 @@ impl Session {
     /// Replaces a game's DLL with a build, in every folder it sits in, backing the game's own
     /// up first. `file` may be a part of the name when it is unambiguous; `version` may be
     /// `latest`, which only ever installs a build strictly newer than the game's file. `allow_download` lets the archive be used when nothing local has it.
+    #[allow(clippy::too_many_arguments)]
     pub fn swap_dll(
         &self,
         query: &str,
         file: &str,
         version: &str,
         allow_download: bool,
+        allow_anti_cheat: bool,
         progress: ProgressFn,
         cancel: &CancelToken,
     ) -> Result<SwapReport> {
-        let game = self.game(query)?;
+        let mut game = self.game(query)?;
         let _op = self.begin(&game)?;
+        self.reanalyze(&mut game);
+        Self::check_anti_cheat(&game, allow_anti_cheat)?;
         let _ = self.dll_swaps.forget_stale_swaps(&game);
         let slot = self.slot_for(&game, file)?;
         let entry = if matches!(version.to_lowercase().as_str(), "latest" | "newest") {
@@ -442,7 +446,6 @@ impl Session {
                 source_label: entry.source_label.clone(),
             },
         )?;
-        let mut game = game;
         self.reanalyze(&mut game);
         Ok(SwapReport {
             game: game_id(&game),
@@ -731,11 +734,14 @@ impl Session {
         &self,
         query: &str,
         build_id: &str,
+        allow_anti_cheat: bool,
         progress: ProgressFn,
         cancel: &CancelToken,
     ) -> Result<Fsr4PreviewReport> {
-        let game = self.game(query)?;
+        let mut game = self.game(query)?;
         let _op = self.begin(&game)?;
+        self.reanalyze(&mut game);
+        Self::check_anti_cheat(&game, allow_anti_cheat)?;
         if let Some(refused) = self.fsr4.refusal(&game) {
             return Err(SessionError::msg(refused));
         }
@@ -750,7 +756,6 @@ impl Session {
         Self::check_cancel(cancel)?;
         progress(&Progress::step("Writing the files..."));
         self.fsr4.apply(&game, &plan, &sources)?;
-        let mut game = game;
         self.reanalyze(&mut game);
         Ok(report)
     }
