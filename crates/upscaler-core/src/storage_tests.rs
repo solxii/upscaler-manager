@@ -180,27 +180,116 @@ fn a_backup_is_named_after_the_game_not_the_build_folder() {
 }
 
 #[test]
-fn backup_of_a_deleted_game_is_spent() {
+fn backup_of_a_missing_game_folder_is_kept_until_confirmed() {
     let f = Fake::new();
     let gone = f.game_dir("Uninstalled");
     f.add_backup(&gone);
     fs::remove_dir_all(&gone).unwrap();
     let items = f.inventory().scan();
     let backup = items.iter().find(|i| i.group == "Backups").unwrap();
-    assert_eq!(backup.tier, StorageTier::SpentBackup);
-    assert!(backup.note.as_deref().unwrap().contains("gone"));
+    assert_eq!(backup.tier, StorageTier::KeptBackup);
+    assert!(backup.note.as_deref().unwrap().contains("SD card"));
+    assert_eq!(f.inventory().needed_backups().len(), 1);
 }
 
 #[test]
-fn a_backup_with_no_readable_manifest_is_spent_and_says_the_game_is_unknown() {
+fn a_backup_of_an_unknown_or_unreadable_game_is_kept() {
     let f = Fake::new();
-    let dir = f.root.join("Backups/mystery_00000000");
-    fs::create_dir_all(dir.join("files")).unwrap();
+    let unknown = f.root.join("Backups/mystery_00000000");
+    fs::create_dir_all(unknown.join("files")).unwrap();
+    fs::write(unknown.join("files/original.dll"), "x").unwrap();
+    let broken = f.root.join("Backups/broken_00000000");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join("manifest.json"), "{ not json").unwrap();
+    let empty = f.root.join("Backups/empty_00000000");
+    fs::create_dir_all(empty.join("files")).unwrap();
+
     let items = f.inventory().scan();
-    let backup = items.iter().find(|i| i.group == "Backups").unwrap();
-    assert_eq!(backup.tier, StorageTier::SpentBackup);
-    assert_eq!(backup.label, "mystery_00000000");
-    assert!(backup.note.as_deref().unwrap().contains("unknown"));
+    let tier = |label: &str| items.iter().find(|i| i.label == label).unwrap().tier;
+    assert_eq!(tier("mystery_00000000"), StorageTier::KeptBackup);
+    assert_eq!(tier("broken_00000000"), StorageTier::KeptBackup);
+    // Nothing in it, so nothing to lose.
+    assert_eq!(tier("empty_00000000"), StorageTier::SpentBackup);
+}
+
+#[test]
+fn an_unfinished_install_keeps_its_originals() {
+    let f = Fake::new();
+    let game = f.game_dir("Interrupted");
+    let dir = f.add_backup(&game);
+    let manifest = InstallationManifest {
+        operation_status: "in_progress".into(),
+        installed_game_directory: Some(game.to_string_lossy().into_owned()),
+        ..InstallationManifest::default()
+    };
+    fs::write(
+        dir.join("manifest.json"),
+        json::to_string(&manifest).unwrap(),
+    )
+    .unwrap();
+    let items = f.inventory().scan();
+    assert_eq!(tier_of_backup_for(&items, &game), StorageTier::KeptBackup);
+}
+
+/// A backup folder as a game with only swapped files leaves it: no install manifest.
+fn record_only_backup(f: &Fake, record: &str, text: &str) -> StorageItem {
+    let dir = f.root.join("Backups/swapped_00000000");
+    fs::create_dir_all(dir.join("files")).unwrap();
+    fs::write(dir.join("files/original.dll"), "x").unwrap();
+    fs::write(dir.join(record), text).unwrap();
+    f.inventory()
+        .scan()
+        .into_iter()
+        .find(|i| i.group == "Backups")
+        .unwrap()
+}
+
+#[test]
+fn a_backup_with_only_a_swap_record_is_live_and_named_after_the_game() {
+    let records = [
+        (
+            "swaps.json",
+            r#"{ "GameName": "Alan Wake 2", "Files": [ { "FileName": "nvngx_dlss.dll" } ] }"#,
+        ),
+        (
+            "fsr4swap.json",
+            r#"{ "GameName": "Alan Wake 2", "Files": [ { "FileName": "x.dll" } ] }"#,
+        ),
+    ];
+    for (name, text) in records {
+        for body in [text, "{ not json"] {
+            let f = Fake::new();
+            let item = record_only_backup(&f, name, body);
+            assert_eq!(item.tier, StorageTier::LiveBackup, "{name} {body}");
+            if body == text {
+                assert_eq!(item.label, "Alan Wake 2");
+            }
+            assert!(!f.inventory().delete(&item));
+            assert!(item.path.join("files/original.dll").is_file());
+        }
+    }
+}
+
+#[test]
+fn a_backup_with_an_install_and_a_swap_record_is_live_wherever_the_game_is() {
+    for record in ["swaps.json", "fsr4swap.json"] {
+        let f = Fake::new();
+        let game = f.game_dir("Mixed");
+        let dir = f.add_backup(&game);
+        fs::write(
+            dir.join(record),
+            r#"{ "GameName": "Mixed", "Files": [ { "FileName": "x.dll" } ] }"#,
+        )
+        .unwrap();
+        // OptiScaler already gone from the game, then the drive unplugged.
+        for gone in [false, true] {
+            if gone {
+                fs::remove_dir_all(&game).unwrap();
+            }
+            let items = f.inventory().scan();
+            assert_eq!(tier_of_backup_for(&items, &game), StorageTier::LiveBackup);
+        }
+    }
 }
 
 #[test]

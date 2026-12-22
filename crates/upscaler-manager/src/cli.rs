@@ -713,7 +713,10 @@ fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
 }
 
 fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
-    use upscaler_core::desktop::{RemoveOptions, plan_app_traces, uninstall_app_traces};
+    use upscaler_core::desktop::{
+        RemoveOptions, backups_needed_message, games_needing_backups, plan_app_traces,
+        uninstall_app_traces,
+    };
     args.known(&["all"])?;
     args.need(0, "uninstall-app [--yes] [--all]")?;
     let entry_only = RemoveOptions::default();
@@ -721,6 +724,14 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
         .into_iter()
         .filter(|t| !plan_app_traces(&entry_only).contains(t))
         .collect();
+    // Checked before anything is deleted, so nothing is half done.
+    let needed = games_needing_backups(&upscaler_core::paths::root());
+    if args.has("all") && !needed.is_empty() {
+        return Err(Failure::Session(SessionError::Message(format!(
+            "Nothing was removed. {}",
+            backups_needed_message(&needed)
+        ))));
+    }
     // Data is deleted only when asked for: --all, or a yes to the question (never by --yes).
     let delete_data = if args.has("all") {
         true
@@ -731,13 +742,21 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
         for t in &data {
             println!("  {:?}: {} ({} bytes)", t.kind, t.path.display(), t.bytes);
         }
-        ask("Delete that data too?")
+        if !needed.is_empty() {
+            println!("{}", backups_needed_message(&needed));
+        }
+        ask(if needed.is_empty() {
+            "Delete that data too?"
+        } else {
+            "Delete the rest of that data?"
+        })
     };
-    let options = if delete_data {
+    let mut options = if delete_data {
         RemoveOptions::everything()
     } else {
         entry_only
     };
+    options.backups &= needed.is_empty();
     if !confirm("Remove the menu entry and icons?", args) {
         return Err(Failure::Declined);
     }

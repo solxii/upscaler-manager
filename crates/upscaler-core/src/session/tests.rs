@@ -437,6 +437,25 @@ fn storage_lists_and_removes_inside_the_app_folder_only() {
 }
 
 #[test]
+fn a_kept_backup_is_deleted_only_after_the_user_agreed() {
+    let _scope = ScopedAppData::new();
+    let s = Session::with_options(options(vec![], None));
+    let dir = crate::paths::root().join("Backups").join("card_game_1");
+    fs::create_dir_all(dir.join("files")).unwrap();
+    fs::write(dir.join("files").join("original.dll"), "x").unwrap();
+    let entry = s
+        .storage_list()
+        .into_iter()
+        .find(|e| e.path == dir)
+        .unwrap();
+    assert_eq!(entry.tier, crate::storage::StorageTier::KeptBackup);
+    assert!(s.storage_remove(&dir).is_err(), "a bulk clean-up");
+    assert!(dir.is_dir());
+    s.storage_remove_confirmed(&dir).unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
 fn local_cover_art_is_found_before_any_download() {
     let _scope = ScopedAppData::new();
     let tmp = tempfile::tempdir().unwrap();

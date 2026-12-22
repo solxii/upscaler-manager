@@ -3,7 +3,7 @@
 
 use super::types::*;
 use super::{Result, Session, SessionError};
-use crate::storage::{StorageInventory, format_size};
+use crate::storage::{StorageInventory, StorageTier, format_size};
 use std::path::Path;
 
 impl Session {
@@ -30,8 +30,19 @@ impl Session {
     }
 
     /// Removes one stored item, named by its path as [`Session::storage_list`] gave it.
-    /// Backups a game still relies on are refused.
+    /// Backups a game still relies on are refused, and so are kept backups: those go
+    /// through [`Session::storage_remove_confirmed`].
     pub fn storage_remove(&self, path: &Path) -> Result<()> {
+        self.remove_stored(path, false)
+    }
+
+    /// [`Session::storage_remove`] for a kept backup too, once the user has been told that
+    /// the game files in it are lost and agreed.
+    pub fn storage_remove_confirmed(&self, path: &Path) -> Result<()> {
+        self.remove_stored(path, true)
+    }
+
+    fn remove_stored(&self, path: &Path, confirmed: bool) -> Result<()> {
         let inventory = self.inventory();
         let item = inventory
             .scan()
@@ -47,6 +58,13 @@ impl Session {
             return Err(SessionError::msg(format!(
                 "{} holds the original files of a game that is still modified. Remove \
                  OptiScaler or undo the swap in that game first.",
+                item.label
+            )));
+        }
+        if item.tier == StorageTier::KeptBackup && !confirmed {
+            return Err(SessionError::msg(format!(
+                "{} is kept: it may hold a game's only original files. Delete it on its own \
+                 in Settings > Storage.",
                 item.label
             )));
         }

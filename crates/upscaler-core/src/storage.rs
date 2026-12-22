@@ -9,10 +9,8 @@
 //! app's own data folder, and re-checks a backup's standing at delete time, so a stale
 //! listing cannot remove the original of a game that has been swapped since.
 
-use crate::backup::BackupStore;
-use crate::models::{AppConfiguration, InstallationManifest, json};
+use crate::models::{AppConfiguration, Fsr4SwapManifest, InstallationManifest, SwapManifest, json};
 use crate::paths;
-use crate::swap::dll::DllSwapService;
 use serde::Serialize;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +25,10 @@ pub enum StorageTier {
     UserImport,
     /// A backup no game is relying on any more. Free to reclaim.
     SpentBackup,
+    /// A backup that may still be a game's only copy of its files, but the app cannot
+    /// tell: the game folder is not there, or the record is missing or unreadable. Never
+    /// part of a bulk clean-up; deleted one at a time, after the user was told what is lost.
+    KeptBackup,
     /// The original files of a game that still has OptiScaler (or a swap) in it. Deleting
     /// this strands the game in its modified state.
     LiveBackup,
@@ -71,7 +73,8 @@ impl StorageItem {
         self
     }
 
-    /// Everything except a live backup, which has to be reverted first.
+    /// Everything except a live backup, which has to be reverted first. A kept backup
+    /// ([`StorageTier::KeptBackup`]) needs the user's explicit agreement as well.
     pub fn can_delete(&self) -> bool {
         self.tier != StorageTier::LiveBackup
     }
@@ -265,82 +268,123 @@ impl StorageInventory {
 
     /// Backups, split by whether anything still depends on them.
     fn scan_backups(&self, items: &mut Vec<StorageItem>) {
-        let root = self.base_dir.join("Backups");
-        let Some(swaps) = self.swaps() else {
-            return;
-        };
-        for dir in subdirectories(&root) {
-            items.push(Self::backup_item(&swaps, dir));
+        for dir in subdirectories(&self.base_dir.join("Backups")) {
+            items.push(Self::backup_item(dir));
         }
     }
 
-    fn swaps(&self) -> Option<DllSwapService> {
-        let root = self.base_dir.join("Backups");
-        root.is_dir()
-            .then(|| BackupStore::with_root(root).ok())
-            .flatten()
-            .map(DllSwapService::with_store)
+    /// The backups a game depends on, or may: live ones and those the app cannot tell
+    /// about. Deleting the app's data while there are any would lose game files.
+    pub fn needed_backups(&self) -> Vec<StorageItem> {
+        let mut items = Vec::new();
+        self.scan_backups(&mut items);
+        items.retain(|i| matches!(i.tier, StorageTier::LiveBackup | StorageTier::KeptBackup));
+        items
     }
 
-    fn backup_item(swaps: &DllSwapService, dir: PathBuf) -> StorageItem {
+    fn backup_item(dir: PathBuf) -> StorageItem {
         let manifest = load_manifest(&dir);
+        // Swaps and the FSR 4 set keep their own records, and write no install manifest.
+        let swaps: SwapRecord = read_record(&dir.join("swaps.json"), |m: SwapManifest| {
+            let dir = m.files.iter().find_map(|f| {
+                Some(f.installed_in_directory.clone())
+                    .filter(|d| !d.is_empty())
+                    .or_else(|| f.copies.first().map(|c| c.directory.clone()))
+            });
+            (m.game_name, dir, m.files.is_empty())
+        });
+        let fsr4: SwapRecord = read_record(&dir.join("fsr4swap.json"), |m: Fsr4SwapManifest| {
+            let dir = m.files.first().map(|f| f.directory.clone());
+            (m.game_name, dir, m.files.is_empty())
+        });
+        let records = [swaps, fsr4];
+        let swapped = records.iter().any(SwapRecord::in_use);
+
         let game_dir = manifest
             .as_ref()
-            .and_then(|m| m.installed_game_directory.clone());
-        let label = match &game_dir {
-            Some(d) => describe_game(d),
-            None => file_name_of(&dir),
-        };
+            .and_then(|m| m.installed_game_directory.clone())
+            .or_else(|| records.iter().find_map(|r| r.directory.clone()))
+            .filter(|d| !d.is_empty());
+        let label = records
+            .iter()
+            .filter(|r| r.in_use())
+            .find_map(|r| r.game_name.clone())
+            .or_else(|| game_dir.as_deref().map(describe_game))
+            .unwrap_or_else(|| file_name_of(&dir));
         let size = directory_size(&dir);
-
-        let spent = |note: &str, game_dir: Option<String>| {
-            let mut item = StorageItem::new(
-                StorageTier::SpentBackup,
-                "Backups",
-                label.clone(),
-                dir.clone(),
-                size,
-            )
-            .with_note(note);
-            item.game_directory = game_dir;
+        let item = |tier, note: &str| {
+            let mut item =
+                StorageItem::new(tier, "Backups", label.clone(), dir.clone(), size).with_note(note);
+            item.game_directory = game_dir.clone();
             item
         };
 
-        let Some(game_dir) = game_dir else {
-            return spent("The game folder is unknown.", None);
-        };
-        if !Path::new(&game_dir).is_dir() {
-            return spent("The game folder is gone.", Some(game_dir));
-        }
-
-        // Still installed? Then Revert needs these files. The committed manifest just
-        // read is the authority; re-deriving its location from the game path could
-        // disagree with the folder being looked at.
+        let folder = game_dir.as_deref().map(Path::new);
         let committed = manifest
             .as_ref()
             .is_some_and(|m| m.operation_status.eq_ignore_ascii_case("committed"));
-        let has_swaps = swaps.has_swaps_for_directory(Path::new(&game_dir));
+        // Still installed? Then Remove needs these files. The committed manifest just
+        // read is the authority; re-deriving its location from the game path could
+        // disagree with the folder being looked at.
+        let installed = committed
+            && manifest
+                .as_ref()
+                .and_then(|m| m.installed_game_directory.as_deref())
+                .is_some_and(game_still_has_optiscaler);
 
-        if committed && game_still_has_optiscaler(&game_dir) {
-            let mut item = StorageItem::new(StorageTier::LiveBackup, "Backups", label, dir, size)
-                .with_note(if has_swaps {
-                    "This game still has OptiScaler installed, and swapped DLLs."
-                } else {
-                    "This game still has OptiScaler installed."
-                });
-            item.game_directory = Some(game_dir);
-            item
-        } else if has_swaps {
-            // Swapping needs no OptiScaler, so a backup can be live without a trace of it
-            // in the folder. Calling this "already reverted" would delete the only copy
-            // of the game's own DLL.
-            let mut item = StorageItem::new(StorageTier::LiveBackup, "Backups", label, dir, size)
-                .with_note("This game has DLLs swapped by this app. These are its original files.");
-            item.game_directory = Some(game_dir);
-            item.swaps_only = true;
-            item
-        } else {
-            spent("This game has already been reverted.", Some(game_dir))
+        if swapped {
+            let note = if records.iter().any(|r| r.unreadable) {
+                "The record of swapped DLLs here can't be read, so these files are kept. \
+                 They may be a game's only originals."
+            } else if installed {
+                "This game still has OptiScaler installed, and swapped DLLs."
+            } else {
+                "This game has DLLs swapped by this app. These are its original files."
+            };
+            let mut live = item(StorageTier::LiveBackup, note);
+            live.swaps_only = !installed;
+            return live;
+        }
+        if installed {
+            return item(
+                StorageTier::LiveBackup,
+                "This game still has OptiScaler installed.",
+            );
+        }
+
+        if manifest.is_none() {
+            if dir.join("manifest.json").exists() {
+                return item(
+                    StorageTier::KeptBackup,
+                    "Kept: the app can't read this backup's record. It may hold a game's \
+                     only original files.",
+                );
+            }
+            if !holds_files(&dir) {
+                return item(
+                    StorageTier::SpentBackup,
+                    "Nothing in it is needed any more.",
+                );
+            }
+        }
+        match folder {
+            None => item(
+                StorageTier::KeptBackup,
+                "Kept: the app doesn't know which game these files belong to.",
+            ),
+            Some(f) if !f.is_dir() => item(
+                StorageTier::KeptBackup,
+                "Kept: the game folder isn't there now. If it is on a drive or SD card, \
+                 connect it and open Storage again.",
+            ),
+            Some(_) if manifest.is_some() && !committed => item(
+                StorageTier::KeptBackup,
+                "Kept: an install here did not finish. Open the game and use Repair or Remove.",
+            ),
+            Some(_) => item(
+                StorageTier::SpentBackup,
+                "This game has already been reverted.",
+            ),
         }
     }
 
@@ -362,12 +406,9 @@ impl StorageInventory {
             );
             return false;
         }
-        if item.group == "Backups"
-            && let Some(swaps) = self.swaps()
-            && Self::backup_item(&swaps, item.path.clone()).tier == StorageTier::LiveBackup
-        {
+        if item.group == "Backups" && Self::backup_item(item.path.clone()).tier != item.tier {
             crate::log!(
-                "[Storage] Refused to delete a backup that is in use now: {}",
+                "[Storage] Refused to delete a backup that has changed since it was listed: {}",
                 item.label
             );
             return false;
@@ -418,6 +459,64 @@ impl StorageInventory {
 fn game_still_has_optiscaler(game_dir: &str) -> bool {
     let dir = Path::new(game_dir);
     dir.join("OptiScaler.dll").is_file() || dir.join("OptiScaler.ini").is_file()
+}
+
+/// What one of the swap records in a backup folder says.
+#[derive(Default)]
+struct SwapRecord {
+    unreadable: bool,
+    has_files: bool,
+    game_name: Option<String>,
+    directory: Option<String>,
+}
+
+impl SwapRecord {
+    /// An unreadable record counts: it may still point at the only copy of a file.
+    fn in_use(&self) -> bool {
+        self.unreadable || self.has_files
+    }
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    read: impl FnOnce(T) -> (String, Option<String>, bool),
+) -> SwapRecord {
+    let parsed = match fs::read(path) {
+        Ok(bytes) => json::from_slice::<T>(&bytes).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return SwapRecord::default(),
+        Err(_) => None,
+    };
+    let Some(parsed) = parsed else {
+        return SwapRecord {
+            unreadable: true,
+            ..SwapRecord::default()
+        };
+    };
+    let (game_name, directory, empty) = read(parsed);
+    SwapRecord {
+        unreadable: false,
+        has_files: !empty,
+        game_name: Some(game_name).filter(|n| !n.is_empty()),
+        directory: directory.filter(|d| !d.is_empty()),
+    }
+}
+
+/// True when the folder holds anything but the swap records.
+fn holds_files(dir: &Path) -> bool {
+    fn any(dir: &Path, top: bool) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return true;
+        };
+        entries.flatten().any(|e| {
+            let name = e.file_name();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                any(&e.path(), false)
+            } else {
+                !(top && (name == "swaps.json" || name == "fsr4swap.json"))
+            }
+        })
+    }
+    any(dir, true)
 }
 
 fn load_manifest(backup_dir: &Path) -> Option<InstallationManifest> {

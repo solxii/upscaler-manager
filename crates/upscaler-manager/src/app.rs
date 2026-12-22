@@ -349,6 +349,8 @@ enum ConfirmAction {
     Swap(Id),
     /// Install or update the open page's game, though it has anti-cheat.
     Anyway { play: bool, repair: bool },
+    /// Delete a kept backup, the only one that loses game files.
+    Backup(StorageEntry),
 }
 
 struct ConfirmState {
@@ -2928,6 +2930,7 @@ impl App {
                 match c.action {
                     ConfirmAction::Remove(g) => self.remove(g),
                     ConfirmAction::Swap(k) => self.run_swap(k, true),
+                    ConfirmAction::Backup(e) => self.delete_backup(e),
                     ConfirmAction::Anyway { play, repair } => {
                         let gi = self.page.game;
                         if let Some(g) = self.games.get(gi) {
@@ -4475,6 +4478,20 @@ impl App {
         if !entry.can_delete {
             return;
         }
+        if entry.tier == upscaler_core::storage::StorageTier::KeptBackup {
+            let title = format!("Delete the backup of {}?", entry.label);
+            let body = "These are the game's original files, and this is the only copy the \
+                        app has. After deleting it, the app cannot put the game back. If the \
+                        game is still installed somewhere, have the launcher check its files.";
+            self.open_confirm(
+                ConfirmAction::Backup(entry),
+                title,
+                body,
+                "Delete backup",
+                true,
+            );
+            return;
+        }
         if self.armed != Some(i) {
             // A second press confirms: some of these are the only copy of a file you added.
             self.armed = Some(i);
@@ -4483,6 +4500,20 @@ impl App {
         self.armed = None;
         spawn(&self.session, move |s| {
             let text = match s.storage_remove(&entry.path) {
+                Ok(()) => format!("Removed {}.", entry.label),
+                Err(e) => plain_error(&e),
+            };
+            let list = s.storage_list();
+            post(move |a| {
+                a.storage_ready(list);
+                a.say(text);
+            });
+        });
+    }
+
+    fn delete_backup(&mut self, entry: StorageEntry) {
+        spawn(&self.session, move |s| {
+            let text = match s.storage_remove_confirmed(&entry.path) {
                 Ok(()) => format!("Removed {}.", entry.label),
                 Err(e) => plain_error(&e),
             };
