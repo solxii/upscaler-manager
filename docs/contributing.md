@@ -8,9 +8,9 @@ The app is a Cargo workspace:
 - `crates/upscaler-mcp`: the MCP server ([mcp.md](mcp.md)).
 - `native/omniloader`: the C++ omniloader DLL, built with MinGW-w64.
 
-Up to v0.36.0 the app was C# with Avalonia. The Rust rewrite reads and writes the same
-files, so existing users upgrade in place. Module docs still name the C# files they
-replaced; the C# source is in the git history before v0.37.0.
+The app was first C# with Avalonia. The Rust rewrite reads and writes the same files, so
+existing users upgrade in place. Module docs still name the C# files they replaced; the
+C# source is in the git history.
 
 ## Rules
 

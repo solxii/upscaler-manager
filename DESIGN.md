@@ -16,7 +16,8 @@ This file is the contract. If a screen disagrees with it, the screen is wrong.
 3. **One primary action per screen**, in the accent colour, at the lower right.
 4. **The accent is never decorative.** The primary button and a live state. Focus is
    cobalt, never the accent.
-5. **Show state, not instructions.** "DLSS 310.1.0" beats "this game has DLSS installed".
+5. **Show state, not instructions.** "DLSS" and its version beats "this game has DLSS
+   installed".
 6. **For everyone.** Follows the system text size and colour scheme, works with a screen
    reader, and stays readable on a 7-inch screen at arm's length.
 
@@ -28,9 +29,9 @@ One app, three views of the same library, switched from the top bar or the View 
 - **Grid** — covers with a side panel, for a desktop window.
 - **List** — a table with multi-select, for bulk updates with a mouse.
 
-The game page has the install choices on the left, Doctor and "Files written" on the
+The game page has the install choices on the left, Health and "Files written" on the
 right, and the split button at the lower right: Install / Update to X / Apply changes /
-Repair / Play, with Install and play, Play, Check with Doctor and Remove OptiScaler in
+Repair / Play, with Install and play, Check health, Play and Remove OptiScaler in
 its menu. Advanced options are a collapsed section on the same page. FSR 4 rows only
 appear when the upscaler is FSR or Auto.
 
@@ -70,7 +71,8 @@ visible on the focused control: on a handheld it is the only cursor.
 - A row label is a noun phrase: "Upscaler", not "Which upscaler to use".
 - No "simply", "just", "please", "Note that", no hype, no fake urgency.
 - A tooltip is one sentence. If it needs two, the label is wrong.
-- Numbers before words: "310.9.1.0 available" beats "a newer version is available".
+- Numbers before words: the new version and "available" beats "a newer version is
+  available".
 - Errors say what happened and what to do, in that order, in one sentence each.
 
 ## Code comments

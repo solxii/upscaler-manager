@@ -4,8 +4,8 @@
 #
 # Updates the installed Upscaler Manager to the latest GitHub release,
 # in place, WITHOUT touching your data: all settings, imported DLLs, .ini
-# profiles, backups and the download cache live in your OS config directory
-# (~/.config/UpscalerManager or ~/Library/Application Support/UpscalerManager),
+# profiles, backups and the download cache live in your config directory
+# (~/.config/UpscalerManager on Linux and macOS),
 # not in the install folder — so replacing the program here leaves them intact.
 #
 # Usage:  sh update.sh [--force] [--dir <install-dir>] [--wait-pid <pid>] [--relaunch]

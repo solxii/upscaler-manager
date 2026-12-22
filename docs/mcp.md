@@ -23,12 +23,12 @@ Where `upscaler-mcp` is, inside the folder you unpacked:
 
 Use its full path below.
 
-On Windows, releases up to 0.37.0 kept `upscaler-mcp.exe` beside the app. Updating moves it
+On Windows, older releases kept `upscaler-mcp.exe` beside the app. Updating moves it
 into `mcp`, so an assistant set up before then reports that it cannot start the server:
 change the path in its settings to the one in `mcp`. If the old file is still there, it is
 the old version and you can delete it.
 
-If an assistant is running the server while you update from 0.37.0 on Windows, the app may
+If an assistant is running the server during that first update on Windows, the app may
 not reopen by itself. Start `UpscalerManager.exe`, then restart the assistant.
 
 ### Claude Desktop
