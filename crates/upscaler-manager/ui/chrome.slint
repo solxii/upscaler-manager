@@ -72,6 +72,50 @@ component ViewTab inherits NavItem {
     }
 }
 
+// How the Library is shown: Gallery, Grid or List.
+component ViewSwitcher inherits Rectangle {
+    in property <int> view;
+    width: vrow.preferred-width + 8px;
+    height: Theme.s(40px);
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+    accessible-role: tab-list;
+    accessible-label: "View";
+    Rectangle {
+        x: root.view == 1 ? vt-grid.x : root.view == 2 ? vt-list.x : vt-gallery.x;
+        y: 3px;
+        width: root.view == 1 ? vt-grid.width : root.view == 2 ? vt-list.width : vt-gallery.width;
+        height: Theme.control-s;
+        border-radius: Theme.radius;
+        background: Theme.selected;
+        animate x, width {
+            duration: Motion.pill;
+            easing: spring(0.1);
+        }
+    }
+    vrow := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        vt-gallery := ViewTab {
+            nav-id: Ids.view-gallery;
+            text: "Gallery";
+            active: root.view == 0;
+        }
+        vt-grid := ViewTab {
+            nav-id: Ids.view-grid;
+            text: "Grid";
+            active: root.view == 1;
+        }
+        vt-list := ViewTab {
+            nav-id: Ids.view-list;
+            text: "List";
+            active: root.view == 2;
+        }
+    }
+}
+
 export component TopBar inherits Rectangle {
     in property <int> view;
     in property <int> section;
@@ -191,48 +235,46 @@ export component TopBar inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
         }
-        // View switcher
+        // The view selector belongs to the Library. Elsewhere it fades out as the pages do,
+        // and its place in the bar stays, so nothing beside it moves.
         Rectangle {
-            width: vrow.preferred-width + 8px;
-            height: Theme.s(40px);
-            y: (parent.height - self.height) / 2;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
-            accessible-role: tab-list;
-            accessible-label: "View";
-            Rectangle {
-                x: root.view == 1 ? vt-grid.x : root.view == 2 ? vt-list.x : vt-gallery.x;
-                y: 3px;
-                width: root.view == 1 ? vt-grid.width : root.view == 2 ? vt-list.width : vt-gallery.width;
-                height: Theme.control-s;
-                border-radius: Theme.radius;
-                background: Theme.selected;
-                animate x, width {
-                    duration: Motion.pill;
-                    easing: spring(0.1);
+            width: switcher.preferred-width;
+            property <bool> on: root.section == 0;
+            property <float> t: 0;
+            states [
+                on when self.on: {
+                    t: 1;
+                    in {
+                        animate t {
+                            delay: Motion.handover;
+                            duration: Motion.enter;
+                            easing: cubic-bezier(0.2, 0, 0, 1);
+                        }
+                    }
+                    out {
+                        animate t {
+                            duration: Motion.exit;
+                            easing: cubic-bezier(0.3, 0, 0.8, 0.15);
+                        }
+                    }
+                }
+            ]
+            changed t => {
+                if self.t == 0 {
+                    Nav.refocus += 1;
                 }
             }
-            vrow := HorizontalLayout {
-                padding: 3px;
-                spacing: 2px;
-                vt-gallery := ViewTab {
-                    nav-id: Ids.view-gallery;
-                    text: "Gallery";
-                    active: root.view == 0;
-                }
-                vt-grid := ViewTab {
-                    nav-id: Ids.view-grid;
-                    text: "Grid";
-                    active: root.view == 1;
-                }
-                vt-list := ViewTab {
-                    nav-id: Ids.view-list;
-                    text: "List";
-                    active: root.view == 2;
-                }
+            switcher := ViewSwitcher {
+                view: root.view;
+                // Leaves to the left, as the page does, and comes back from there.
+                x: Motion.reduce ? 0px : -(1 - parent.t) * 14px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                opacity: parent.t;
+                visible: parent.t > 0;
             }
+            // While it leaves, it cannot be pressed.
+            if !self.on && self.t > 0: TouchArea { }
         }
         // Device chip
         if root.roomy: Rectangle {

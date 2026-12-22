@@ -4237,6 +4237,7 @@ dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",
@@ -5019,6 +5020,7 @@ dependencies = [
 name = "upscaler-manager"
 version = "0.37.0"
 dependencies = [
+ "i-slint-backend-testing",
  "image",
  "png 0.17.16",
  "serde",

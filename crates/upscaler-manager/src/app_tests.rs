@@ -1,0 +1,465 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! The window's state, driven without a display. The games are made up and unknown to the
+//! session, so an install that is started goes nowhere; what it asked for is kept for
+//! Retry, which is what these tests read.
+
+use std::sync::OnceLock;
+
+use upscaler_core::session::{GpuSource, SessionOptions};
+
+use super::*;
+
+/// One app-data folder for every test here, never the real one.
+fn data_root() {
+    static ROOT: OnceLock<()> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("um-app-tests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        upscaler_core::paths::set_root_override(Some(dir));
+    });
+}
+
+pub(super) fn game(name: &str, installed: Option<&str>) -> Game {
+    Game {
+        id: format!("test:{name}"),
+        name: name.into(),
+        short: name.to_uppercase(),
+        bg: 0,
+        fg: 0,
+        store: "Steam".into(),
+        runtime: "Steam".into(),
+        has_list: String::new(),
+        has: Vec::new(),
+        installed: installed.map(str::to_string),
+        fsr_from: String::new(),
+        anti_cheat: false,
+        anti_cheat_name: String::new(),
+        has_upscaler: true,
+        launchable: true,
+        path: "/nowhere".into(),
+    }
+}
+
+/// An app past its startup: the games listed, the releases and the device read.
+pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App) {
+    data_root();
+    // Once per test thread; a test may open more than one window.
+    thread_local!(static BACKEND: () = i_slint_backend_testing::init_no_event_loop());
+    BACKEND.with(|_| ());
+    let ui = AppWindow::new().expect("a window");
+    let session = Session::with_options(SessionOptions {
+        config: Some(AppConfiguration {
+            welcome_shown: true,
+            check_app_updates: false,
+            check_component_releases: false,
+            download_cover_art: false,
+            ..config
+        }),
+        github_base: Some("http://127.0.0.1:9".into()),
+        gpu: GpuSource::Fixed(None),
+        scanners: Some(Vec::new()),
+        steam_root: Some(None),
+        ..Default::default()
+    });
+    let mut app = App::with_session(&ui, session);
+    app.games = games;
+    app.target = Some("0.9.5".into());
+    app.latest_beta = Some("0.9.6-pre1".into());
+    app.latest_nightly = Some("nightly-20261218".into());
+    app.device_known = true;
+    app.rebuild_visible();
+    (ui, app)
+}
+
+pub(super) fn recipe(name: &str, version: Option<&str>) -> InstallRecipe {
+    InstallRecipe {
+        name: name.into(),
+        opti_scaler_version: version.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+/// The version the install that was just started asked for.
+fn asked(app: &App, game: usize) -> Option<String> {
+    app.retry_of[&app.games[game].id].req.version.clone()
+}
+
+/// Lets the next press start another install.
+fn finish(app: &mut App) {
+    app.busy.clear();
+    app.ops.clear();
+    app.retry_of.clear();
+}
+
+#[test]
+fn update_to_installs_the_version_it_names_on_every_route() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4"))], AppConfiguration::default());
+    // The page.
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Update to 0.9.5");
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    assert_eq!(a.retry_of["test:a"].verb, "Updating");
+    finish(&mut a);
+    // "Update and play" from the page's menu.
+    a.open_menu(0, 0);
+    a.run_menu(1);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    // The library's button and menu.
+    a.leave_screen();
+    assert_eq!(a.home_primary(0), "Update to 0.9.5");
+    a.row_action(0, false);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_menu(0, 0);
+    a.run_menu(0);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    // What is remembered of it follows the newest, so the next update moves on.
+    assert_eq!(a.retry_of["test:a"].keep.opti_scaler_version, None);
+    finish(&mut a);
+    // A batch.
+    a.checked.insert(0);
+    a.open_bulk();
+    let plan = a.bulk_plan(a.bulk.as_ref().expect("the dialog"));
+    assert_eq!(plan[0].1.version.as_deref(), Some("0.9.5"));
+}
+
+#[test]
+fn the_page_never_takes_its_version_from_the_default_recipe() {
+    let mut cfg = AppConfiguration {
+        recipes: vec![recipe("Edge", Some("nightly")), recipe("Calm", None)],
+        ..Default::default()
+    };
+    cfg.game_recipes.insert("test:a".into(), "Calm".into());
+    cfg.game_recipes.insert("test:b".into(), "Calm".into());
+    let games = vec![game("a", Some("0.9.5")), game("b", None)];
+    let (_ui, mut a) = app(games, cfg);
+    a.apply_defaults();
+    a.open_game(0);
+    a.page.dirty = true;
+    assert_eq!(a.page_primary(), "Apply changes");
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_game(1);
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 1), None, "the newest stable, not the nightly");
+}
+
+#[test]
+fn a_kept_version_stays_and_is_not_offered_past() {
+    let cfg = AppConfiguration {
+        recipes: vec![recipe("Held", Some("0.9.4"))],
+        ..Default::default()
+    };
+    let games = vec![game("at", Some("0.9.4")), game("behind", Some("0.9.3"))];
+    let (_ui, mut a) = app(games, cfg);
+    assert!(a.status_of(0) == Status::Installed);
+    assert_eq!(a.home_primary(1), "Update to 0.9.4");
+    a.row_action(1, false);
+    assert_eq!(asked(&a, 1).as_deref(), Some("0.9.4"));
+    assert_eq!(
+        a.retry_of["test:behind"]
+            .keep
+            .opti_scaler_version
+            .as_deref(),
+        Some("0.9.4")
+    );
+}
+
+#[test]
+fn reinstall_in_the_page_menu_installs() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.5"))], AppConfiguration::default());
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Play");
+    assert_eq!(a.build_menu(0, true)[0].label, "Reinstall");
+    a.open_menu(0, 0);
+    a.run_menu(0);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    assert_eq!(a.retry_of["test:a"].verb, "Reinstalling");
+}
+
+#[test]
+fn update_and_reinstall_keep_what_was_installed() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4"))], AppConfiguration::default());
+    let kept = InstallRecipe {
+        advanced: [("Spoof".to_string(), 1), ("Fakenvapi".to_string(), 1)].into(),
+        ..Default::default()
+    };
+    a.remember("test:a", Some(kept));
+    let spoofed = |a: &App| {
+        let r = &a.retry_of["test:a"].req;
+        r.add_fakenvapi && r.spoof == upscaler_core::session::SpoofKind::On
+    };
+    a.row_action(0, false);
+    assert!(spoofed(&a));
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_game(0);
+    assert!(a.page_custom(), "it differs from the recipe, and says so");
+    assert!(a.page_origin().contains("last installed"));
+    a.activate(ids::GAME_MAIN);
+    assert!(spoofed(&a));
+    finish(&mut a);
+    // Reset goes to the recipe, and picking the recipe's own version changes nothing.
+    a.reset_page();
+    assert!(!a.page_custom());
+    a.page.picked = Some("0.9.5".into());
+    assert!(!a.page_custom());
+    assert_eq!(a.page_primary(), "Update to 0.9.5");
+    // Picking a recipe for the game replaces what was remembered.
+    a.open_game(0);
+    a.pick_recipe(0);
+    assert!(a.cfg.last_installs.is_empty());
+    a.leave_screen();
+    a.row_action(0, false);
+    assert!(!spoofed(&a));
+}
+
+#[test]
+fn a_batch_is_not_started_while_one_runs() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    a.checked.insert(0);
+    a.open_bulk();
+    a.confirm_bulk();
+    assert!(a.bulk_run.is_some());
+    a.checked = [1].into();
+    a.open_bulk();
+    assert!(a.bulk.is_none(), "no second dialog");
+    let plan = vec![(1, a.planned(1, &a.effective_page(1)).expect("a plan"))];
+    a.update_games(plan.into_iter().map(|(g, (r, k))| (g, r, k)).collect());
+    assert!(!a.busy.contains_key("test:b"));
+}
+
+#[test]
+fn a_batch_leaves_anti_cheat_games_out() {
+    let mut cheat = game("hunt", None);
+    cheat.anti_cheat = true;
+    let (_ui, mut a) = app(
+        vec![game("a", Some("0.9.4")), cheat],
+        AppConfiguration::default(),
+    );
+    a.checked = [0, 1].into();
+    assert_eq!(a.bulk_label(&[0, 1]), "Update 1");
+    a.open_bulk();
+    let b = a.bulk.as_ref().expect("the dialog");
+    let plan = a.bulk_plan(b);
+    assert_eq!(plan.iter().map(|p| p.0).collect::<Vec<_>>(), [0]);
+    let data = a.bulk_data();
+    assert_eq!(data.go, "Update");
+    assert!(data.go_enabled);
+    assert_eq!(data.title, "Update OptiScaler on 1 game");
+    assert!(
+        data.summary
+            .contains("Left out because of anti-cheat: hunt")
+    );
+    a.close_bulk();
+    // Only anti-cheat games ticked: the dialog says why and installs nothing.
+    a.checked = [1].into();
+    assert_eq!(a.bulk_label(&[1]), "Review selection");
+    a.open_bulk();
+    assert!(!a.bulk_data().go_enabled);
+    a.confirm_bulk();
+    assert!(a.bulk_run.is_none() && a.busy.is_empty());
+    // The one-game route is still there.
+    a.close_bulk();
+    a.open_game(1);
+    a.activate(ids::GAME_MAIN);
+    assert!(a.confirm.is_some());
+}
+
+#[test]
+fn a_batch_is_named_for_what_it_does() {
+    assert_eq!(go_label("Update", 2), "Update 2 games");
+    assert_eq!(go_label("Reinstall", 2), "Reinstall on 2 games");
+    assert_eq!(
+        go_label("Install or update", 3),
+        "Install or update on 3 games"
+    );
+    assert_eq!(done_word(&["Updating", "Updating"]), "updated");
+    assert_eq!(done_word(&["Reinstalling"]), "reinstalled");
+    assert_eq!(done_word(&["Installing", "Updating"]), "done");
+}
+
+#[test]
+fn a_clicked_text_field_takes_the_keyboard() {
+    use slint::platform::WindowEvent;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let settle =
+        || i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let shortcuts = Rc::new(RefCell::new(String::new()));
+    let typed = Rc::new(RefCell::new(String::new()));
+    let nav = ui.global::<Nav>();
+    let seen = shortcuts.clone();
+    nav.on_key(move |text, _| seen.borrow_mut().push_str(&text));
+    let seen = typed.clone();
+    nav.on_search_edited(move |text| *seen.borrow_mut() = text.to_string());
+    ui.show().expect("a window");
+
+    let type_x = || {
+        for event in [
+            WindowEvent::KeyPressed { text: "x".into() },
+            WindowEvent::KeyReleased { text: "x".into() },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+    };
+    for view in [View::Gallery, View::Grid, View::List] {
+        a.set_view(view);
+        a.set_focus(ids::HERO_DROP);
+        settle();
+        typed.borrow_mut().clear();
+        a.click(ids::SEARCH);
+        settle();
+        type_x();
+        assert_eq!(*typed.borrow(), "x", "{view:?}");
+        assert_eq!(*shortcuts.borrow(), "", "{view:?}");
+        a.back();
+        settle();
+    }
+}
+
+#[test]
+fn letter_shortcuts_do_nothing_while_typing() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.click(ids::SEARCH);
+    assert!(a.editing);
+    for key in ["x", "y", "v", "s", " ", ",", ".", "[", "\u{8}"] {
+        a.key(key, false);
+    }
+    assert!(a.retry_of.is_empty() && a.toast.is_none());
+    assert!(a.editing && a.view == View::Gallery && a.screen == Screen::Home);
+    for c in [Command::QuickInstall, Command::Play, Command::ChangeView] {
+        a.command(c);
+    }
+    assert!(a.retry_of.is_empty() && a.view == View::Gallery);
+}
+
+#[test]
+fn nothing_acts_behind_a_dialog_or_a_menu() {
+    let shortcuts = ["x", "y", "v", "s", "[", "]", ",", "."];
+    for open in ["welcome", "results", "confirm", "bulk", "menu"] {
+        let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+        match open {
+            "welcome" => a.welcome = true,
+            "results" => a.results_open = true,
+            "confirm" => a.ask_anyway(0, "Install", false, false),
+            "bulk" => {
+                a.checked.insert(0);
+                a.open_bulk();
+            }
+            _ => a.open_menu(0, 0),
+        }
+        for key in shortcuts {
+            a.key(key, false);
+        }
+        assert!(a.retry_of.is_empty() && a.toast.is_none(), "{open}");
+        assert!(
+            a.screen == Screen::Home && a.view == View::Gallery,
+            "{open}"
+        );
+        assert!(a.section == 0 && a.store == 0, "{open}");
+    }
+}
+
+#[test]
+fn the_controller_is_ignored_while_the_window_is_away() {
+    use upscaler_core::input::{GamepadAction, GamepadEvent, GamepadInput};
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let press = |pressed| {
+        GamepadEvent::Input(GamepadInput {
+            action: GamepadAction::West,
+            pressed,
+        })
+    };
+    a.window_focus(true);
+    a.window_focus(false);
+    a.gamepad(press(true));
+    assert!(a.retry_of.is_empty());
+    a.window_focus(true);
+    a.gamepad(press(true));
+    assert!(a.retry_of.is_empty(), "held from before");
+    a.gamepad(press(false));
+    a.gamepad(press(true));
+    assert!(!a.retry_of.is_empty());
+}
+
+// ── The view selector belongs to the Library ────────────────────────────────
+
+const VIEW_TABS: [Id; 3] = [ids::VIEW_GALLERY, ids::VIEW_GRID, ids::VIEW_LIST];
+
+#[test]
+fn recipes_has_no_view_to_change() {
+    let (ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    a.set_view(View::Grid);
+    a.set_section(4);
+    a.command(Command::ChangeView);
+    for tab in VIEW_TABS {
+        assert!(!a.layout().contains(tab));
+        a.activate(tab);
+    }
+    assert!(a.view == View::Grid);
+    assert_eq!(ui.get_view(), 1);
+    a.set_section(0);
+    assert!(a.view == View::Grid, "the Library is as it was left");
+    assert!(VIEW_TABS.iter().all(|&t| a.layout().contains(t)));
+}
+
+#[test]
+fn focus_survives_the_selector_leaving_and_the_way_back() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None), game("c", None)],
+        AppConfiguration::default(),
+    );
+    // From a game: back on the same one.
+    let second = a.tile_id(1);
+    a.set_focus(second);
+    a.command(Command::NextSection);
+    assert!(a.layout().contains(a.focus));
+    a.command(Command::PrevSection);
+    assert_eq!(a.focus, second);
+    assert_eq!(a.pos_of(a.selected), 1);
+    // From the selector itself: on to the page now shown.
+    a.set_focus(ids::VIEW_LIST);
+    a.command(Command::NextSection);
+    assert_eq!(a.focus, ids::SEC_RECIPES);
+}
+
+#[test]
+fn anti_cheat_is_agreed_to_once_on_every_route_to_an_install() {
+    let mut g = game("a", None);
+    g.anti_cheat = true;
+    g.anti_cheat_name = "Easy Anti-Cheat".into();
+    let (_ui, mut a) = app(vec![g], AppConfiguration::default());
+    // Asked first: nothing starts.
+    a.row_action(0, false);
+    assert!(a.confirm.is_some() && a.retry_of.is_empty());
+    a.confirm = None;
+    // Agreed: what starts carries it, from the library as from the page.
+    a.anyway_asked.insert("test:a".into());
+    a.leave_screen();
+    a.row_action(0, false);
+    assert!(a.retry_of["test:a"].req.allow_anti_cheat);
+    finish(&mut a);
+    a.open_game(0);
+    a.activate(ids::GAME_MAIN);
+    assert!(a.retry_of["test:a"].req.allow_anti_cheat);
+}
+
+#[test]
+fn an_install_without_agreement_never_claims_it() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.row_action(0, false);
+    assert!(!a.retry_of["test:a"].req.allow_anti_cheat);
+}

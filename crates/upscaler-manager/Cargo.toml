@@ -23,6 +23,8 @@ slint = { version = "1.19", default-features = false, features = [
     "backend-winit",
     "renderer-femtovg",
     "renderer-software",
+    # Only to hear when the window gains or loses the focus.
+    "unstable-winit-030",
 ] }
 
 # Decodes cover art (JPEG and PNG only) on a worker thread, so the window never waits for it.
@@ -33,6 +35,10 @@ png = { version = "0.17", optional = true }
 
 [features]
 screenshots = ["dep:png"]
+
+[dev-dependencies]
+# Builds the window without a display, so tests can press its buttons.
+i-slint-backend-testing = "=1.19.1"
 
 [build-dependencies]
 slint-build = "1.19"

@@ -26,7 +26,9 @@ use crate::errors::{explain_error, is_missing_version};
 use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
-use crate::page::{AdvKind, CHANNELS, Options, Page, SwapAction, swap_rows};
+use crate::pad::PadGate;
+use crate::page::{CHANNELS, Options, Page, SwapAction, swap_rows};
+use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
@@ -239,6 +241,8 @@ enum Change {
     Recipes(Vec<InstallRecipe>, usize),
     /// The recipe a game installs with (by name); `None` goes back to the default one.
     GameRecipe(String, Option<String>),
+    /// What was last installed in a game; `None` forgets it.
+    LastInstall(String, Option<InstallRecipe>),
     /// A recipe was renamed: games that chose it keep it.
     RecipeRenamed(String, String),
     WelcomeShown,
@@ -289,6 +293,14 @@ impl Change {
                 }
                 None => {
                     c.game_recipes.remove(id);
+                }
+            },
+            Change::LastInstall(id, choices) => match choices {
+                Some(r) => {
+                    c.last_installs.insert(id.clone(), r.clone());
+                }
+                None => {
+                    c.last_installs.remove(id);
                 }
             },
             Change::RecipeRenamed(old, new) => {
@@ -388,6 +400,8 @@ fn remove_body(record: Option<usize>) -> String {
     }
 }
 
+const BATCH_RUNNING: &str = "A batch is still running.";
+
 /// The first install in a game with anti-cheat each run asks once.
 fn needs_anyway_confirm(anti_cheat: bool, asked: &HashSet<String>, id: &str) -> bool {
     anti_cheat && !asked.contains(id)
@@ -440,6 +454,8 @@ pub struct App {
     screen: Screen,
     view: View,
     section: usize,
+    /// The Library's own control that last held the focus, for coming back to it.
+    library_focus: Id,
     search: String,
     store: usize,
     hide_anticheat: bool,
@@ -482,6 +498,8 @@ pub struct App {
     bulk_run: Option<BulkRun>,
     summary: Option<BulkSummary>,
     results_open: bool,
+    /// Which controller presses count.
+    pad: PadGate,
     results_back_to: Id,
     source: Option<GamepadSource>,
     scanning: bool,
@@ -513,8 +531,6 @@ pub struct App {
     page_choice_changed: bool,
     /// How many filter buttons did not fit in the filter row (the window reports it).
     filters_hidden: usize,
-    /// The open page's choices were changed by hand since.
-    page_custom: bool,
     /// Where focus goes back to when the welcome screen closes.
     welcome_return: Id,
     /// The install confirmation, when it is open.
@@ -529,7 +545,11 @@ pub struct App {
 
 impl App {
     pub fn new(ui: &AppWindow) -> Self {
-        let session = Arc::new(make_session());
+        Self::with_session(ui, make_session())
+    }
+
+    fn with_session(ui: &AppWindow, session: Session) -> Self {
+        let session = Arc::new(session);
         let cfg = session.settings();
         let opts = Options::basic(None);
         let page = Page::new(0, &opts);
@@ -555,6 +575,7 @@ impl App {
             screen: Screen::Home,
             view: View::Gallery,
             section: 0,
+            library_focus: ids::HERO_MAIN,
             search: String::new(),
             store: 0,
             hide_anticheat: cfg.scan_sources.hide_anti_cheat_games,
@@ -585,6 +606,7 @@ impl App {
             bulk_run: None,
             summary: None,
             results_open: false,
+            pad: PadGate::default(),
             results_back_to: ids::HERO_MAIN,
             source: None,
             scanning: false,
@@ -608,7 +630,6 @@ impl App {
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,
             filters_hidden: 0,
-            page_custom: false,
             welcome_return: ids::HERO_MAIN,
             bulk: None,
             confirm: None,
@@ -861,10 +882,12 @@ impl App {
         let latest = i.latest_version.clone().unwrap_or_default();
         self.update_line = if i.update_available && i.latest_is_testing {
             format!(
-                "Testing build {latest} is available (not recommended). It is only installed when you press Update."
+                "Testing build {latest} is available (not recommended). It is only installed when you press Update to {latest}."
             )
         } else if i.update_available {
-            format!("Version {latest} is ready. It is only installed when you press Update now.")
+            format!(
+                "Version {latest} is ready. It is only installed when you press Update to {latest}."
+            )
         } else {
             "You are up to date.".into()
         };
@@ -1061,31 +1084,17 @@ impl App {
             .min(self.recipes().len().saturating_sub(1))
     }
 
+    fn releases(&self) -> Releases<'_> {
+        Releases {
+            stable: self.target.as_deref(),
+            beta: self.latest_beta.as_deref(),
+            nightly: self.latest_nightly.as_deref(),
+        }
+    }
+
     /// `opts` with a recipe's choices as its defaults.
-    fn resolve(&self, r: &InstallRecipe, mut o: Options) -> Options {
-        o.default_source = r
-            .fsr4_source
-            .as_deref()
-            .and_then(|k| o.sources.iter().position(|s| s.kind.key() == k))
-            .unwrap_or(o.auto_source);
-        o.default_omni = o.omni_default(r.fsr4_source.as_deref(), r.fsr4_builds.as_deref());
-        o.default_version = match r.opti_scaler_version.as_deref() {
-            None | Some("" | "auto" | "stable") => None,
-            Some("beta") => self.latest_beta.clone(),
-            Some("nightly") => self.latest_nightly.clone(),
-            Some(v) => Some(v.to_string()),
-        };
-        o.default_profile = r
-            .profile
-            .as_deref()
-            .and_then(|name| o.profiles.iter().position(|p| p == name))
-            .map_or(0, |i| i + 1);
-        o.default_upscaler = r
-            .upscaler
-            .as_deref()
-            .and_then(|id| o.upscalers.iter().position(|c| c.id == id))
-            .unwrap_or(0);
-        o
+    fn resolve(&self, r: &InstallRecipe, o: Options) -> Options {
+        plan::resolve(r, o, self.releases())
     }
 
     /// Position in `DEFAULT_CHANNELS` of the open recipe's version; `None` when it keeps to
@@ -1106,23 +1115,8 @@ impl App {
 
     /// A page holding a recipe's choices (the recipe editor, and a game's page before
     /// anything is changed on it).
-    fn recipe_page(&self, game: usize, r: &InstallRecipe, o: &Options) -> Page {
-        let mut page = Page::new(game, o);
-        for (i, a) in o.adv.iter().enumerate() {
-            if a.kind == AdvKind::Profile {
-                continue;
-            }
-            if let Some(&v) = r.advanced.get(&format!("{:?}", a.kind)) {
-                page.adv[i] = v.min(a.options.len().saturating_sub(1));
-            }
-        }
-        page
-    }
-
-    /// What installing recipe `r` into a game writes.
-    fn recipe_request(&self, game_id: &str, r: &InstallRecipe) -> InstallRequest {
-        let o = self.resolve(r, self.opts.clone());
-        self.recipe_page(0, r, &o).request(game_id, None, &o)
+    fn recipe_page(&self, game: usize, r: &InstallRecipe) -> Page {
+        plan::recipe_page(game, r, &self.opts, self.releases())
     }
 
     /// The recipe Install uses for game `gi`: the one chosen for it, else the default.
@@ -1136,15 +1130,82 @@ impl App {
     /// A game page holding recipe `i`'s choices.
     fn page_for_recipe(&self, game: usize, i: usize) -> Page {
         let list = self.recipes();
-        let r = &list[i.min(list.len() - 1)];
-        let o = self.resolve(r, self.opts.clone());
-        let mut page = self.recipe_page(game, r, &o);
-        page.picked = o.default_version.clone();
-        page
+        self.recipe_page(game, &list[i.min(list.len() - 1)])
     }
 
-    fn default_page(&self, game: usize) -> Page {
-        self.page_for_recipe(game, self.game_recipe(game))
+    /// The choices a game keeps: what was last installed in it, else its recipe.
+    fn effective(&self, gi: usize) -> InstallRecipe {
+        match self.games.get(gi) {
+            Some(g) => plan::effective(&self.cfg, &g.id, g.installed.is_some()),
+            None => self.recipes()[self.default_recipe()].clone(),
+        }
+    }
+
+    /// A game page as it opens, and what Update, Reinstall and Repair go by.
+    fn effective_page(&self, gi: usize) -> Page {
+        self.recipe_page(gi, &self.effective(gi))
+    }
+
+    /// The version in the game, when it is known.
+    fn installed_version(&self, gi: usize) -> Option<&str> {
+        self.games
+            .get(gi)?
+            .installed
+            .as_deref()
+            .filter(|v| *v != "?")
+    }
+
+    /// The update on offer for game `gi` with choices that follow `spec`.
+    fn offer_for(&self, gi: usize, spec: Option<&str>) -> Option<String> {
+        let g = self.games.get(gi)?;
+        if g.anti_cheat || !g.has_upscaler {
+            return None;
+        }
+        plan::offered(self.installed_version(gi), spec, self.releases())
+    }
+
+    /// The update the library offers for game `gi`.
+    fn offer(&self, gi: usize) -> Option<String> {
+        self.offer_for(gi, self.effective(gi).opti_scaler_version.as_deref())
+    }
+
+    /// The version the open page's main button writes, `None` for the newest stable.
+    fn page_version(&self) -> Option<String> {
+        let gi = self.page.game;
+        let installed = self.installed_version(gi);
+        if self.page_damaged() {
+            return self.page.repair_version(installed);
+        }
+        let offer = self.offer_for(gi, self.page.follow_spec.as_deref());
+        self.page.version(installed, offer)
+    }
+
+    /// The open page's choices differ from its recipe.
+    fn page_custom(&self) -> bool {
+        let gi = self.page.game;
+        let recipe = self.page_for_recipe(gi, self.game_recipe(gi));
+        self.differ(&self.page, &recipe)
+    }
+
+    /// What was last installed in game `gi` differs from its recipe.
+    fn record_differs(&self, gi: usize) -> bool {
+        let recipe = self.page_for_recipe(gi, self.game_recipe(gi));
+        self.differ(&self.effective_page(gi), &recipe)
+    }
+
+    fn differ(&self, a: &Page, b: &Page) -> bool {
+        a.choices(&self.opts, self.target()) != b.choices(&self.opts, self.target())
+    }
+
+    /// The install of `page` into game `gi`, and what to remember of it.
+    fn planned(&self, gi: usize, page: &Page) -> Option<(InstallRequest, InstallRecipe)> {
+        let g = self.games.get(gi)?;
+        let offer = self.offer_for(gi, page.follow_spec.as_deref());
+        let version = page.version(self.installed_version(gi), offer);
+        Some((
+            page.request(&g.id, version, &self.opts),
+            page.choices(&self.opts, self.target()),
+        ))
     }
 
     /// Puts the default recipe into the options quick installs read.
@@ -1172,7 +1233,10 @@ impl App {
     }
 
     fn status_of(&self, gi: usize) -> Status {
-        self.games[gi].status(self.target())
+        match self.games[gi].status(None) {
+            Status::Installed if self.offer(gi).is_some() => Status::Update,
+            s => s,
+        }
     }
 
     fn updates_label(&self) -> String {
@@ -1263,7 +1327,7 @@ impl App {
             return "Repair".into();
         }
         match self.status_of(game) {
-            Status::Update => match &self.target {
+            Status::Update => match self.offer(game) {
                 Some(t) => format!("Update to {t}"),
                 None => "Update".into(),
             },
@@ -1282,18 +1346,12 @@ impl App {
         match &g.installed {
             None => "Install".into(),
             Some(_) if self.page_damaged() => "Repair".into(),
-            Some(v) => {
-                // A version picked on the page wins. Otherwise the game is out of date
-                // exactly when the list says "Update available", so both agree.
-                match self.page.picked.as_deref() {
-                    Some(p) if !v.eq_ignore_ascii_case(p) => format!("Update to {p}"),
-                    None if self.status_of(self.page.game) == Status::Update => {
-                        format!("Update to {}", self.target().unwrap_or("latest"))
-                    }
-                    _ if self.page.dirty => "Apply changes".into(),
-                    _ => "Play".into(),
-                }
-            }
+            // The button names the version it writes (see `page_version`).
+            Some(v) => match self.page_version() {
+                Some(to) if !to.eq_ignore_ascii_case(v) => format!("Update to {to}"),
+                _ if self.page.dirty => "Apply changes".into(),
+                _ => "Play".into(),
+            },
         }
     }
 
@@ -1348,12 +1406,37 @@ impl App {
                     "Back up the files it replaces, then install",
                     "Install",
                 ),
+                _ if g.installed.is_none() => (
+                    "Install".into(),
+                    "Back up the files it replaces, then install",
+                    "Install",
+                ),
                 _ => (
                     "Reinstall".into(),
                     "Write the same files again",
                     "Reinstall",
                 ),
             }
+        };
+        // A recipe that keeps to another version than the game's: say which gets written.
+        let other = (verb == "Reinstall")
+            .then(|| {
+                let page = if on_page {
+                    &self.page
+                } else {
+                    &self.effective_page(game)
+                };
+                self.planned(game, page).and_then(|p| p.0.version)
+            })
+            .flatten()
+            .filter(|v| {
+                g.installed
+                    .as_deref()
+                    .is_some_and(|i| !i.eq_ignore_ascii_case(v))
+            });
+        let hint = match other {
+            Some(v) => format!("Write OptiScaler {v}"),
+            None => hint.to_string(),
         };
         let item = |k: Id, label: String, hint: &str, on: bool, sep: bool, danger: bool| MenuItem {
             id: ids::MENU + k,
@@ -1366,7 +1449,7 @@ impl App {
         let can_install = g.can_install();
         let mut m = Vec::new();
         if can_install {
-            m.push(item(0, main, hint, true, false, false));
+            m.push(item(0, main, &hint, true, false, false));
             m.push(item(
                 1,
                 format!("{verb} and play"),
@@ -1579,14 +1662,13 @@ impl App {
         }
         match self.screen {
             Screen::Home => {
-                l.top = vec![
-                    ids::SEC_LIBRARY,
-                    ids::SEC_RECIPES,
-                    ids::VIEW_GALLERY,
-                    ids::VIEW_GRID,
-                    ids::VIEW_LIST,
-                    ids::SETTINGS,
-                ];
+                // The view selector is the Library's: Recipes has none to reach.
+                l.top = vec![ids::SEC_LIBRARY, ids::SEC_RECIPES];
+                if self.section == 0 {
+                    l.top
+                        .extend([ids::VIEW_GALLERY, ids::VIEW_GRID, ids::VIEW_LIST]);
+                }
+                l.top.push(ids::SETTINGS);
                 l.top_hint = ids::SEC_LIBRARY + self.section as Id;
                 if self.section == 4 {
                     l.top_hint = ids::SEC_RECIPES;
@@ -1683,7 +1765,7 @@ impl App {
                 if !banner.is_empty() {
                     rows.push(banner);
                 }
-                rows.push(if self.page_custom {
+                rows.push(if self.page_custom() {
                     vec![ids::GAME_RECIPE, ids::GAME_RESET]
                 } else {
                     vec![ids::GAME_RECIPE]
@@ -1822,6 +1904,16 @@ impl App {
             self.sync();
             return;
         }
+        // In a text field only the keys that move or leave do anything here; a letter that
+        // did not reach the field must not act as a shortcut.
+        if self.editing
+            && !matches!(
+                text,
+                "\u{f700}" | "\u{f701}" | "\u{f702}" | "\u{f703}" | "\n" | "\r" | "\u{1b}" | "\t"
+            )
+        {
+            return;
+        }
         if let Some(c) = command_from_key(text, shift) {
             self.command(c);
         }
@@ -1829,7 +1921,10 @@ impl App {
 
     pub fn gamepad(&mut self, ev: GamepadEvent) {
         match ev {
-            GamepadEvent::Input(i) if i.pressed => {
+            GamepadEvent::Input(i) => {
+                if !self.pad.take(i.action, i.pressed) {
+                    return;
+                }
                 if self.key_capture {
                     self.key_capture = false;
                     self.toast(4, "Overlay key unchanged.");
@@ -1838,18 +1933,43 @@ impl App {
                     self.command(command_from_pad(i.action));
                 }
             }
-            GamepadEvent::DevicesChanged => self.sync(),
-            _ => {}
+            GamepadEvent::DevicesChanged => {
+                self.pad.devices_changed();
+                self.sync();
+            }
+            GamepadEvent::Scroll(_) => {}
+        }
+    }
+
+    pub fn window_focus(&mut self, focused: bool) {
+        self.pad.window_focus(focused);
+    }
+
+    /// A dialog, overlay or menu takes only movement, a press and Back: nothing may act on
+    /// the screen behind it. The filter menu also takes L2 and R2, which change what it lists.
+    fn reaches(&self, cmd: Command) -> bool {
+        let dialog =
+            self.welcome || self.confirm.is_some() || self.results_open || self.bulk.is_some();
+        let menu = self.menu.as_ref().map(|m| m.kind);
+        if !dialog && menu.is_none() {
+            return true;
+        }
+        match cmd {
+            Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back => true,
+            Command::FilterPrev | Command::FilterNext => !dialog && menu == Some(MenuKind::Filters),
+            _ => false,
         }
     }
 
     pub fn command(&mut self, cmd: Command) {
         self.fresh_focus = false;
-        // The dialogs take only movement, a press and Back.
-        if (self.bulk.is_some() || self.confirm.is_some())
-            && !matches!(
+        if !self.reaches(cmd) {
+            return;
+        }
+        if self.editing
+            && matches!(
                 cmd,
-                Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back
+                Command::QuickInstall | Command::Play | Command::ChangeView
             )
         {
             return;
@@ -1873,7 +1993,7 @@ impl App {
             Command::QuickInstall => self.quick_install(),
             Command::Play => self.play_current(),
             Command::ChangeView => {
-                if self.screen == Screen::Home && self.menu.is_none() && self.section < 3 {
+                if self.screen == Screen::Home && self.menu.is_none() && self.section == 0 {
                     let v = match self.view {
                         View::Gallery => View::Grid,
                         View::Grid => View::List,
@@ -1946,6 +2066,18 @@ impl App {
     fn note_focus(&mut self) {
         if self.screen != Screen::Home {
             return;
+        }
+        let bar = [
+            ids::SEC_LIBRARY,
+            ids::SEC_RECIPES,
+            ids::VIEW_GALLERY,
+            ids::VIEW_GRID,
+            ids::VIEW_LIST,
+            ids::SETTINGS,
+            ids::TOAST_VIEW,
+        ];
+        if self.section == 0 && self.menu.is_none() && !bar.contains(&self.focus) {
+            self.library_focus = self.focus;
         }
         let pos = if (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&self.focus) {
             Some(((self.focus - ids::LIST_ROW) / 4) as usize)
@@ -2072,16 +2204,44 @@ impl App {
     }
 
     fn set_section(&mut self, n: usize) {
+        let back = n == 0 && self.section != 0;
         self.section = n;
         if n == 4 {
             self.load_recipe_page(false);
         }
         self.rebuild_visible();
         self.editing = false;
+        // Coming back from a recipe lands where the Library was left, on the same game.
+        if back && !self.layout().contains(self.focus) {
+            self.focus = self.library_return();
+        }
         self.sync_focus_after_change();
     }
 
+    /// Where focus was in the Library; a cover or row is the selected game's, wherever the
+    /// list has put it since.
+    fn library_return(&self) -> Id {
+        let f = self.library_focus;
+        let pos = self.pos_of(self.selected);
+        let f = if (ids::TILE..ids::TILE + 1000).contains(&f) {
+            self.tile_id(pos)
+        } else if (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&f) {
+            self.row_id(pos, (f - ids::LIST_ROW) % 4)
+        } else {
+            f
+        };
+        if self.layout().contains(f) {
+            f
+        } else {
+            self.layout().first()
+        }
+    }
+
     fn set_view(&mut self, v: View) {
+        // The view is the Library's: nothing else is rebuilt or moved by it.
+        if self.section != 0 {
+            return;
+        }
         self.view = v;
         self.rebuild_visible();
         self.sync_focus_after_change();
@@ -2091,8 +2251,13 @@ impl App {
     fn sync_focus_after_change(&mut self) {
         if !self.layout().contains(self.focus) {
             let l = self.layout();
-            self.focus = if l.top.contains(&self.focus) {
-                self.focus
+            self.focus = if self.section == 4
+                && matches!(
+                    self.focus,
+                    ids::VIEW_GALLERY | ids::VIEW_GRID | ids::VIEW_LIST
+                ) {
+                // The view selector left with the Library: on to the section now shown.
+                ids::SEC_RECIPES
             } else if matches!(
                 self.focus,
                 ids::OP_CANCEL | ids::HERO_CANCEL | ids::SIDE_CANCEL
@@ -2165,8 +2330,7 @@ impl App {
         self.selected = game;
         // Coming back lands on this game's cover or row, wherever it was opened from.
         self.return_focus = self.cover_focus(game);
-        self.page = self.default_page(game);
-        self.page_custom = false;
+        self.page = self.effective_page(game);
         self.screen = Screen::Game;
         self.menu = None;
         self.focus = ids::GAME_MAIN;
@@ -2198,19 +2362,31 @@ impl App {
     /// X or Reset on the game page: back to the choices of the game's recipe.
     fn reset_page(&mut self) {
         let g = self.page.game;
-        let mut page = self.default_page(g);
-        page.info = self.page.info.take();
-        page.doctor = self.page.doctor.take();
-        page.dirty = true;
-        page.seq = self.page.seq;
-        self.page = page;
-        self.page_custom = false;
+        self.replace_page(self.page_for_recipe(g, self.game_recipe(g)), true);
         if self.focus == ids::GAME_RESET {
             self.focus = ids::GAME_BACK;
             self.note_focus();
         }
         self.say("Back to the recipe's choices.".into());
         self.reload_preview();
+    }
+
+    /// Fills the open page again, keeping what was read about the game.
+    fn replace_page(&mut self, mut page: Page, dirty: bool) {
+        page.info = self.page.info.take();
+        page.doctor = self.page.doctor.take();
+        page.dirty = dirty;
+        page.seq = self.page.seq;
+        self.page = page;
+    }
+
+    /// What was installed in (or removed from) game `id` is kept, and its open page follows.
+    fn remember(&mut self, id: &str, choices: Option<InstallRecipe>) {
+        self.change(Change::LastInstall(id.to_string(), choices));
+        let gi = self.page.game;
+        if self.screen == Screen::Game && self.games.get(gi).is_some_and(|g| g.id == id) {
+            self.replace_page(self.effective_page(gi), false);
+        }
     }
 
     fn play_current(&mut self) {
@@ -2256,6 +2432,8 @@ impl From<String> for Done {
 #[derive(Clone)]
 struct Retry {
     req: InstallRequest,
+    /// What to remember for the game once it works.
+    keep: InstallRecipe,
     verb: String,
     play: bool,
 }
@@ -2306,6 +2484,15 @@ struct Op {
     text: String,
     pct: Option<f64>,
     cancellable: bool,
+}
+
+/// One game of a batch.
+struct BulkGameJob {
+    id: String,
+    name: String,
+    verb: &'static str,
+    req: InstallRequest,
+    keep: InstallRecipe,
 }
 
 /// A batch running: which game is being done, and how far the whole batch is.
@@ -2533,7 +2720,14 @@ impl App {
                     return;
                 };
                 if let Some(rt) = r.retry {
-                    self.start_install(gi, rt.req, rt.play, &rt.verb);
+                    let g = &self.games[gi];
+                    if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &gid) {
+                        // Anti-cheat came with a game update since: ask where the choices show.
+                        self.results.remove(&gid);
+                        self.open_game(gi);
+                        return self.ask_anyway(gi, "Install", rt.play, false);
+                    }
+                    self.start_install(gi, rt.req, rt.keep, rt.play, &rt.verb);
                     return;
                 }
                 if r.folder {
@@ -2730,23 +2924,47 @@ impl App {
         self.sync_focus_after_change();
     }
 
-    /// The default install for a game: newest stable, this machine's default FSR 4 source.
+    /// The library's Install, Update and Reinstall: the game's own choices.
     fn install_default(&mut self, gi: usize, play: bool) {
-        let Some(g) = self.games.get(gi) else { return };
-        let list = self.recipes();
-        let r = &list[self.game_recipe(gi)];
-        let req = self.recipe_request(&g.id, r);
-        self.start_install(gi, req, play, "Installing");
+        let page = self.effective_page(gi);
+        self.library_install(gi, page, play);
     }
 
     /// A quick install with one of the recipes.
     fn install_recipe(&mut self, gi: usize, i: usize) {
-        let Some(r) = self.recipes().get(i).cloned() else {
+        let page = self.page_for_recipe(gi, i);
+        self.library_install(gi, page, false);
+    }
+
+    /// An install started away from the game's page, with these choices. A game with
+    /// anti-cheat is opened first, so the question is asked where the choices show.
+    fn library_install(&mut self, gi: usize, page: Page, play: bool) {
+        let Some(g) = self.games.get(gi) else { return };
+        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+            let verb = if g.installed.is_some() {
+                "Reinstall"
+            } else {
+                "Install"
+            };
+            self.open_game(gi);
+            self.replace_page(page, false);
+            self.load_page();
+            return self.ask_anyway(gi, verb, play, false);
+        }
+        let Some((req, keep)) = self.planned(gi, &page) else {
             return;
         };
-        let Some(g) = self.games.get(gi) else { return };
-        let req = self.recipe_request(&g.id, &r);
-        self.start_install(gi, req, false, "Installing");
+        let verb = self.install_verb(gi, &req);
+        self.start_install(gi, req, keep, play, verb);
+    }
+
+    /// What installing `req` is called while it runs.
+    fn install_verb(&self, gi: usize, req: &InstallRequest) -> &'static str {
+        match (self.installed_version(gi), req.version.as_deref()) {
+            (None, _) if self.games[gi].installed.is_none() => "Installing",
+            (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b) => "Updating",
+            _ => "Reinstalling",
+        }
     }
 
     /// The recipe selector's choice: this game installs with recipe `i` from now on. On the
@@ -2759,17 +2977,16 @@ impl App {
             None => (self.selected, None),
         };
         if let Some(g) = self.games.get(game) {
+            let id = g.id.clone();
             let name = (i != self.default_recipe()).then(|| r.name.clone());
-            self.change(Change::GameRecipe(g.id.clone(), name));
+            self.change(Change::GameRecipe(id.clone(), name));
+            // Picking a recipe replaces what was remembered from the last install.
+            if self.cfg.last_installs.contains_key(&id) {
+                self.change(Change::LastInstall(id, None));
+            }
         }
         if self.screen == Screen::Game {
-            let mut page = self.page_for_recipe(game, i);
-            page.info = self.page.info.take();
-            page.doctor = self.page.doctor.take();
-            page.dirty = true;
-            page.seq = self.page.seq;
-            self.page = page;
-            self.page_custom = false;
+            self.replace_page(self.page_for_recipe(game, i), true);
             self.reload_preview();
         }
         self.restore_after_menu(opener);
@@ -2795,33 +3012,45 @@ impl App {
             };
             return self.ask_anyway(gi, verb, play, false);
         }
-        let mut req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
-        req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
-        let verb = match self.page_primary().as_str() {
-            "Update to" => "Updating",
-            "Apply changes" => "Applying",
-            _ => "Installing",
+        let version = self.page_version();
+        let req = self.page.request(&g.id, version, &self.opts);
+        let keep = self.page.choices(&self.opts, self.target());
+        let verb = if self.page_primary() == "Apply changes" {
+            "Applying"
+        } else {
+            self.install_verb(gi, &req)
         };
-        self.start_install(gi, req, play, verb);
+        self.start_install(gi, req, keep, play, verb);
     }
 
-    fn start_install(&mut self, gi: usize, req: InstallRequest, play: bool, verb: &str) {
+    fn start_install(
+        &mut self,
+        gi: usize,
+        mut req: InstallRequest,
+        keep: InstallRecipe,
+        play: bool,
+        verb: &str,
+    ) {
         let name = self.games[gi].name.clone();
         let id = self.games[gi].id.clone();
+        // Every route comes through here; the ones for a game with anti-cheat ask first.
+        req.allow_anti_cheat = self.anyway_asked.contains(&id);
         let working = format!("{verb} OptiScaler in {name}...");
         let again = Retry {
             req: req.clone(),
+            keep: keep.clone(),
             verb: verb.to_string(),
             play,
         };
         if self.busy.contains_key(&id) {
             return self.say(format!("{name} is busy: {}", self.busy[&id]));
         }
-        self.retry_of.insert(id, again);
+        self.retry_of.insert(id.clone(), again);
         #[cfg(feature = "screenshots")]
         if crate::fixture::slow() {
             return self.run_op_cancel(gi, &working, play, move |_, progress, cancel| {
                 crate::fixture::slow_job(progress, cancel, 6)?;
+                post(move |a| a.remember(&id, Some(keep)));
                 Ok(Done {
                     text: format!("OptiScaler is on {name}."),
                     details: "3 files written.".into(),
@@ -2831,6 +3060,7 @@ impl App {
         }
         self.run_op_cancel(gi, &working, play, move |s, progress, cancel| {
             let r = s.install(&req, progress, cancel)?;
+            post(move |a| a.remember(&id, Some(keep)));
             let v = r
                 .optiscaler_version
                 .map(|v| format!("OptiScaler {v}"))
@@ -2857,8 +3087,10 @@ impl App {
         if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
             return self.ask_anyway(gi, "Repair", false, true);
         }
-        let mut req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        let version = self.page.repair_version(self.installed_version(gi));
+        let mut req = self.page.request(&g.id, version, &self.opts);
         req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
+        let keep = self.page.choices(&self.opts, self.target());
         let name = g.name.clone();
         let id = g.id.clone();
         self.run_op(
@@ -2872,6 +3104,7 @@ impl App {
                 }
                 // Missing or changed files are written again from the same install.
                 s.install(&req, progress, &CancelToken::new())?;
+                post(move |a| a.remember(&id, Some(keep)));
                 Ok(format!(
                     "Repaired {name}: {} file{} put back.",
                     summary.issues.len(),
@@ -3008,6 +3241,7 @@ impl App {
             false,
             move |s, _| {
                 let r = s.uninstall(&id)?;
+                post(move |a| a.remember(&id, None));
                 let mut details = format!(
                     "{} file{} put back.",
                     r.restored,
@@ -3235,7 +3469,7 @@ impl App {
         self.page.seq += 1;
         let seq = self.page.seq;
         let id = g.id.clone();
-        let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        let req = self.page.request(&g.id, self.page_version(), &self.opts);
         spawn(&self.session, move |s| {
             // Read again, so a game update (new anti-cheat included) shows.
             let _ = s.refresh_game(&id);
@@ -3254,7 +3488,7 @@ impl App {
         self.page.seq += 1;
         let seq = self.page.seq;
         let id = g.id.clone();
-        let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        let req = self.page.request(&g.id, self.page_version(), &self.opts);
         spawn(&self.session, move |s| {
             let preview = s.install_preview(&req).ok();
             post(move |a| a.preview_loaded(seq, &id, preview));
@@ -3298,42 +3532,39 @@ impl App {
 
     /// A batch of updates, one game after another on one worker thread. The toolbar shows
     /// which game is being done; one toast tells how it went, with a list behind it.
-    fn update_games(&mut self, list: Vec<(usize, InstallRequest)>) {
-        let list: Vec<(String, String, &'static str, InstallRequest)> = list
+    fn update_games(&mut self, list: Vec<(usize, InstallRequest, InstallRecipe)>) {
+        if self.bulk_run.is_some() {
+            return self.say(BATCH_RUNNING.into());
+        }
+        let list: Vec<BulkGameJob> = list
             .into_iter()
-            .filter(|&(g, _)| {
+            .filter(|(g, _, _)| {
                 self.games
-                    .get(g)
+                    .get(*g)
                     .is_some_and(|g| !self.busy.contains_key(&g.id))
             })
-            .map(|(g, req)| {
-                let verb = if self.status_of(g) == Status::Update {
-                    "Updating"
-                } else {
-                    "Installing"
-                };
-                (
-                    self.games[g].id.clone(),
-                    self.games[g].name.clone(),
-                    verb,
-                    req,
-                )
+            .map(|(g, req, keep)| BulkGameJob {
+                id: self.games[g].id.clone(),
+                name: self.games[g].name.clone(),
+                verb: self.install_verb(g, &req),
+                req,
+                keep,
             })
             .collect();
         if list.is_empty() {
-            return self.say("Nothing to install or update.".into());
+            return self.say("Nothing to install, update or reinstall.".into());
         }
-        for (id, _, _, _) in &list {
-            self.busy.insert(id.clone(), "updating".into());
-            self.results.remove(id);
+        for job in &list {
+            self.busy.insert(job.id.clone(), job.verb.to_lowercase());
+            self.results.remove(&job.id);
         }
         let total = list.len();
         let ctl = BulkCtl::new();
         self.bulk_run = Some(BulkRun {
             n: 1,
             total,
-            verb: list[0].2.to_string(),
-            name: list[0].1.clone(),
+            verb: list[0].verb.to_string(),
+            name: list[0].name.clone(),
             pct: None,
             downloading: false,
             ctl: ctl.clone(),
@@ -3342,13 +3573,20 @@ impl App {
         self.sync();
         spawn(&self.session, move |s| {
             let mut rows: Vec<(String, bool, String)> = Vec::new();
-            let mut all_updates = true;
-            for (n, (id, name, verb, template)) in list.iter().enumerate() {
+            let mut done_as: Vec<&str> = Vec::new();
+            for (n, job) in list.iter().enumerate() {
+                let BulkGameJob {
+                    id,
+                    name,
+                    verb,
+                    req: template,
+                    keep,
+                } = job;
                 if ctl.stopped() {
                     break;
                 }
                 let token = ctl.next_game();
-                all_updates &= *verb == "Updating";
+                done_as.push(verb);
                 post({
                     let (verb, name) = (verb.to_string(), name.clone());
                     move |a| a.bulk_started(n + 1, total, verb, name)
@@ -3381,6 +3619,10 @@ impl App {
                     // after it are not started.
                     break;
                 }
+                if result.is_ok() {
+                    let (id, keep) = (id.clone(), keep.clone());
+                    post(move |a| a.remember(&id, Some(keep)));
+                }
                 let failure = result.as_ref().err().map(|e| {
                     let raw = plain_error(e);
                     (explain_error(&raw), raw)
@@ -3394,12 +3636,14 @@ impl App {
                     .ok()
                     .and_then(|_| s.game(id).ok())
                     .map(|g| glue::game_from_core(&g));
-                let (id, verb) = (id.clone(), verb.to_string());
-                post(move |a| a.batch_step(&id, game, failure, req, &verb));
+                let (id, verb, keep) = (id.clone(), verb.to_string(), keep.clone());
+                post(move |a| a.batch_step(&id, game, failure, req, keep, &verb));
             }
             // Games after the last one done were not touched.
-            let left: Vec<String> = list.iter().skip(rows.len()).map(|g| g.0.clone()).collect();
-            post(move |a| a.bulk_finished(rows, all_updates, left, total));
+            let left: Vec<String> = list.iter().skip(rows.len()).map(|g| g.id.clone()).collect();
+            done_as.truncate(rows.len());
+            let word = done_word(&done_as);
+            post(move |a| a.bulk_finished(rows, word, left, total));
         });
     }
 
@@ -3457,6 +3701,7 @@ impl App {
         game: Option<Game>,
         failure: Option<(String, String)>,
         req: InstallRequest,
+        keep: InstallRecipe,
         verb: &str,
     ) {
         self.busy.remove(id);
@@ -3471,6 +3716,7 @@ impl App {
                     text,
                     retry: Some(Retry {
                         req,
+                        keep,
                         verb: verb.to_string(),
                         play: false,
                     }),
@@ -3493,7 +3739,7 @@ impl App {
     fn bulk_finished(
         &mut self,
         rows: Vec<(String, bool, String)>,
-        all_updates: bool,
+        word: &str,
         untouched: Vec<String>,
         total: usize,
     ) {
@@ -3513,7 +3759,6 @@ impl App {
             self.show_toast(kind, text, many);
             return self.sync_focus_after_change();
         }
-        let word = if all_updates { "updated" } else { "installed" };
         let (kind, text) = match (ok, failed) {
             (_, 0) => (1, format!("{ok} {word}")),
             (0, _) => (3, format!("{failed} failed")),
@@ -3565,42 +3810,53 @@ impl App {
             .collect()
     }
 
-    /// What installing into game `gi` will be: (word, tag tone).
-    fn bulk_kind(&self, gi: usize) -> (&'static str, i32) {
-        if self.games[gi].installed.is_none() {
-            ("Install", 0)
-        } else if self.status_of(gi) == Status::Update {
-            ("Update", 2)
-        } else {
-            ("Reinstall", 0)
+    /// What installing `req` into game `gi` is: (word, tag tone).
+    fn bulk_kind(&self, gi: usize, req: &InstallRequest) -> (&'static str, i32) {
+        match self.install_verb(gi, req) {
+            "Updating" => ("Update", 2),
+            "Reinstalling" => ("Reinstall", 0),
+            _ => ("Install", 0),
         }
     }
 
-    /// What will happen, in words: "Install", "Update", "Install or reinstall".
-    fn bulk_verbs(&self, picked: &[usize]) -> String {
-        let has = |k: &str| picked.iter().any(|&g| self.bulk_kind(g).0 == k);
+    /// What will happen to the games of `plan`, in words: "Install", "Update or reinstall".
+    fn bulk_verbs(&self, plan: &[(usize, InstallRequest, InstallRecipe)]) -> String {
+        let has = |k: &str| {
+            plan.iter()
+                .any(|(g, req, _)| self.bulk_kind(*g, req).0 == k)
+        };
         verbs_for(has("Install"), has("Update"), has("Reinstall"))
     }
 
-    /// "Install 2", "Update 3", "Reinstall 1".
+    /// The list button: "Install 2", "Update 3", "Reinstall 1".
     fn bulk_label(&self, picked: &[usize]) -> String {
-        label_for(&self.bulk_verbs(picked), picked.len())
+        let plan: Vec<_> = picked
+            .iter()
+            .filter(|&&g| !self.games[g].anti_cheat)
+            .filter_map(|&g| {
+                let (req, keep) = self.planned(g, &self.effective_page(g))?;
+                Some((g, req, keep))
+            })
+            .collect();
+        if plan.is_empty() && !picked.is_empty() {
+            // Only games a batch leaves out; the dialog says why.
+            return "Review selection".into();
+        }
+        label_for(&self.bulk_verbs(&plan), plan.len())
     }
 
     /// The choices of recipe `i`, as a page for the confirmation's custom setup.
     fn bulk_page(&self, i: usize) -> Page {
-        let list = self.recipes();
-        let r = &list[i.min(list.len() - 1)];
-        let o = self.resolve(r, self.opts.clone());
-        let mut page = self.recipe_page(0, r, &o);
-        page.picked = o.default_version.clone();
-        page
+        self.page_for_recipe(0, i)
     }
 
     fn open_bulk(&mut self) {
         let games = self.picked_games();
         if games.is_empty() || self.bulk.is_some() {
             return;
+        }
+        if self.bulk_run.is_some() {
+            return self.say(BATCH_RUNNING.into());
         }
         let page = self.bulk_page(self.default_recipe());
         self.bulk = Some(BulkState {
@@ -3672,32 +3928,36 @@ impl App {
         self.sync();
     }
 
+    /// What the open batch would install, game by game. Games with anti-cheat are left out:
+    /// installing into one risks a ban, which is asked about one game at a time.
+    fn bulk_plan(&self, b: &BulkState) -> Vec<(usize, InstallRequest, InstallRecipe)> {
+        b.games
+            .iter()
+            .filter(|&&g| !self.games[g].anti_cheat)
+            .filter_map(|&g| {
+                let (req, keep) = self.planned(g, &self.batch_page(b, g))?;
+                Some((g, req, keep))
+            })
+            .collect()
+    }
+
+    fn batch_page(&self, b: &BulkState, g: usize) -> Page {
+        match b.recipe {
+            _ if b.custom => b.page.clone(),
+            Some(i) => self.page_for_recipe(g, i),
+            None => self.effective_page(g),
+        }
+    }
+
     fn confirm_bulk(&mut self) {
-        let Some(b) = self.bulk.take() else { return };
+        let Some(b) = &self.bulk else { return };
+        let plan = self.bulk_plan(b);
+        if plan.is_empty() {
+            return;
+        }
         self.focus = b.back_to;
-        let list = self.recipes();
-        let list_games: Vec<(usize, InstallRequest)> = if b.custom {
-            let r = &list[b
-                .recipe
-                .unwrap_or_else(|| self.default_recipe())
-                .min(list.len() - 1)];
-            let o = self.resolve(r, self.opts.clone());
-            let mut template = b.page.request("", None, &self.opts);
-            if b.page.picked.is_none() {
-                template.version = o.default_version.clone();
-            }
-            b.games.iter().map(|&g| (g, template.clone())).collect()
-        } else {
-            b.games
-                .iter()
-                .map(|&g| {
-                    let i = b.recipe.unwrap_or_else(|| self.game_recipe(g));
-                    let id = self.games.get(g).map_or("", |g| g.id.as_str());
-                    (g, self.recipe_request(id, &list[i.min(list.len() - 1)]))
-                })
-                .collect()
-        };
-        self.update_games(list_games);
+        self.bulk = None;
+        self.update_games(plan);
         self.sync_focus_after_change();
     }
 
@@ -3707,22 +3967,30 @@ impl App {
         };
         let list = self.recipes();
         let name = |i: usize| list.get(i).map_or("Standard", |r| r.name.as_str());
-        let n = b.games.len();
-        let verbs = self.bulk_verbs(&b.games);
+        let plan = self.bulk_plan(b);
+        let n = plan.len();
+        let verbs = self.bulk_verbs(&plan);
+        let (left_out, taken): (Vec<usize>, Vec<usize>) =
+            b.games.iter().partition(|&&g| self.games[g].anti_cheat);
         let games: Vec<BulkGame> = b
             .games
             .iter()
             .map(|&g| {
-                let (kind, tone) = self.bulk_kind(g);
+                let out = self.games[g].anti_cheat;
+                let (kind, tone) = match plan.iter().find(|p| p.0 == g) {
+                    Some((_, req, _)) => self.bulk_kind(g, req),
+                    None => ("Left out", 0),
+                };
                 let warn = match self.status_of(g) {
-                    Status::AntiCheat => "Anti-cheat found",
+                    _ if out => "Anti-cheat found",
                     Status::NoUpscaler => "No upscaler found",
                     _ => "",
                 };
-                let recipe = if b.recipe.is_none() {
-                    name(self.game_recipe(g)).to_string()
-                } else {
-                    String::new()
+                let recipe = match b.recipe {
+                    _ if out => String::new(),
+                    None if self.record_differs(g) => "As last installed".to_string(),
+                    None => name(self.game_recipe(g)).to_string(),
+                    Some(_) => String::new(),
                 };
                 BulkGame {
                     name: self.games[g].name.as_str().into(),
@@ -3736,11 +4004,16 @@ impl App {
         let base = b.recipe.unwrap_or_else(|| self.default_recipe());
         let setup = match b.recipe {
             None => {
-                let groups = recipe_groups(b.games.iter().map(|&g| self.game_recipe(g)));
-                let parts: Vec<String> = groups
+                let (kept, by_recipe): (Vec<usize>, Vec<usize>) =
+                    taken.iter().partition(|&&g| self.record_differs(g));
+                let groups = recipe_groups(by_recipe.iter().map(|&g| self.game_recipe(g)));
+                let mut parts: Vec<String> = groups
                     .iter()
                     .map(|&(i, n)| format!("{n} with {}", name(i)))
                     .collect();
+                if !kept.is_empty() {
+                    parts.push(format!("{} as last installed", kept.len()));
+                }
                 parts.join(", ")
             }
             Some(i) if i == self.default_recipe() => {
@@ -3748,15 +4021,36 @@ impl App {
             }
             Some(i) => format!("The recipe {}", name(i)),
         };
+        let mut summary = if n == 0 {
+            String::new()
+        } else {
+            "Games are done one after another. Files OptiScaler replaces are backed up first."
+                .to_string()
+        };
+        if !left_out.is_empty() {
+            let names: Vec<&str> = left_out
+                .iter()
+                .map(|&g| self.games[g].name.as_str())
+                .collect();
+            let text = format!(
+                " Left out because of anti-cheat: {}. To install into {}, open its page.",
+                names.join(", "),
+                if names.len() == 1 {
+                    "it"
+                } else {
+                    "one of them"
+                },
+            );
+            summary.push_str(if n == 0 { text.trim_start() } else { &text });
+        }
+        let games_word = if n == 1 { "game" } else { "games" };
         BulkData {
-            title: format!(
-                "{verbs} OptiScaler on {n} game{}",
-                if n == 1 { "" } else { "s" }
-            )
-            .into(),
-            summary:
-                "Games are done one after another. Files OptiScaler replaces are backed up first."
-                    .into(),
+            title: if n == 0 {
+                "Nothing to install from this selection".into()
+            } else {
+                format!("{verbs} OptiScaler on {n} {games_word}").into()
+            },
+            summary: summary.into(),
             games: ModelRc::new(VecModel::from(games)),
             setup: setup.into(),
             picker_open: b.picker,
@@ -3780,17 +4074,18 @@ impl App {
             custom: b.custom,
             custom_value: if b.custom { "On" } else { "Off" }.into(),
             custom_note: format!(
-                "These choices start from {} and apply to every game above.",
-                name(base)
+                "These choices start from {} and apply to every game above{}.",
+                name(base),
+                if left_out.is_empty() {
+                    ""
+                } else {
+                    " that is not left out"
+                }
             )
             .into(),
-            choices: self.choice_data(&b.page, None, None),
-            go: if n == 1 {
-                "Install".to_string()
-            } else {
-                format!("Install on {n} games")
-            }
-            .into(),
+            choices: self.choice_data(&b.page, None, b.page.version(None, None), None),
+            go: go_label(&verbs, n).into(),
+            go_enabled: n > 0,
         }
     }
 
@@ -3836,6 +4131,8 @@ impl App {
         }
         if g < self.games.len() {
             match (k, on_page) {
+                // With nothing to change the main button says Play; this row says Reinstall.
+                (0, true) if self.page_primary() == "Play" => self.install_page(false),
                 (0, true) => self.run_primary(false),
                 (1, true) => self.install_page(true),
                 (0, false) if self.broken(g) => self.open_game(g),
@@ -4047,9 +4344,6 @@ impl App {
         let mut changed = false;
         if self.page_choice(id).is_some() {
             changed = self.page_choice_changed;
-            if changed {
-                self.page_custom = true;
-            }
         }
         match id {
             ids::GAME_BACK => return self.leave_screen_and_sync(),
@@ -4096,7 +4390,9 @@ impl App {
             x if (ids::VERSION..ids::VERSION + 7).contains(&x) => {
                 let shown = self.page.shown_versions(&self.versions);
                 if let Some(&v) = shown.get((x - ids::VERSION) as usize) {
-                    self.page.picked = Some(self.versions[v].version.clone());
+                    let v = self.versions[v].version.clone();
+                    self.page.dirty |= self.page_version().is_some_and(|now| now != v);
+                    self.page.picked = Some(v);
                     self.page.ver_open = false;
                     self.focus = ids::VER_ROW;
                     changed = true;
@@ -4456,8 +4752,7 @@ impl App {
         let list = self.recipes();
         self.recipe_sel = self.recipe_sel.min(list.len() - 1);
         let r = &list[self.recipe_sel];
-        let o = self.resolve(r, self.opts.clone());
-        let mut page = self.recipe_page(0, r, &o);
+        let mut page = self.recipe_page(0, r);
         page.picked = match self.recipe_channel() {
             Some(_) => None,
             None => r.opti_scaler_version.clone(),
@@ -4476,28 +4771,12 @@ impl App {
         let p = self.rpage.clone();
         let o = self.opts.clone();
         self.edit_recipe(move |r, _| {
-            r.fsr4_builds = None;
-            if p.omni && o.omni_available && !p.picks.is_empty() {
-                r.fsr4_source = Some(crate::page::OMNI_KEY.to_string());
-                r.fsr4_builds = Some(o.multi_ids(&p.picks));
-            } else {
-                r.fsr4_source = (p.src != o.auto_source)
-                    .then(|| o.sources.get(p.src).map(|s| s.kind.key()))
-                    .flatten();
-            }
-            r.upscaler = (p.up != 0)
-                .then(|| o.upscalers.get(p.up).map(|c| c.id.to_string()))
-                .flatten();
-            r.profile = None;
-            r.advanced.clear();
-            for (i, a) in o.adv.iter().enumerate() {
-                let v = p.adv.get(i).copied().unwrap_or(0);
-                if a.kind == AdvKind::Profile {
-                    r.profile = v.checked_sub(1).and_then(|n| o.profiles.get(n)).cloned();
-                } else if v != 0 {
-                    r.advanced.insert(format!("{:?}", a.kind), v);
-                }
-            }
+            let c = p.choices(&o, None);
+            r.fsr4_source = c.fsr4_source;
+            r.fsr4_builds = c.fsr4_builds;
+            r.upscaler = c.upscaler;
+            r.profile = c.profile;
+            r.advanced = c.advanced;
         });
         self.load_recipe_page(true);
     }
@@ -4571,6 +4850,12 @@ impl App {
             .filter_map(|g| g.installed.as_deref())
             .chain(self.target.as_deref())
             .chain(self.opts.default_version.as_deref())
+            .chain(
+                self.cfg
+                    .last_installs
+                    .values()
+                    .filter_map(|r| r.opti_scaler_version.as_deref()),
+            )
             .collect();
         self.storage
             .iter()
@@ -4808,6 +5093,10 @@ fn plain_error(e: &SessionError) -> String {
         "Cancelled.".to_string()
     } else if e.is_rate_limited() {
         "GitHub is limiting requests right now. Try again in a few minutes.".to_string()
+    } else if let SessionError::AntiCheat { game, anti_cheat } = e {
+        format!(
+            "{game} now has {anti_cheat}, so nothing was changed. Try again to choose whether to go on."
+        )
     } else {
         e.to_string()
     }
@@ -4873,9 +5162,9 @@ impl App {
             store: g.store.as_str().into(),
             runtime: g.runtime.as_str().into(),
             has: g.has_list.as_str().into(),
-            opti: match (&g.installed, st, self.target()) {
-                (Some(v), Status::Update, Some(t)) => format!("{v} \u{2192} {t}").into(),
-                (Some(v), _, _) => v.as_str().into(),
+            opti: match (&g.installed, self.offer(gi)) {
+                (Some(v), Some(t)) if st == Status::Update => format!("{v} \u{2192} {t}").into(),
+                (Some(v), _) => v.as_str().into(),
                 _ => "\u{2014}".into(),
             },
             fsr: g.fsr_from.as_str().into(),
@@ -4898,7 +5187,7 @@ impl App {
             })
             .collect();
         if with_opti && let Some(v) = &g.installed {
-            let text = match (arrow, self.status_of(gi), self.target()) {
+            let text = match (arrow, self.status_of(gi), self.offer(gi)) {
                 (true, Status::Update, Some(target)) => {
                     format!("OptiScaler {v} \u{2192} {target}")
                 }
@@ -4914,7 +5203,7 @@ impl App {
 
     /// What the recipe selector shows for game `gi`. `changed`: the game page's choices were
     /// changed by hand since the recipe filled them in.
-    fn recipe_sel(&self, gi: usize, changed: bool, with_line: bool) -> RecipeSel {
+    fn recipe_sel(&self, gi: usize, changed: Option<bool>, with_line: bool) -> RecipeSel {
         let list = self.recipes();
         let i = self.game_recipe(gi).min(list.len() - 1);
         let line = if with_line {
@@ -4925,6 +5214,7 @@ impl App {
         } else {
             String::new()
         };
+        let changed = changed.unwrap_or_else(|| self.record_differs(gi));
         let (tag, tag_kind) = if changed {
             ("Changed", 2)
         } else if i == self.default_recipe() {
@@ -4943,9 +5233,9 @@ impl App {
     /// The window-level pop-up (recipes or filters) and the recipe selectors' texts.
     fn sync_pop(&self, ui: &AppWindow) {
         let pick = ui.global::<RecipePick>();
-        pick.set_home(self.recipe_sel(self.selected, false, true));
+        pick.set_home(self.recipe_sel(self.selected, None, true));
         if self.screen == Screen::Game {
-            pick.set_page(self.recipe_sel(self.page.game, self.page_custom, false));
+            pick.set_page(self.recipe_sel(self.page.game, Some(self.page_custom()), false));
         }
         let hidden_on = self
             .hidden_filters()
@@ -5032,6 +5322,7 @@ impl App {
         &self,
         p: &Page,
         installed: Option<&str>,
+        writes: Option<String>,
         recipe: Option<Option<&str>>,
     ) -> ChoiceData {
         let channel_spec = recipe.map(|v| match v {
@@ -5042,11 +5333,7 @@ impl App {
         });
         let picked = match recipe {
             Some(_) => p.picked.clone().or_else(|| self.target.clone()),
-            None => p
-                .picked
-                .clone()
-                .or(installed.map(str::to_string))
-                .or_else(|| self.target.clone()),
+            None => writes.or_else(|| self.target.clone()),
         }
         .unwrap_or_else(|| "latest stable".into());
         let entry = self
@@ -5232,7 +5519,30 @@ impl App {
             can_add: list.len() < MAX_RECIPES,
             can_delete: list.len() > 1,
             delete_armed: self.armed == Some(usize::MAX - 1),
-            choices: self.choice_data(&self.rpage, None, Some(spec)),
+            choices: self.choice_data(&self.rpage, None, None, Some(spec)),
+        }
+    }
+
+    /// Where the open page's choices come from, in one line.
+    fn page_origin(&self) -> String {
+        let gi = self.page.game;
+        let list = self.recipes();
+        let name = list
+            .get(self.game_recipe(gi))
+            .map_or("Standard", |r| r.name.as_str());
+        let remembered = !self.page.dirty
+            && self
+                .games
+                .get(gi)
+                .is_some_and(|g| self.cfg.last_installs.contains_key(&g.id));
+        match (self.page_custom(), remembered) {
+            (true, true) => format!(
+                "Filled in with what was last installed here, which differs from the recipe {name}."
+            ),
+            (true, false) => format!("Changed for this game, starting from the recipe {name}."),
+            (false, _) => {
+                format!("Filled in from the recipe {name}. Change anything before you install.")
+            }
         }
     }
 
@@ -5324,19 +5634,9 @@ impl App {
                 .into(),
                 None => "Not installed".into(),
             },
-            origin: {
-                let list = self.recipes();
-                let i = self.game_recipe(p.game);
-                let name = list.get(i).map(|r| r.name.as_str()).unwrap_or("Standard");
-                if self.page_custom {
-                    format!("Changed for this game, starting from the recipe {name}.")
-                } else {
-                    format!("Filled in from the recipe {name}. Change anything before you install.")
-                }
-                .into()
-            },
-            can_reset: self.page_custom,
-            choices: self.choice_data(p, g.installed.as_deref(), None),
+            origin: self.page_origin().into(),
+            can_reset: self.page_custom(),
+            choices: self.choice_data(p, g.installed.as_deref(), self.page_version(), None),
             primary: shown_primary.into(),
             anti_name: anti_name.into(),
             checks: ModelRc::new(VecModel::from(checks)),
@@ -5527,7 +5827,8 @@ impl App {
                         format!("Finishing {}, then stopping", b.name)
                     }
                 } else {
-                    format!("{} {} of {} games: {}", b.verb, b.n, b.total, b.name)
+                    let games = if b.total == 1 { "game" } else { "games" };
+                    format!("{} {} of {} {games}: {}", b.verb, b.n, b.total, b.name)
                 };
                 // The bar is the finished games plus how far this one is.
                 let done = (b.n - 1) as f64 + b.pct.map_or(0.0, |p| p / 100.0);
@@ -5759,7 +6060,7 @@ impl App {
             format!("Clear selection ({})", picked.len()).into()
         });
         ui.set_update_label(self.bulk_label(&picked).into());
-        ui.set_update_enabled(!picked.is_empty());
+        ui.set_update_enabled(!picked.is_empty() && self.bulk_run.is_none());
         ui.set_bulk_open(self.bulk.is_some());
         ui.set_confirm_open(self.confirm.is_some());
         if self.confirm.is_some() {
@@ -6174,6 +6475,29 @@ fn label_for(verbs: &str, n: usize) -> String {
     }
 }
 
+/// The dialog's button: "Install on 3 games", "Update 2 games", "Reinstall".
+fn go_label(verbs: &str, n: usize) -> String {
+    match (verbs, n) {
+        (_, 0) => "Install".into(),
+        (v, 1) => v.into(),
+        ("Update", n) => format!("Update {n} games"),
+        (v, n) => format!("{v} on {n} games"),
+    }
+}
+
+/// What a finished batch did, from the verb of each game done: "updated", "installed",
+/// "reinstalled", or "done" for a mix.
+fn done_word(verbs: &[&str]) -> &'static str {
+    match verbs.first() {
+        Some(&first) if verbs.iter().all(|v| *v == first) => match first {
+            "Updating" => "updated",
+            "Reinstalling" => "reinstalled",
+            _ => "installed",
+        },
+        _ => "done",
+    }
+}
+
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
@@ -6555,3 +6879,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod app_tests;

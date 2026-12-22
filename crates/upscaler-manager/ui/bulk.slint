@@ -156,6 +156,7 @@ export component BulkDialog inherits DialogShell {
         Btn {
             nav-id: Ids.bulk-go;
             text: root.data.go;
+            disabled: !root.data.go-enabled;
             kind: 1;
             pad: 22px;
             font: Theme.text-xl;
