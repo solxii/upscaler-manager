@@ -132,7 +132,7 @@ fn sleep_cancellable(total: Duration, cancel: &CancelToken) -> Result<()> {
 
 impl ComponentManager {
     /// Streams `source` to `dest` with retries, checking it against what was published.
-    /// Partial files are removed before each retry.
+    /// `dest` is replaced only by a whole file: what was there stays through failures.
     fn download(
         &self,
         source: &Source,
@@ -147,7 +147,6 @@ impl ComponentManager {
         loop {
             if attempt > 0 {
                 log!("[Download] Retry {attempt}/{retries} for {name}");
-                let _ = fs::remove_file(dest);
             }
             let result = {
                 let mut adapter = |t: Transfer| {
@@ -333,7 +332,8 @@ impl ComponentManager {
             }
             Err(e) => {
                 log!("[Download] ERROR: {e}");
-                if extract_path.is_dir() {
+                // Never a complete one: another copy of the app may have just put it there.
+                if extract_path.is_dir() && !optiscaler_cache_has_main_dll(&extract_path) {
                     let _ = fs::remove_dir_all(&extract_path);
                     log!(
                         "[Download] Cleaned up cache directory due to error: {}",
@@ -747,9 +747,11 @@ impl ComponentManager {
         let answer = github.get_text(&path, cancel);
         self.note_reachability(&github);
         match answer {
+            // An answer with no release in it, a sign-in page say, replaces nothing.
+            Ok(text) if parse_releases(&text).is_empty() => kept(),
             Ok(text) => {
                 let _ = fs::create_dir_all(&self.root);
-                let _ = fs::write(&file, &text);
+                let _ = crate::fsutil::write_atomic(&file, text.as_bytes());
                 parse_releases(&text)
             }
             Err(e) => {

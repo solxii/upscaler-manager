@@ -1234,3 +1234,104 @@ fn a_new_stable_list_leaves_the_beta_mark_when_the_beta_list_fails() {
     assert_eq!(f.mgr.latest_stable_version(), Some("0.9.0"));
     assert_eq!(f.mgr.latest_beta_version(), Some("0.8.0-beta"));
 }
+
+// -- What a failure leaves in the cache -------------------------------------------------------
+
+#[test]
+fn a_failed_fetch_of_the_rolling_patcher_keeps_the_copy_held() {
+    let down = Arc::new(AtomicUsize::new(0));
+    let d = down.clone();
+    let server = TestServer::start(move |r| match r.target.as_str() {
+        "/dl/OptiPatcher.asi" if d.load(Ordering::SeqCst) == 0 => Reply::ok("asi"),
+        _ => Reply::status(500),
+    });
+    let mut f = fx_at("http://127.0.0.1:1", config());
+    f.mgr
+        .optipatcher_cache
+        .releases
+        .push(crate::models::OptiPatcherReleaseEntry {
+            version: "rolling".into(),
+            download_url: Some(server.url("/dl/OptiPatcher.asi")),
+            is_latest: true,
+        });
+    let c = CancelToken::new();
+    let p = f.mgr.ensure_optipatcher("rolling", None, &c).unwrap();
+    down.store(1, Ordering::SeqCst);
+    assert!(f.mgr.ensure_optipatcher("rolling", None, &c).is_err());
+    assert_eq!(fs::read_to_string(&p).unwrap(), "asi");
+}
+
+/// A page that is not the list, say a hotel's sign-in page, must not replace the kept one.
+#[test]
+fn an_unreadable_answer_leaves_the_kept_override_list() {
+    let junk = Arc::new(AtomicUsize::new(0));
+    let j = junk.clone();
+    let server = TestServer::start(move |_| {
+        if j.load(Ordering::SeqCst) == 0 {
+            json_reply(
+                r#"[{"tag_name":"dll-1","assets":[{"name":"a.zip","browser_download_url":"u"}]}]"#,
+            )
+        } else {
+            Reply::ok("<html>Sign in</html>")
+        }
+    });
+    let f = fx(&server, config());
+    let c = CancelToken::new();
+    let listed = f.mgr.fsr4_overrides_releases(false, &c);
+    junk.store(1, Ordering::SeqCst);
+    assert_eq!(f.mgr.fsr4_overrides_releases(true, &c), listed);
+    assert_eq!(f.mgr.fsr4_overrides_kept_releases(), listed);
+}
+
+/// A second copy of the app finishes the same release while this one's download fails.
+#[test]
+fn a_failed_download_leaves_a_release_another_copy_completed() {
+    let url = Arc::new(std::sync::OnceLock::<String>::new());
+    let cache = Arc::new(std::sync::OnceLock::<PathBuf>::new());
+    let (u, held) = (url.clone(), cache.clone());
+    let server = TestServer::start(move |r| match r.target.as_str() {
+        "/repos/o/OptiScaler/releases/tags/v1.0" => json_reply(&format!(
+            r#"{{"assets":[{{"name":"p.zip","browser_download_url":"{}/dl/p.zip"}}]}}"#,
+            u.get().unwrap()
+        )),
+        "/dl/p.zip" => {
+            let dir = held.get().unwrap();
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("OptiScaler.dll"), "theirs").unwrap();
+            Reply::status(500)
+        }
+        _ => Reply::status(404),
+    });
+    url.set(server.url("")).unwrap();
+    let mut f = fx(&server, config());
+    cache.set(f.mgr.optiscaler_cache_path("1.0")).unwrap();
+    let _ = f.mgr.ensure_optiscaler("1.0", None, &CancelToken::new());
+    assert!(f.mgr.is_optiscaler_cache_complete("1.0"));
+}
+
+/// The lists and versions kept on disk are replaced whole or not at all.
+#[test]
+fn a_stop_while_saving_leaves_the_kept_files_as_they_were() {
+    let (server, _) = github_server();
+    let mut f = fx(&server, config());
+    let root = f.tmp.path().join("root");
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    f.mgr.local_versions.opti_scaler_version = Some("0.9.3".into());
+    f.mgr.save_local_versions();
+    let read = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+    let before = (
+        read("versions.json"),
+        read("optiscaler_releases_cache.json"),
+    );
+    f.mgr.local_versions.opti_scaler_version = Some("0.9.4".into());
+    f.mgr.opti_cache.releases.clear();
+    crate::fsutil::fault::crash_at(0, || f.mgr.save_local_versions());
+    crate::fsutil::fault::crash_at(0, || f.mgr.save_opti_cache());
+    assert_eq!(
+        (
+            read("versions.json"),
+            read("optiscaler_releases_cache.json")
+        ),
+        before
+    );
+}

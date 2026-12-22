@@ -382,7 +382,9 @@ impl ComponentManager {
             .map_err(|e| e.to_string())
             .and_then(|t| {
                 fs::create_dir_all(&self.root)
-                    .and_then(|()| fs::write(self.root.join(VERSIONS_FILE), t))
+                    .and_then(|()| {
+                        crate::fsutil::write_atomic(&self.root.join(VERSIONS_FILE), t.as_bytes())
+                    })
                     .map_err(|e| e.to_string())
             });
         if let Err(e) = result {

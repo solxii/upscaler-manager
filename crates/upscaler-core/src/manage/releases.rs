@@ -62,7 +62,10 @@ pub fn write_cache<T: Serialize + ReleasesCacheFile>(
     let result = std::fs::create_dir_all(dir)
         .map_err(|e| e.to_string())
         .and_then(|()| json::to_string(cache).map_err(|e| e.to_string()))
-        .and_then(|text| std::fs::write(dir.join(file_name), text).map_err(|e| e.to_string()));
+        .and_then(|text| {
+            crate::fsutil::write_atomic(&dir.join(file_name), text.as_bytes())
+                .map_err(|e| e.to_string())
+        });
     match result {
         Ok(()) => log!("[{label}] Saved {} entries.", cache.release_count()),
         Err(e) => log!("[{label}] Failed to save: {e}"),
