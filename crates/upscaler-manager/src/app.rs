@@ -3217,7 +3217,16 @@ impl App {
             return self.say(why.into());
         }
         let Some(g) = self.games.get(gi) else { return };
-        if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
+        // Undoing an install that never finished adds nothing to the game, so there is
+        // no ban to ask about; nothing is installed on this way.
+        let rollback_only = g.installed.is_none()
+            && self.page.game == gi
+            && self
+                .page
+                .doctor
+                .as_ref()
+                .is_some_and(|d| d.unfinished_install);
+        if !rollback_only && needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
             return self.ask_anyway(gi, "Repair", false, true);
         }
         let version = self.page.repair_version(self.installed_version(gi));
@@ -3238,6 +3247,9 @@ impl App {
                         "The unfinished install in {name} is undone. The game's own files are back."
                     )
                     .into());
+                }
+                if rollback_only {
+                    return Ok(format!("There is no unfinished install left in {name}.").into());
                 }
                 if summary.issues.is_empty() && !summary.recovered_incomplete_install {
                     return Ok(format!(
