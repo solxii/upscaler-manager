@@ -479,7 +479,14 @@ pub fn uninstall_app_traces_in(
     options: &RemoveOptions,
 ) -> TraceReport {
     let mut report = TraceReport::default();
-    let traces = plan_app_traces_in(data_home, root, options);
+    let mut traces = plan_app_traces_in(data_home, root, options);
+    if options.backups {
+        let needed = games_needing_backups(root);
+        if !needed.is_empty() {
+            traces.retain(|t| t.kind != TraceKind::Backups);
+            report.failed.push(backups_needed_message(&needed));
+        }
+    }
     for trace in traces {
         let result = if trace.path.is_dir() {
             fs::remove_dir_all(&trace.path)
@@ -514,6 +521,24 @@ pub fn uninstall_app_traces_in(
         prune_empty(root);
     }
     report
+}
+
+/// Why the backups are not deleted, naming the games.
+pub fn backups_needed_message(games: &[String]) -> String {
+    format!(
+        "Backups are kept: they hold, or may hold, original files of {}. Run 'remove' or \
+         'unswap' for those games first, or delete their backups in Settings > Storage.",
+        games.join(", ")
+    )
+}
+
+/// The games whose original files are, or may be, only in the app's backups.
+pub fn games_needing_backups(root: &Path) -> Vec<String> {
+    crate::storage::StorageInventory::with_root(root.to_path_buf(), Vec::new())
+        .needed_backups()
+        .into_iter()
+        .map(|i| i.label)
+        .collect()
 }
 
 fn prune_empty(dir: &Path) {
@@ -698,7 +723,7 @@ mod tests {
         for (p, c) in [
             ("Cache/x/y", "12345"),
             ("Logs/upscaler-manager.log", "log"),
-            ("Backups/g/f", "orig"),
+            ("Backups/g/swaps.json", r#"{ "Files": [] }"#),
             ("config.json", "{}"),
             ("Profiles/custom/a.json", "{}"),
         ] {
@@ -731,7 +756,7 @@ mod tests {
             },
         );
         assert_eq!(r.removed.len(), 2);
-        assert!(root.join("Backups/g/f").is_file() && root.join("config.json").is_file());
+        assert!(root.join("Backups/g/swaps.json").is_file() && root.join("config.json").is_file());
         assert!(!root.join("Cache").exists());
 
         // Settings leave the backups; the folder stays while they are in it.
@@ -744,11 +769,35 @@ mod tests {
             },
         );
         assert!(!root.join("config.json").exists() && !root.join("Profiles").exists());
-        assert!(root.join("Backups/g/f").is_file());
+        assert!(root.join("Backups/g/swaps.json").is_file());
 
         // Everything: the data folder itself is gone.
         uninstall_app_traces_in(None, &root, &RemoveOptions::everything());
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn backups_a_game_depends_on_are_not_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("UpscalerManager");
+        let record = root.join("Backups/g/swaps.json");
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(
+            &record,
+            r#"{ "GameName": "Elden Ring", "Files": [ { "FileName": "nvngx_dlss.dll" } ] }"#,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("Cache")).unwrap();
+
+        assert_eq!(games_needing_backups(&root), ["Elden Ring"]);
+        let report = uninstall_app_traces_in(None, &root, &RemoveOptions::everything());
+        assert!(record.is_file(), "the backup stays");
+        assert!(!root.join("Cache").exists());
+        assert!(
+            report.failed[0].contains("Elden Ring"),
+            "{:?}",
+            report.failed
+        );
     }
 
     #[test]

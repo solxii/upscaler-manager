@@ -35,6 +35,7 @@ pub const COOLDOWN_MINUTES: i64 = 15;
 pub const FORCED_COOLDOWN_MINUTES: i64 = 1;
 
 pub const VERSIONS_FILE: &str = "versions.json";
+pub const LAST_CHECK_FILE: &str = "last_check.txt";
 
 /// Reports a download's progress: bytes done and the length the server declared.
 pub type Progress<'a> = Option<&'a mut dyn FnMut(Transfer)>;
@@ -131,6 +132,8 @@ pub struct ComponentManager {
     pub(super) cache: PathBuf,
     pub(super) config: AppConfiguration,
     pub(super) config_file: PathBuf,
+    /// The settings as last read from or written to `config_file`.
+    saved: AppConfiguration,
     pub(super) local_versions: ComponentVersions,
     pub(super) remote_versions: ComponentVersions,
     pub(super) http: HttpClient,
@@ -191,6 +194,7 @@ impl ComponentManager {
         let mut m = Self {
             root,
             cache,
+            saved: config.clone(),
             config,
             config_file,
             local_versions,
@@ -317,11 +321,46 @@ impl ComponentManager {
         &mut self.config
     }
 
-    /// Writes config.json. Failing to save is logged, never fatal.
-    pub fn save_configuration(&self) {
-        if let Err(e) = config::save(&self.config_file, &self.config) {
-            log!("[Config] Save error: {e}");
+    /// Re-reads config.json, applies `change` to it and writes it back, all under the
+    /// config lock: what another process saved meanwhile is kept, as are settings changed
+    /// here and not yet written. Failing to save is logged, never fatal.
+    pub fn update_configuration<R>(
+        &mut self,
+        change: impl FnOnce(&mut AppConfiguration) -> R,
+    ) -> R {
+        let _lock = config::lock(&self.config_file)
+            .inspect_err(|e| log!("[Config] Could not lock the settings: {e}"))
+            .ok();
+        let writable = match config::read_current(&self.config_file) {
+            Ok((Some(stored), _)) => {
+                match config::merge(&self.saved, &self.config, &stored) {
+                    Ok(mut merged) => {
+                        config::fill_default_sources(&mut merged);
+                        self.config = merged;
+                    }
+                    Err(e) => log!("[Config] Could not merge the settings: {e}"),
+                }
+                true
+            }
+            Ok((None, _)) => true,
+            Err(e) => {
+                log!("[Config] Not saving over settings that cannot be read: {e}");
+                false
+            }
+        };
+        let result = change(&mut self.config);
+        if writable {
+            match config::save(&self.config_file, &self.config) {
+                Ok(()) => self.saved = self.config.clone(),
+                Err(e) => log!("[Config] Save error: {e}"),
+            }
         }
+        result
+    }
+
+    /// Writes config.json.
+    pub fn save_configuration(&mut self) {
+        self.update_configuration(|_| ());
     }
 
     pub(super) fn save_local_versions(&self) {
@@ -596,11 +635,7 @@ impl ComponentManager {
 
     fn check_inner(&mut self, force: bool, cancel: &CancelToken) -> Result<()> {
         let now = (self.clock)();
-        let stored = self
-            .config
-            .last_api_check_time
-            .as_ref()
-            .and_then(IsoDateTime::unix_secs);
+        let stored = self.stored_last_check();
         let never = config::nightlies_never_listed(&self.config, self.opti.nightlies.len());
         let last = effective_last_check(stored, self.last_api_check, never);
         let have = self.opti.versions.as_ref().is_some_and(|v| !v.is_empty());
@@ -616,8 +651,7 @@ impl ComponentManager {
             // Record the attempt time BEFORE making any calls so the cooldown persists
             // even when all requests fail with 403.
             self.last_api_check = Some(now);
-            self.config.last_api_check_time = Some(IsoDateTime::from_unix(now, 0));
-            self.save_configuration();
+            self.store_last_check(now);
 
             if let Err(e) = self.fetch_and_merge(cancel) {
                 // API failed - keep using whatever is already in the cache.
@@ -663,6 +697,32 @@ impl ComponentManager {
         );
         self.notify();
         Ok(())
+    }
+
+    /// When releases were last listed. Kept in its own file, so that looking at versions
+    /// never writes the settings; earlier versions kept it in config.json.
+    pub(crate) fn stored_last_check(&self) -> Option<i64> {
+        let own = fs::read_to_string(self.root.join(LAST_CHECK_FILE))
+            .ok()
+            .and_then(|t| IsoDateTime::from_text(t.trim()).unix_secs());
+        own.or_else(|| {
+            self.config
+                .last_api_check_time
+                .as_ref()
+                .and_then(IsoDateTime::unix_secs)
+        })
+    }
+
+    fn store_last_check(&self, now: i64) {
+        let written = fs::create_dir_all(&self.root).and_then(|()| {
+            fs::write(
+                self.root.join(LAST_CHECK_FILE),
+                IsoDateTime::from_unix(now, 0).as_str(),
+            )
+        });
+        if let Err(e) = written {
+            log!("[ComponentCheck] Could not record the check time: {e}");
+        }
     }
 
     fn pause(&self, cancel: &CancelToken) -> Result<()> {
@@ -812,16 +872,17 @@ impl ComponentManager {
     /// Records a custom OptiScaler version the user imported (a folder under
     /// `Cache/OptiScaler/`), and saves the config.
     pub fn add_custom_version(&mut self, label: &str) {
-        if !self
-            .config
-            .custom_opti_scaler_versions
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case(label))
-        {
-            self.config
-                .custom_opti_scaler_versions
-                .push(label.to_string());
-            self.save_configuration();
+        let known = |c: &AppConfiguration| {
+            c.custom_opti_scaler_versions
+                .iter()
+                .any(|v| v.eq_ignore_ascii_case(label))
+        };
+        if !known(&self.config) {
+            self.update_configuration(|c| {
+                if !known(c) {
+                    c.custom_opti_scaler_versions.push(label.to_string());
+                }
+            });
         }
     }
 

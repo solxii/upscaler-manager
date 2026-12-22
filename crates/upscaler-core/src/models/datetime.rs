@@ -40,6 +40,11 @@ impl IsoDateTime {
         ))
     }
 
+    /// Keeps `text` as it is; see [`Self::unix_secs`] for whether it parses.
+    pub fn from_text(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

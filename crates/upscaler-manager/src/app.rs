@@ -349,6 +349,10 @@ enum ConfirmAction {
     Swap(Id),
     /// Install or update the open page's game, though it has anti-cheat.
     Anyway { play: bool, repair: bool },
+    /// Run the swap button `.0`, though the game has anti-cheat.
+    AnywaySwap(Id),
+    /// Delete a kept backup, the only one that loses game files.
+    Backup(StorageEntry),
 }
 
 struct ConfirmState {
@@ -659,6 +663,9 @@ impl App {
     /// Starts everything that needs the machine: the scan, the release check, the device.
     /// Called once the window exists; every step runs on a worker thread.
     pub fn start(&mut self) {
+        if let Some(notice) = self.session.config_notice().map(str::to_string) {
+            self.toast(2, notice);
+        }
         self.start_scan();
         self.load_device_and_options();
         self.check_releases();
@@ -2788,7 +2795,8 @@ impl App {
             };
             return self.ask_anyway(gi, verb, play, false);
         }
-        let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        let mut req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
         let verb = match self.page_primary().as_str() {
             "Update to" => "Updating",
             "Apply changes" => "Applying",
@@ -2849,7 +2857,8 @@ impl App {
         if needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id) {
             return self.ask_anyway(gi, "Repair", false, true);
         }
-        let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        let mut req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
+        req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
         let name = g.name.clone();
         let id = g.id.clone();
         self.run_op(
@@ -2928,6 +2937,13 @@ impl App {
                 match c.action {
                     ConfirmAction::Remove(g) => self.remove(g),
                     ConfirmAction::Swap(k) => self.run_swap(k, true),
+                    ConfirmAction::Backup(e) => self.delete_backup(e),
+                    ConfirmAction::AnywaySwap(k) => {
+                        if let Some(g) = self.games.get(self.page.game) {
+                            self.anyway_asked.insert(g.id.clone());
+                        }
+                        self.run_swap(k, false);
+                    }
                     ConfirmAction::Anyway { play, repair } => {
                         let gi = self.page.game;
                         if let Some(g) = self.games.get(gi) {
@@ -3221,6 +3237,8 @@ impl App {
         let id = g.id.clone();
         let req = self.page.request(&g.id, g.installed.as_deref(), &self.opts);
         spawn(&self.session, move |s| {
+            // Read again, so a game update (new anti-cheat included) shows.
+            let _ = s.refresh_game(&id);
             let info = s.game_info(&id).ok();
             let doctor = s.doctor(&id).ok();
             let preview = s.install_preview(&req).ok();
@@ -3255,6 +3273,10 @@ impl App {
             || !self.games.get(self.page.game).is_some_and(|g| g.id == id)
         {
             return;
+        }
+        if let Some(info) = &info {
+            let gi = self.page.game;
+            self.games[gi] = glue::game_from_core(&info.game);
         }
         self.page.info = info;
         self.page.doctor = doctor;
@@ -4168,11 +4190,28 @@ impl App {
             );
             return;
         }
+        if matches!(action, SwapAction::Update(_) | SwapAction::Fsr4Apply(_))
+            && needs_anyway_confirm(g.anti_cheat, &self.anyway_asked, &g.id)
+        {
+            let body = format!(
+                "{} may treat changed files as cheating, and you can be banned in online play. The game's own files are backed up first.",
+                g.anti_cheat_name
+            );
+            let title = format!("Change files in {name}?");
+            return self.open_confirm(
+                ConfirmAction::AnywaySwap(k),
+                title,
+                &body,
+                "Change anyway",
+                false,
+            );
+        }
+        let allow = self.anyway_asked.contains(&id);
         match action {
             SwapAction::Update(file) => {
                 let working = format!("Updating {file} in {name}...");
                 self.run_op_cancel(gi, &working, false, move |s, progress, cancel| {
-                    let r = s.swap_dll(&id, &file, "latest", download, progress, cancel)?;
+                    let r = s.swap_dll(&id, &file, "latest", download, allow, progress, cancel)?;
                     Ok(format!("{} is now {} ({}).", r.file_name, r.version, r.source).into())
                 });
             }
@@ -4186,7 +4225,7 @@ impl App {
             SwapAction::Fsr4Apply(build) => {
                 let working = format!("Setting up FSR 4 in {name}...");
                 self.run_op(gi, &working, false, move |s, progress| {
-                    s.fsr4_apply(&id, &build, progress, &CancelToken::new())?;
+                    s.fsr4_apply(&id, &build, allow, progress, &CancelToken::new())?;
                     Ok(format!("FSR 4 is set up in {name}, without OptiScaler.").into())
                 });
             }
@@ -4475,6 +4514,20 @@ impl App {
         if !entry.can_delete {
             return;
         }
+        if entry.tier == upscaler_core::storage::StorageTier::KeptBackup {
+            let title = format!("Delete the backup of {}?", entry.label);
+            let body = "These are the game's original files, and this is the only copy the \
+                        app has. After deleting it, the app cannot put the game back. If the \
+                        game is still installed somewhere, have the launcher check its files.";
+            self.open_confirm(
+                ConfirmAction::Backup(entry),
+                title,
+                body,
+                "Delete backup",
+                true,
+            );
+            return;
+        }
         if self.armed != Some(i) {
             // A second press confirms: some of these are the only copy of a file you added.
             self.armed = Some(i);
@@ -4483,6 +4536,20 @@ impl App {
         self.armed = None;
         spawn(&self.session, move |s| {
             let text = match s.storage_remove(&entry.path) {
+                Ok(()) => format!("Removed {}.", entry.label),
+                Err(e) => plain_error(&e),
+            };
+            let list = s.storage_list();
+            post(move |a| {
+                a.storage_ready(list);
+                a.say(text);
+            });
+        });
+    }
+
+    fn delete_backup(&mut self, entry: StorageEntry) {
+        spawn(&self.session, move |s| {
+            let text = match s.storage_remove_confirmed(&entry.path) {
                 Ok(()) => format!("Removed {}.", entry.label),
                 Err(e) => plain_error(&e),
             };

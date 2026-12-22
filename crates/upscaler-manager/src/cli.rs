@@ -296,15 +296,27 @@ fn ask(question: &str) -> bool {
 }
 
 /// A session with the games already scanned.
-fn scanned(json: bool) -> Session {
+/// The session every command uses; says once if a damaged settings file was set aside.
+fn new_session() -> Session {
     let session = Session::new();
-    let quiet = json;
-    session.scan_games(&mut |p| {
+    if let Some(notice) = session.config_notice() {
+        eprintln!("{notice}");
+    }
+    session
+}
+
+fn scanned(json: bool) -> Session {
+    let session = new_session();
+    session.scan_games(&mut scan_printer(json));
+    session
+}
+
+fn scan_printer(quiet: bool) -> impl FnMut(&Progress) {
+    move |p: &Progress| {
         if !quiet {
             eprintln!("{}", p.message);
         }
-    });
-    session
+    }
 }
 
 fn progress_printer(json: bool) -> impl FnMut(&Progress) {
@@ -358,7 +370,9 @@ fn upscalers_text(g: &GameSummary) -> String {
 fn scan(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "scan [--json]")?;
-    let session = scanned(json);
+    // Asked for: every game folder is read again.
+    let session = new_session();
+    session.rescan_games(&mut scan_printer(json));
     let games = session.list_games(&GameFilter::default());
     if json {
         print_json(&games);
@@ -461,7 +475,7 @@ fn versions(args: &Args, json: bool) -> Result<i32, Failure> {
         ),
         None => None,
     };
-    let session = Session::new();
+    let session = new_session();
     // Listing may use the network (GitHub), unless switched off in Settings.
     let _ = session.check_for_updates(false, &upscaler_core::net::CancelToken::new());
     let list = session.optiscaler_versions(channel);
@@ -530,9 +544,18 @@ fn install(args: &Args, json: bool) -> Result<i32, Failure> {
             println!("Note: {n}");
         }
     }
-    if !confirm("Install now?", args) {
+    let question = match &preview.anti_cheat {
+        Some(anti_cheat) => {
+            // Said on stderr too: --yes and --json print no note.
+            eprintln!("This game uses {anti_cheat}: you can be banned in online play.");
+            "Install anyway?"
+        }
+        None => "Install now?",
+    };
+    if !confirm(question, args) {
         return Err(Failure::Declined);
     }
+    request.allow_anti_cheat = preview.anti_cheat.is_some();
     let cancel = upscaler_core::net::CancelToken::new();
     let mut progress = progress_printer(json);
     let report = session.install(&request, &mut progress, &cancel)?;
@@ -625,13 +648,23 @@ fn swap(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(3, "swap <game> <dll> <version>")?;
     let session = scanned(json);
+    let query = &args.positional[0];
+    session.refresh_game(query)?;
+    let anti_cheat = session.game(query)?.anti_cheat;
+    if let Some(anti_cheat) = &anti_cheat {
+        eprintln!("This game uses {anti_cheat}: you can be banned in online play.");
+        if !confirm("Swap anyway?", args) {
+            return Err(Failure::Declined);
+        }
+    }
     let cancel = upscaler_core::net::CancelToken::new();
     let mut progress = progress_printer(json);
     let report = session.swap_dll(
-        &args.positional[0],
+        query,
         &args.positional[1],
         &args.positional[2],
         true,
+        anti_cheat.is_some(),
         &mut progress,
         &cancel,
     )?;
@@ -669,7 +702,7 @@ fn unswap(args: &Args, json: bool) -> Result<i32, Failure> {
 fn storage(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "storage")?;
-    let session = Session::new();
+    let session = new_session();
     let list = session.storage_list();
     if json {
         print_json(&list);
@@ -689,7 +722,7 @@ fn storage(args: &Args, json: bool) -> Result<i32, Failure> {
 fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "update-check")?;
-    let info = Session::new().app_update_check();
+    let info = new_session().app_update_check();
     if json {
         print_json(&info);
     } else if info.update_available {
@@ -713,7 +746,10 @@ fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
 }
 
 fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
-    use upscaler_core::desktop::{RemoveOptions, plan_app_traces, uninstall_app_traces};
+    use upscaler_core::desktop::{
+        RemoveOptions, backups_needed_message, games_needing_backups, plan_app_traces,
+        uninstall_app_traces,
+    };
     args.known(&["all"])?;
     args.need(0, "uninstall-app [--yes] [--all]")?;
     let entry_only = RemoveOptions::default();
@@ -721,6 +757,14 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
         .into_iter()
         .filter(|t| !plan_app_traces(&entry_only).contains(t))
         .collect();
+    // Checked before anything is deleted, so nothing is half done.
+    let needed = games_needing_backups(&upscaler_core::paths::root());
+    if args.has("all") && !needed.is_empty() {
+        return Err(Failure::Session(SessionError::Message(format!(
+            "Nothing was removed. {}",
+            backups_needed_message(&needed)
+        ))));
+    }
     // Data is deleted only when asked for: --all, or a yes to the question (never by --yes).
     let delete_data = if args.has("all") {
         true
@@ -731,13 +775,21 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
         for t in &data {
             println!("  {:?}: {} ({} bytes)", t.kind, t.path.display(), t.bytes);
         }
-        ask("Delete that data too?")
+        if !needed.is_empty() {
+            println!("{}", backups_needed_message(&needed));
+        }
+        ask(if needed.is_empty() {
+            "Delete that data too?"
+        } else {
+            "Delete the rest of that data?"
+        })
     };
-    let options = if delete_data {
+    let mut options = if delete_data {
         RemoveOptions::everything()
     } else {
         entry_only
     };
+    options.backups &= needed.is_empty();
     if !confirm("Remove the menu entry and icons?", args) {
         return Err(Failure::Declined);
     }

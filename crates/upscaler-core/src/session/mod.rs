@@ -99,6 +99,17 @@ pub enum SessionError {
         query: String,
         candidates: Vec<GameSummary>,
     },
+    /// "latest" was asked for and nothing newer than the game's own file exists. Nothing
+    /// was changed.
+    #[error("{0}")]
+    AlreadyNewest(String),
+    /// An install or swap in a game with anti-cheat, without the user's agreement.
+    #[error(
+        "{game} uses {anti_cheat}. Changing its files can get you banned in online play, so \
+         nothing was changed. If you accept the risk, do it in the app window or with the \
+         command line, which ask you first."
+    )]
+    AntiCheat { game: String, anti_cheat: String },
     #[error("Cancelled.")]
     Cancelled,
     #[error(transparent)]
@@ -229,6 +240,7 @@ pub struct Session {
     cdn_base: Option<String>,
     repository_manifest_url: Option<String>,
     nukem_pending: Arc<Mutex<Option<PathBuf>>>,
+    config_notice: Option<String>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -254,10 +266,14 @@ impl Session {
     }
 
     pub fn with_options(options: SessionOptions) -> Self {
-        let config = options
-            .config
-            .clone()
-            .unwrap_or_else(crate::manage::load_default_configuration);
+        let loaded = match options.config.clone() {
+            Some(config) => crate::manage::Loaded {
+                config,
+                notice: None,
+            },
+            None => crate::manage::load_default_configuration(),
+        };
+        let config = loaded.config;
         let http = options
             .http
             .clone()
@@ -309,6 +325,7 @@ impl Session {
 
         Self {
             components: Mutex::new(components),
+            config_notice: loaded.notice,
             state: Mutex::new(State::default()),
             busy: Mutex::new(HashSet::new()),
             dll_swaps: DllSwapService::with_store(store.clone()),
@@ -355,6 +372,17 @@ impl Session {
         })
     }
 
+    /// Refuses to change a game with anti-cheat unless the user agreed to it.
+    pub(crate) fn check_anti_cheat(game: &Game, allow: bool) -> Result<()> {
+        match &game.anti_cheat {
+            Some(anti_cheat) if !allow => Err(SessionError::AntiCheat {
+                game: game.name.clone(),
+                anti_cheat: anti_cheat.clone(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn check_cancel(cancel: &CancelToken) -> Result<()> {
         if cancel.is_cancelled() {
             Err(SessionError::Cancelled)
@@ -370,12 +398,14 @@ impl Session {
         self.components().config().clone()
     }
 
+    /// What to tell the user about the settings file, when a damaged one was set aside.
+    pub fn config_notice(&self) -> Option<&str> {
+        self.config_notice.as_deref()
+    }
+
     /// Changes the settings and saves them to config.json. Returns what `change` returns.
     pub fn update_settings<R>(&self, change: impl FnOnce(&mut AppConfiguration) -> R) -> R {
-        let mut components = self.components();
-        let result = change(components.config_mut());
-        components.save_configuration();
-        result
+        self.components().update_configuration(change)
     }
 
     // -- GPU --------------------------------------------------------------------------

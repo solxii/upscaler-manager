@@ -167,18 +167,18 @@ fn a_check_lists_every_component_and_keeps_the_caches() {
     assert!(f.mgr.is_optiscaler_update_available());
     assert_eq!(calls.load(Ordering::SeqCst), 7);
 
-    // The cache files are there, and the check time is saved with the config.
+    // The cache files are there and the check time is recorded; settings are not written.
     let root = f.tmp.path().join("root");
     for n in [
         "optiscaler_releases_cache.json",
         "extras_cache.json",
         "fakenvapi_cache.json",
         "optipatcher_cache.json",
-        "config.json",
+        "last_check.txt",
     ] {
         assert!(root.join(n).is_file(), "{n}");
     }
-    assert!(f.mgr.config().last_api_check_time.is_some());
+    assert!(!root.join("config.json").exists());
 
     // A new manager over the same folder serves the lists with no network at all.
     let dead = fx_at("http://127.0.0.1:1", config());
@@ -228,11 +228,10 @@ fn the_cooldown_survives_a_restart() {
     let n = calls.load(Ordering::SeqCst);
 
     let root = f.tmp.path().join("root");
-    let saved = crate::config::load(&root.join("config.json")).unwrap();
     let mut restarted = ComponentManager::with_parts(
         root.clone(),
         root.join("Cache"),
-        saved,
+        config(),
         http(),
         GitHubClient::new(http()).with_base(&server.url("")),
     )
@@ -256,7 +255,7 @@ fn with_the_switch_off_nothing_is_listed_until_the_player_asks() {
     f.mgr.check_for_updates(false, &cancel).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert!(f.mgr.optiscaler_available_versions().is_empty());
-    assert!(f.mgr.config().last_api_check_time.is_none());
+    assert!(f.mgr.stored_last_check().is_none());
     assert!(f.mgr.fsr4_overrides_releases(false, &cancel).is_empty());
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
@@ -288,7 +287,7 @@ fn a_rate_limit_is_reported_and_the_cache_is_kept() {
     assert!(e.is_rate_limited());
     assert!(f.mgr.last_error().is_some());
     // The attempt was recorded before the call, so the cooldown holds even now.
-    assert!(f.mgr.config().last_api_check_time.is_some());
+    assert!(f.mgr.stored_last_check().is_some());
 }
 
 #[test]
@@ -888,4 +887,55 @@ fn a_custom_version_is_listed_and_not_duplicated() {
     assert_eq!(m.downloaded_optiscaler_versions(), ["0.9.1", "my-build"]);
     assert_eq!(m.custom_versions(), ["my-build"]);
     let _ = NetError::Disabled;
+}
+
+#[test]
+fn a_save_keeps_what_another_process_saved_meanwhile() {
+    let (server, _calls) = github_server();
+    let mut mine = fx(&server, config());
+    let root = mine.tmp.path().join("root");
+    let file = root.join("config.json");
+    mine.mgr.update_configuration(|c| c.language = "it".into());
+    // A second process, started on the same folder.
+    let mut other = ComponentManager::with_parts(
+        root.clone(),
+        root.join("Cache"),
+        crate::config::load(&file).unwrap(),
+        http(),
+        GitHubClient::new(http()).with_base(&server.url("")),
+    );
+    mine.mgr.update_configuration(|c| {
+        c.scan_sources.custom_folders.push("/mnt/games".into());
+        c.game_recipes.insert("steam:1".into(), "Mine".into());
+        c.theme = "dark".into();
+    });
+    other.update_configuration(|c| {
+        c.scan_sources.scan_epic = false;
+        c.game_recipes.insert("steam:2".into(), "Theirs".into());
+    });
+    mine.mgr.update_configuration(|c| c.theme = String::new());
+    other.add_custom_version("my-build");
+
+    let saved = crate::config::load(&file).unwrap();
+    assert_eq!(saved.language, "it");
+    assert_eq!(saved.scan_sources.custom_folders, ["/mnt/games"]);
+    assert!(!saved.scan_sources.scan_epic);
+    assert_eq!(saved.game_recipes.len(), 2);
+    assert_eq!(saved.theme, "", "set back to the default");
+    assert_eq!(saved.custom_opti_scaler_versions, ["my-build"]);
+}
+
+#[test]
+fn a_release_check_does_not_touch_the_settings_file() {
+    let (server, _calls) = github_server();
+    let mut f = fx(&server, config());
+    let file = f.tmp.path().join("root").join("config.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // Written by another process after this one started.
+    let mut newer = config();
+    newer.language = "de".into();
+    crate::config::save(&file, &newer).unwrap();
+    let before = fs::read(&file).unwrap();
+    f.mgr.check_for_updates(true, &CancelToken::new()).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), before);
 }

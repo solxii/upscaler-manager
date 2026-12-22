@@ -13,7 +13,7 @@ use crate::components::fidelityfx_files;
 use crate::components::fidelityfx_layout::FidelityFxRole;
 use crate::components::fsr4_swap::{FidelityFxFile, Fsr4Sources};
 use crate::manage::{HarvestableDll, LibraryDll};
-use crate::models::version_order::compare_descending;
+use crate::models::version_order::{compare_descending, is_newer};
 use crate::models::{Game, SwappedFile};
 use crate::net::NetError;
 use crate::net::dll_repository::{self, RepositoryBuild};
@@ -55,6 +55,33 @@ fn archive_build(b: &RepositoryBuild) -> BuildInfo {
             format!("{} ({})", b.label, b.version)
         },
         in_library: b.in_library,
+    }
+}
+
+/// The version a slot's files are at: the newest of its copies, since a swap writes all of
+/// them. `None` when any copy does not say.
+fn current_version(slot: &SwapSlot) -> Option<&str> {
+    let mut newest: Option<&str> = None;
+    for copy in &slot.copies {
+        let version = copy
+            .version
+            .as_deref()
+            .filter(|v| v.chars().any(|c| ('1'..='9').contains(&c)))?;
+        if newest.is_none_or(|n| is_newer(Some(version), Some(n))) {
+            newest = Some(version);
+        }
+    }
+    newest
+}
+
+/// The newest version among builds sorted newest first.
+fn newest_of<'a>(held: &'a [LibraryDll], local: &'a [HarvestableDll]) -> Option<&'a str> {
+    let held = held.first().map(|b| b.version.as_str());
+    let local = local.first().map(|b| b.version.as_str());
+    match (held, local) {
+        (Some(h), Some(l)) if is_newer(Some(l), Some(h)) => Some(l),
+        (Some(h), _) => Some(h),
+        (None, l) => l,
     }
 }
 
@@ -172,22 +199,13 @@ impl Session {
             .available(file_name, &|f, v| self.library.has(f, v), cancel)
     }
 
-    /// Finds `version` of `file_name` (or `latest`) and puts it in the library.
-    fn obtain_build(
+    /// The builds of one DLL held already and those lying in the user's other games or the
+    /// OptiScaler releases already downloaded, each newest first: no network.
+    fn builds_at_hand(
         &self,
         game: &Game,
         file_name: &str,
-        version: &str,
-        allow_download: bool,
-        progress: ProgressFn,
-        cancel: &CancelToken,
-    ) -> Result<LibraryDll> {
-        let wanted_latest = matches!(version.to_lowercase().as_str(), "latest" | "newest");
-        let same = |v: &str| v.eq_ignore_ascii_case(version);
-
-        // 1. Held in the library, or 2. in the user's other games or the OptiScaler
-        // releases already downloaded (copied into the library first).
-        let held = self.library.for_file(file_name);
+    ) -> (Vec<LibraryDll>, Vec<HarvestableDll>) {
         let others: Vec<Game> = self
             .games()
             .into_iter()
@@ -197,101 +215,222 @@ impl Session {
         local.extend(self.library.optiscaler_release_dlls(Some(file_name)));
         local.extend(self.library.community_build_dlls(Some(file_name)));
         local.sort_by(|a, b| compare_descending(&a.version, &b.version));
-        let (library_pick, local_pick) = if wanted_latest {
-            (held.first(), local.first())
-        } else {
-            (
-                held.iter().find(|e| same(&e.version)),
-                local.iter().find(|h| same(&h.version)),
-            )
-        };
-        let harvest = |h: &HarvestableDll, progress: ProgressFn| -> Result<LibraryDll> {
-            progress(&Progress::step(format!(
-                "Copying {} {} from {}...",
-                h.file_name, h.version, h.game_name
+        let mut held = self.library.for_file(file_name);
+        held.sort_by(|a, b| compare_descending(&a.version, &b.version));
+        (held, local)
+    }
+
+    fn harvest_build_file(&self, h: &HarvestableDll, progress: ProgressFn) -> Result<LibraryDll> {
+        progress(&Progress::step(format!(
+            "Copying {} {} from {}...",
+            h.file_name, h.version, h.game_name
+        )));
+        Ok(self.library.harvest(h)?)
+    }
+
+    fn download_build(
+        &self,
+        build: &RepositoryBuild,
+        progress: ProgressFn,
+        cancel: &CancelToken,
+    ) -> Result<LibraryDll> {
+        let message = format!(
+            "Downloading {} {} from the {} archive...",
+            build.file_name,
+            build.version,
+            dll_repository::SOURCE_NAME
+        );
+        progress(&Progress::step(message.clone()));
+        let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
+        match self
+            .repository()
+            .download(build, Some(&mut report), cancel, |p| {
+                self.library
+                    .import(p)
+                    .map_err(|e| NetError::Other(e.to_string()))
+            }) {
+            Ok(entry) => Ok(entry),
+            Err(NetError::Cancelled) => Err(SessionError::Cancelled),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// For each swappable DLL of a game that has one, the build strictly newer than the
+    /// game's file that swapping to "latest" would install. A DLL whose version cannot be
+    /// read has none. With `allow_download` the archive index is consulted too (it is
+    /// cached for a day); without it, no network is used.
+    pub fn newer_builds(
+        &self,
+        query: &str,
+        allow_download: bool,
+        cancel: &CancelToken,
+    ) -> Result<Vec<NewerBuild>> {
+        let game = self.game(query)?;
+        let mut out = Vec::new();
+        for slot in self.dll_swaps.slots(&game) {
+            let Some(current) = current_version(&slot) else {
+                continue;
+            };
+            let newer = |v: &str| is_newer(Some(v), Some(current));
+            let (held, local) = self.builds_at_hand(&game, &slot.file_name);
+            let at_hand = newest_of(&held, &local).filter(|v| newer(v));
+            let found = match at_hand {
+                Some(version) => Some((version.to_string(), false)),
+                None if allow_download => self
+                    .repository_builds(&slot.file_name, cancel)
+                    .into_iter()
+                    .find(|b| !b.is_dev_file)
+                    .filter(|b| newer(&b.version))
+                    .map(|b| (b.version, true)),
+                None => None,
+            };
+            if let Some((version, download)) = found {
+                out.push(NewerBuild {
+                    file_name: slot.file_name,
+                    version,
+                    download,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The newest build strictly newer than the game's file, put in the library.
+    /// [`SessionError::AlreadyNewest`] when builds exist but none is newer.
+    fn obtain_newer(
+        &self,
+        game: &Game,
+        slot: &SwapSlot,
+        allow_download: bool,
+        progress: ProgressFn,
+        cancel: &CancelToken,
+    ) -> Result<LibraryDll> {
+        let file_name = slot.file_name.as_str();
+        let Some(current) = current_version(slot) else {
+            return Err(SessionError::msg(format!(
+                "The version of the game's {file_name} can't be read, so the app can't tell \
+                 whether another build is newer. Nothing was changed. Choose a version from \
+                 the list instead."
             )));
-            Ok(self.library.harvest(h)?)
         };
-        match (library_pick, local_pick) {
-            (Some(l), Some(h))
-                if wanted_latest && compare_descending(&h.version, &l.version).is_lt() =>
-            {
-                return harvest(h, progress);
+        let newer = |v: &str| is_newer(Some(v), Some(current));
+        let (held, local) = self.builds_at_hand(game, file_name);
+        match (
+            held.first().filter(|l| newer(&l.version)),
+            local.first().filter(|h| newer(&h.version)),
+        ) {
+            (Some(l), Some(h)) if is_newer(Some(&h.version), Some(&l.version)) => {
+                return self.harvest_build_file(h, progress);
             }
             (Some(l), _) => return Ok(l.clone()),
-            (None, Some(h)) => return harvest(h, progress),
+            (None, Some(h)) => return self.harvest_build_file(h, progress),
             (None, None) => {}
+        }
+        let archive = if allow_download && self.settings().swap_repository_downloads {
+            Some(self.repository_builds(file_name, cancel))
+        } else {
+            None
+        };
+        let release = archive
+            .iter()
+            .flatten()
+            .find(|b| !b.is_dev_file)
+            .filter(|b| newer(&b.version));
+        if let Some(build) = release {
+            return self.download_build(build, progress, cancel);
+        }
+        Self::check_cancel(cancel)?;
+        let hint = if archive.is_some() {
+            ""
+        } else {
+            " To look in the DLL archive too, turn its downloads on in Settings > Network."
+        };
+        let none_at_all =
+            held.is_empty() && local.is_empty() && archive.is_none_or(|a| a.is_empty());
+        Err(if none_at_all {
+            SessionError::msg(format!(
+                "No build of {file_name} is available to swap in.{hint}"
+            ))
+        } else {
+            SessionError::AlreadyNewest(format!(
+                "{file_name} {current} is already the newest build available. Nothing was \
+                 changed.{hint}"
+            ))
+        })
+    }
+
+    /// Finds `version` of `file_name` and puts it in the library.
+    fn obtain_build(
+        &self,
+        game: &Game,
+        file_name: &str,
+        version: &str,
+        allow_download: bool,
+        progress: ProgressFn,
+        cancel: &CancelToken,
+    ) -> Result<LibraryDll> {
+        let same = |v: &str| v.eq_ignore_ascii_case(version);
+
+        // 1. Held in the library, or 2. in the user's other games or the OptiScaler
+        // releases already downloaded (copied into the library first).
+        let (held, local) = self.builds_at_hand(game, file_name);
+        if let Some(entry) = held.iter().find(|e| same(&e.version)) {
+            return Ok(entry.clone());
+        }
+        if let Some(found) = local.iter().find(|h| same(&h.version)) {
+            return self.harvest_build_file(found, progress);
         }
 
         // 3. The DLLs index.
         if allow_download {
             let builds = self.repository_builds(file_name, cancel);
-            let pick = if wanted_latest {
-                builds.iter().find(|b| !b.is_dev_file)
-            } else {
-                builds.iter().find(|b| same(&b.version))
-            };
-            if let Some(build) = pick {
-                let message = format!(
-                    "Downloading {} {} from the {} archive...",
-                    build.file_name,
-                    build.version,
-                    dll_repository::SOURCE_NAME
-                );
-                progress(&Progress::step(message.clone()));
-                let mut report = |t: Transfer| progress(&Progress::transfer(message.clone(), t));
-                return match self
-                    .repository()
-                    .download(build, Some(&mut report), cancel, |p| {
-                        self.library
-                            .import(p)
-                            .map_err(|e| NetError::Other(e.to_string()))
-                    }) {
-                    Ok(entry) => Ok(entry),
-                    Err(NetError::Cancelled) => Err(SessionError::Cancelled),
-                    Err(e) => Err(e.into()),
-                };
+            if let Some(build) = builds.iter().find(|b| same(&b.version)) {
+                return self.download_build(build, progress, cancel);
             }
         }
-        Err(SessionError::msg(if wanted_latest {
-            format!("No build of {file_name} is available to swap in.")
-        } else {
-            format!(
-                "No build {version} of {file_name} is in your library, your other games or the \
-                 downloaded OptiScaler releases{}.",
-                if allow_download {
-                    ", and the archive does not list it"
-                } else {
-                    ". Downloads from the archive are not allowed here"
-                }
-            )
-        }))
+        Err(SessionError::msg(format!(
+            "No build {version} of {file_name} is in your library, your other games or the \
+             downloaded OptiScaler releases{}.",
+            if allow_download {
+                ", and the archive does not list it"
+            } else {
+                ". Downloads from the archive are not allowed here"
+            }
+        )))
     }
 
     /// Replaces a game's DLL with a build, in every folder it sits in, backing the game's own
     /// up first. `file` may be a part of the name when it is unambiguous; `version` may be
-    /// `latest`. `allow_download` lets the archive be used when nothing local has it.
+    /// `latest`, which only ever installs a build strictly newer than the game's file. `allow_download` lets the archive be used when nothing local has it.
+    #[allow(clippy::too_many_arguments)]
     pub fn swap_dll(
         &self,
         query: &str,
         file: &str,
         version: &str,
         allow_download: bool,
+        allow_anti_cheat: bool,
         progress: ProgressFn,
         cancel: &CancelToken,
     ) -> Result<SwapReport> {
-        let game = self.game(query)?;
+        let mut game = self.game(query)?;
         let _op = self.begin(&game)?;
+        self.reanalyze(&mut game);
+        Self::check_anti_cheat(&game, allow_anti_cheat)?;
         let _ = self.dll_swaps.forget_stale_swaps(&game);
         let slot = self.slot_for(&game, file)?;
-        let entry = self.obtain_build(
-            &game,
-            &slot.file_name,
-            version,
-            allow_download,
-            progress,
-            cancel,
-        )?;
+        let entry = if matches!(version.to_lowercase().as_str(), "latest" | "newest") {
+            self.obtain_newer(&game, &slot, allow_download, progress, cancel)?
+        } else {
+            self.obtain_build(
+                &game,
+                &slot.file_name,
+                version,
+                allow_download,
+                progress,
+                cancel,
+            )?
+        };
         Self::check_cancel(cancel)?;
         progress(&Progress::step(format!(
             "Swapping {} to {}...",
@@ -307,7 +446,6 @@ impl Session {
                 source_label: entry.source_label.clone(),
             },
         )?;
-        let mut game = game;
         self.reanalyze(&mut game);
         Ok(SwapReport {
             game: game_id(&game),
@@ -596,11 +734,14 @@ impl Session {
         &self,
         query: &str,
         build_id: &str,
+        allow_anti_cheat: bool,
         progress: ProgressFn,
         cancel: &CancelToken,
     ) -> Result<Fsr4PreviewReport> {
-        let game = self.game(query)?;
+        let mut game = self.game(query)?;
         let _op = self.begin(&game)?;
+        self.reanalyze(&mut game);
+        Self::check_anti_cheat(&game, allow_anti_cheat)?;
         if let Some(refused) = self.fsr4.refusal(&game) {
             return Err(SessionError::msg(refused));
         }
@@ -615,7 +756,6 @@ impl Session {
         Self::check_cancel(cancel)?;
         progress(&Progress::step("Writing the files..."));
         self.fsr4.apply(&game, &plan, &sources)?;
-        let mut game = game;
         self.reanalyze(&mut game);
         Ok(report)
     }

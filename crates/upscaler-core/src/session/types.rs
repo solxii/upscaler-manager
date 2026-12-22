@@ -453,6 +453,9 @@ pub struct InstallRequest {
     pub faster_kind: FasterKind,
     /// For [`BackendKind::Omniloader`]: build ids (see [`super::Session::omni_build_options`]).
     pub omni_builds: Vec<String>,
+    /// The user was told the game has anti-cheat and agreed to change it anyway. Without
+    /// it such a game is refused.
+    pub allow_anti_cheat: bool,
 }
 
 impl Default for InstallRequest {
@@ -474,6 +477,7 @@ impl Default for InstallRequest {
             profile: None,
             faster_kind: FasterKind::Exact,
             omni_builds: Vec::new(),
+            allow_anti_cheat: false,
         }
     }
 }
@@ -511,6 +515,8 @@ pub struct InstallPreviewReport {
     pub problems: Vec<String>,
     /// Things worth knowing that do not stop it.
     pub notes: Vec<String>,
+    /// The anti-cheat the game ships, if any: ask before passing `allow_anti_cheat`.
+    pub anti_cheat: Option<String>,
 }
 
 impl InstallPreviewReport {
@@ -588,6 +594,16 @@ pub struct SwapReport {
     pub version: String,
     pub source: String,
     pub copies: usize,
+}
+
+/// A build strictly newer than what a game holds for one swappable DLL: what swapping to
+/// "latest" would install. A DLL with none has no row, so no Update is offered for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewerBuild {
+    pub file_name: String,
+    pub version: String,
+    /// True when it has to be downloaded from the archive first.
+    pub download: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

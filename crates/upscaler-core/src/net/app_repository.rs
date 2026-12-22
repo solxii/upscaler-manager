@@ -1,8 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 //! Replaces Services/AppRepository.cs: where this app's own releases come from.
 //!
-//! The repository is copied into the user's config on first run and never refreshed from
-//! the shipped template, so a move would leave every existing install checking a place
+//! The repository is copied into the user's config on first run and never refreshed, so a move would leave every existing install checking a place
 //! we no longer publish to - silently, since a failed update check just reports "no
 //! update". Superseded names and owners are listed here so the stored value is corrected
 //! the next time the app starts.

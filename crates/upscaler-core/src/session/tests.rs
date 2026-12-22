@@ -437,6 +437,25 @@ fn storage_lists_and_removes_inside_the_app_folder_only() {
 }
 
 #[test]
+fn a_kept_backup_is_deleted_only_after_the_user_agreed() {
+    let _scope = ScopedAppData::new();
+    let s = Session::with_options(options(vec![], None));
+    let dir = crate::paths::root().join("Backups").join("card_game_1");
+    fs::create_dir_all(dir.join("files")).unwrap();
+    fs::write(dir.join("files").join("original.dll"), "x").unwrap();
+    let entry = s
+        .storage_list()
+        .into_iter()
+        .find(|e| e.path == dir)
+        .unwrap();
+    assert_eq!(entry.tier, crate::storage::StorageTier::KeptBackup);
+    assert!(s.storage_remove(&dir).is_err(), "a bulk clean-up");
+    assert!(dir.is_dir());
+    s.storage_remove_confirmed(&dir).unwrap();
+    assert!(!dir.exists());
+}
+
+#[test]
 fn local_cover_art_is_found_before_any_download() {
     let _scope = ScopedAppData::new();
     let tmp = tempfile::tempdir().unwrap();
@@ -542,4 +561,132 @@ fn fsr_4_builds_are_named_by_their_sources_and_grouped_by_source() {
     assert!(lines[0].contains("(FSR_4.0.0 \u{B7} OptiScaler-Extras \u{2014} runs first)"));
     assert!(lines[1].contains("(4.1.2-lossy \u{B7} fsr4-shader-performance-overrides)"));
     assert!(lines[1].contains("4.1.2-lossy"));
+}
+
+#[test]
+fn latest_swaps_only_to_a_strictly_newer_build() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dll = |version: Option<&str>| build_pe(TEST_AMD64, version, false);
+    let swap = |game_version: Option<&str>, library: Option<&str>, asked: &str| {
+        let case = tmp
+            .path()
+            .join(format!("{game_version:?}-{library:?}-{asked}"));
+        let g = game("Elden Ring", "1245620", &case.join("game"));
+        let file = case.join("game").join("nvngx_dlss.dll");
+        fs::write(&file, dll(game_version)).unwrap();
+        if let Some(v) = library {
+            let build = case.join("nvngx_dlss.dll");
+            fs::write(&build, dll(Some(v))).unwrap();
+            crate::manage::DllLibrary::new().import(&build).unwrap();
+        }
+        let s = Session::with_options(options(vec![g], None));
+        s.scan_games(&mut |_| {});
+        let newer = s
+            .newer_builds("Elden Ring", false, &CancelToken::new())
+            .unwrap();
+        let before = fs::read(&file).unwrap();
+        let result = s.swap_dll(
+            "Elden Ring",
+            "nvngx_dlss.dll",
+            asked,
+            false,
+            false,
+            &mut |_| {},
+            &CancelToken::new(),
+        );
+        let changed = fs::read(&file).unwrap() != before;
+        // The library is shared, so each case starts from an empty one.
+        let _ = fs::remove_dir_all(crate::paths::cache().join("SwapLibrary"));
+        (result, changed, newer)
+    };
+
+    let (result, changed, newer) = swap(Some("310.4.0.0"), Some("310.5.0.0"), "latest");
+    assert_eq!(result.unwrap().version, "310.5.0.0");
+    assert!(changed);
+    assert_eq!(newer.len(), 1);
+    assert_eq!(newer[0].version, "310.5.0.0");
+
+    for library in ["310.4.0.0", "310.2.1.0"] {
+        let (result, changed, newer) = swap(Some("310.4.0.0"), Some(library), "latest");
+        assert!(
+            matches!(result, Err(SessionError::AlreadyNewest(_))),
+            "{library}: {result:?}"
+        );
+        assert!(!changed && newer.is_empty(), "{library}");
+    }
+
+    let (result, changed, newer) = swap(None, Some("310.5.0.0"), "latest");
+    assert!(result.unwrap_err().to_string().contains("can't be read"));
+    assert!(!changed && newer.is_empty());
+
+    let (result, changed, newer) = swap(Some("310.4.0.0"), None, "latest");
+    let text = result.unwrap_err().to_string();
+    assert!(
+        text.starts_with("No build of") && text.contains("Settings"),
+        "{text}"
+    );
+    assert!(!changed && newer.is_empty());
+
+    // Asking for an older one by name is the user's choice.
+    let (result, changed, _) = swap(Some("310.4.0.0"), Some("310.2.1.0"), "310.2.1.0");
+    assert_eq!(result.unwrap().version, "310.2.1.0");
+    assert!(changed);
+}
+
+#[test]
+fn anti_cheat_added_by_a_game_update_is_seen_and_refused() {
+    let _scope = ScopedAppData::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("game");
+    let nested = dir.join("bin").join("x64");
+    let g = game("Elden Ring", "1245620", &dir);
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("nvngx_dlss.dll"),
+        build_pe(TEST_AMD64, Some("310.1.0.0"), false),
+    )
+    .unwrap();
+    let s = Session::with_options(options(vec![g], None));
+    s.scan_games(&mut |_| {});
+
+    // The update drops a file deep down: the game folder's own write stamp is unchanged.
+    fs::write(nested.join("EasyAntiCheat_x64.dll"), "x").unwrap();
+    let anti_cheat = |s: &Session| s.game("Elden Ring").unwrap().anti_cheat;
+    s.scan_games(&mut |_| {});
+    assert_eq!(anti_cheat(&s), None, "a startup scan uses the cache");
+    let preview = s.install_preview(&request("Elden Ring")).unwrap();
+    assert!(
+        preview.anti_cheat.is_some(),
+        "the preview reads the game again"
+    );
+    assert_eq!(
+        anti_cheat(&s),
+        None,
+        "and leaves the list to scans and changes"
+    );
+    s.rescan_games(&mut |_| {});
+    assert!(anti_cheat(&s).is_some());
+
+    // Install and swap refuse before anything is downloaded or written.
+    s.scan_games(&mut |_| {});
+    let cancel = CancelToken::new();
+    let refused = s.install(&request("Elden Ring"), &mut |_| {}, &cancel);
+    assert!(matches!(refused, Err(SessionError::AntiCheat { .. })));
+    let swap = |allow| {
+        s.swap_dll(
+            "Elden Ring",
+            "nvngx_dlss.dll",
+            "310.9.0.0",
+            false,
+            allow,
+            &mut |_| {},
+            &cancel,
+        )
+    };
+    assert!(matches!(swap(false), Err(SessionError::AntiCheat { .. })));
+    // With the user's agreement it goes on to the next check.
+    assert!(!matches!(swap(true), Err(SessionError::AntiCheat { .. })));
+    let apply = s.fsr4_apply("Elden Ring", "any", false, &mut |_| {}, &cancel);
+    assert!(matches!(apply, Err(SessionError::AntiCheat { .. })));
 }
