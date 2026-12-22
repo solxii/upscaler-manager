@@ -63,7 +63,6 @@ impl Drop for ActiveGuard {
     }
 }
 
-/// Marks `version` as downloading, as `ensure_optiscaler` does, until the guard is dropped.
 /// Moves an unpacked release to its place in the cache, over an unusable one.
 fn put_in_cache(unpacked: &Path, place: &Path) -> Result<()> {
     if place.is_dir() {
@@ -76,6 +75,7 @@ fn put_in_cache(unpacked: &Path, place: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Marks `version` as downloading, as `ensure_optiscaler` does, until the guard is dropped.
 #[cfg(test)]
 pub(super) fn hold_for_test(version: &str) -> impl Drop {
     ActiveGuard::take(version).expect("not already held")
@@ -545,17 +545,17 @@ impl ComponentManager {
             )
             .into());
         };
-        fs::create_dir_all(&extract_dir)?;
         let tmp = ScratchDir::new("Extras_dl_")?;
         let archive = tmp.path().join(format!("Extras_{version}.zip"));
         log!("[ExtrasDownload] Downloading {}", source.url);
         self.download(&source, &archive, progress, cancel)?;
         log!("[ExtrasDownload] Extracting from {}", archive.display());
-        extract_extras_release(&archive, &extract_dir, version)?;
+        let unpacking = self.unpacking_dir()?;
+        extract_extras_release(&archive, unpacking.path(), version)?;
 
         // A wrong-architecture or truncated file should fail here rather than next to a
         // game's exe.
-        if let Ok(rd) = fs::read_dir(&extract_dir) {
+        if let Ok(rd) = fs::read_dir(unpacking.path()) {
             for e in rd.flatten() {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))
@@ -569,6 +569,7 @@ impl ComponentManager {
                 }
             }
         }
+        put_in_cache(unpacking.path(), &extract_dir)?;
         Ok(extract_dir)
     }
 
