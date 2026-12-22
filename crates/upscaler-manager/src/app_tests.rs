@@ -68,6 +68,7 @@ pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App
     app.latest_beta = Some("0.9.6-pre1".into());
     app.latest_nightly = Some("nightly-20261218".into());
     app.device_known = true;
+    app.releases_known = true;
     app.rebuild_visible();
     (ui, app)
 }
@@ -284,6 +285,67 @@ fn a_batch_is_named_for_what_it_does() {
     assert_eq!(done_word(&["Updating", "Updating"]), "updated");
     assert_eq!(done_word(&["Reinstalling"]), "reinstalled");
     assert_eq!(done_word(&["Installing", "Updating"]), "done");
+}
+
+#[test]
+fn nothing_is_installed_before_this_computer_and_the_releases_are_read() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.releases_known = false;
+    assert_eq!(a.home_primary(0), "Reading versions...");
+    a.row_action(0, false);
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Reading versions...");
+    a.activate(ids::GAME_MAIN);
+    a.checked.insert(0);
+    a.open_bulk();
+    assert!(a.retry_of.is_empty() && a.bulk.is_none());
+    // Offline with checks off: the read still comes back, and Install works.
+    let (updates, versions) = read_releases(&a.session);
+    a.releases_ready(updates, versions);
+    assert_eq!(a.page_primary(), "Install");
+    a.activate(ids::GAME_MAIN);
+    assert!(!a.retry_of.is_empty());
+}
+
+#[test]
+fn an_open_page_is_filled_again_when_the_releases_arrive() {
+    let cfg = AppConfiguration {
+        recipes: vec![recipe("Early", Some("beta"))],
+        ..Default::default()
+    };
+    let (_ui, mut a) = app(vec![game("a", None)], cfg);
+    a.releases_known = false;
+    a.latest_beta = None;
+    a.open_game(0);
+    assert_eq!(a.page.follow, None);
+    let updates = ComponentUpdates {
+        latest_stable: Some("0.9.5".into()),
+        latest_beta: Some("0.9.6-pre1".into()),
+        ..a.session.component_updates()
+    };
+    a.releases_ready(updates, Vec::new());
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.6-pre1"));
+}
+
+#[test]
+fn a_recipe_that_names_something_gone_is_said_not_replaced() {
+    let mut r = recipe("Mine", None);
+    r.fsr4_source = Some("driver:9.9".into());
+    let cfg = AppConfiguration {
+        recipes: vec![r],
+        ..Default::default()
+    };
+    let (_ui, mut a) = app(vec![game("a", None), game("b", None)], cfg);
+    a.row_action(0, false);
+    assert!(a.retry_of.is_empty());
+    assert!(a.screen == Screen::Game);
+    assert!(a.page_origin().contains("the AMD driver files 9.9"));
+    a.leave_screen();
+    a.checked = [0, 1].into();
+    a.open_bulk();
+    assert!(a.bulk_plan(a.bulk.as_ref().expect("the dialog")).is_empty());
+    assert!(a.bulk_data().summary.contains("Not on this computer"));
 }
 
 #[test]
