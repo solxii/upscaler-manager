@@ -203,12 +203,17 @@ pub fn run(args: &[String]) -> i32 {
         }
         _ => {}
     }
+    // Read off the arguments themselves: a line that cannot be parsed still asked for JSON.
+    let wants_json = args
+        .iter()
+        .any(|a| a == "--json" || a.starts_with("--json="));
     if !COMMANDS.contains(&command.as_str()) {
-        return usage(&if command.starts_with('-') {
+        let message = if command.starts_with('-') {
             format!("{command} cannot come first. Give the command, then its options.")
         } else {
             format!("There is no command '{command}'.")
-        });
+        };
+        return usage(&message, wants_json);
     }
     if rest.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", help());
@@ -221,7 +226,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     let parsed = match Args::parse(rest, valued) {
         Ok(p) => p,
-        Err(e) => return usage(&e),
+        Err(e) => return usage(&e, wants_json),
     };
     let json = parsed.has("json");
     upscaler_core::logfile::install(parsed.has("verbose"));
@@ -268,7 +273,7 @@ impl From<String> for Failure {
 impl Failure {
     fn report(self, json: bool) -> i32 {
         let (code, message, candidates) = match self {
-            Failure::Usage(m) => return usage(&m),
+            Failure::Usage(m) => return usage(&m, json),
             Failure::Declined => (DECLINED, "Nothing was changed.".to_string(), Vec::new()),
             Failure::Session(SessionError::Ambiguous { query, candidates }) => (
                 NO_GAME,
@@ -296,9 +301,27 @@ impl Failure {
     }
 }
 
-fn usage(message: &str) -> i32 {
-    eprintln!("{message}\nRun 'UpscalerManager --help' for the list of commands.");
+fn usage(message: &str, json: bool) -> i32 {
+    if json {
+        println!("{}", serde_json::json!({ "error": message }));
+    } else {
+        eprintln!("{message}\nRun 'UpscalerManager --help' for the list of commands.");
+    }
     USAGE
+}
+
+/// A report of something that partly or wholly did not happen, with the `error` every
+/// failure has in `--json`.
+fn print_failed_json<T: Serialize>(report: &T, error: String) {
+    match serde_json::to_value(report) {
+        Ok(mut value) => {
+            if let Some(map) = value.as_object_mut() {
+                map.insert("error".into(), error.into());
+            }
+            print_json(&value);
+        }
+        Err(_) => println!("{}", serde_json::json!({ "error": error })),
+    }
 }
 
 fn print_json<T: Serialize>(value: &T) {
@@ -648,7 +671,7 @@ fn install(args: &Args, json: bool) -> Result<i32, Failure> {
     let preview = session.install_preview(&request)?;
     if !preview.problems.is_empty() {
         if json {
-            print_json(&preview);
+            print_failed_json(&preview, preview.problems.join(" "));
         } else {
             for p in &preview.problems {
                 eprintln!("{p}");
@@ -734,7 +757,10 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
         return Err(Failure::Declined);
     }
     let report = session.uninstall(&game.id)?;
-    if json {
+    if json && !report.failed.is_empty() {
+        let error = format!("Could not remove {}.", report.failed.join(", "));
+        print_failed_json(&report, error);
+    } else if json {
         print_json(&report);
     } else if report.deleted == 0 && report.restored == 0 && report.failed.is_empty() {
         println!(
@@ -939,7 +965,9 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
         return Err(Failure::Declined);
     }
     let report = uninstall_app_traces(&options);
-    if json {
+    if json && !report.failed.is_empty() {
+        print_failed_json(&report, report.failed.join(" "));
+    } else if json {
         print_json(&report);
     } else {
         for t in &report.removed {
