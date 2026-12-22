@@ -365,6 +365,49 @@ fn settings_are_written_in_order_and_before_the_window_closes() {
 }
 
 #[test]
+fn a_recipe_is_renamed_on_leaving_the_field_and_names_stay_apart() {
+    let mut cfg = AppConfiguration {
+        recipes: vec![recipe("Standard", None), recipe("Lean", None)],
+        ..Default::default()
+    };
+    cfg.game_recipes.insert("test:a".into(), "Standard".into());
+    let (_ui, mut a) = app(vec![game("a", None)], cfg);
+    let names = |a: &App| -> Vec<String> { a.recipes().into_iter().map(|r| r.name).collect() };
+    a.set_section(4);
+    a.click(ids::RCP + 1);
+    a.click(ids::RCP_NAME);
+    // Typing "Standard 2" passes through "Standard".
+    a.set_search("Standard");
+    a.set_search("Standard 2");
+    assert_eq!(names(&a), ["Standard", "Lean"]);
+    a.command(Command::Activate);
+    assert_eq!(names(&a), ["Standard", "Standard 2"]);
+    assert_eq!(a.cfg.game_recipes["test:a"], "Standard");
+    // A name another recipe has is refused.
+    a.click(ids::RCP_NAME);
+    a.set_search("standard");
+    a.click(ids::RCP);
+    assert_eq!(names(&a), ["Standard", "Standard 2"]);
+    assert!(a.toast.is_some());
+}
+
+#[test]
+fn a_game_that_does_not_start_says_what_to_do() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.launch_failed(
+        "test:a",
+        "a",
+        "No such file or directory (os error 2)".into(),
+    );
+    let r = &a.results["test:a"];
+    assert_eq!(
+        r.text,
+        "Couldn\u{2019}t start a. Start it from its launcher instead."
+    );
+    assert!(r.details.contains("os error 2"));
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;

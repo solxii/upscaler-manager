@@ -534,6 +534,8 @@ pub struct App {
     welcome: bool,
     /// The recipe open in the Recipes section, and its choices as a page.
     recipe_sel: usize,
+    /// The recipe name being typed, not yet given to the recipe.
+    recipe_draft: Option<String>,
     rpage: Page,
     /// Set by `page_choice`: the press changed what would be installed.
     page_choice_changed: bool,
@@ -638,6 +640,7 @@ impl App {
             latest_nightly: None,
             key_capture: false,
             welcome: false,
+            recipe_draft: None,
             recipe_sel: 0,
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,
@@ -983,10 +986,10 @@ impl App {
             item(
                 ids::APP_MENU_UPDATE,
                 format!("Update app to {v}"),
-                if i.latest_is_testing {
-                    "Testing build, not recommended"
+                &if i.latest_is_testing {
+                    "Testing build, not recommended".to_string()
                 } else {
-                    "Opens Settings, where you press Update"
+                    format!("Opens Settings, where you press Update to {v}")
                 },
                 false,
             ),
@@ -2063,6 +2066,10 @@ impl App {
         if !self.reaches(cmd) {
             return;
         }
+        // Left and Right move inside a text field; everything else leaves or ends it.
+        if !(self.editing && matches!(cmd, Command::Move(Dir::Left | Dir::Right))) {
+            self.commit_recipe_name();
+        }
         if self.editing
             && matches!(
                 cmd,
@@ -2119,6 +2126,9 @@ impl App {
     }
 
     pub fn click(&mut self, id: Id) {
+        if id != ids::RCP_NAME {
+            self.commit_recipe_name();
+        }
         self.fresh_focus = false;
         self.ring = false;
         // The toast is clicked, never focused: the focus stays where it was.
@@ -3256,12 +3266,23 @@ impl App {
             Ok(_) => post(move |a| a.toast(1, format!("Asked the launcher to start {name}."))),
             Err(e) => {
                 let raw = plain_error(&e);
-                post(move |a| {
-                    let text = explain_error(&raw);
-                    a.note_game(&id, 3, text);
-                });
+                post(move |a| a.launch_failed(&id, &name, raw));
             }
         });
+    }
+
+    fn launch_failed(&mut self, id: &str, name: &str, raw: String) {
+        self.set_result(
+            id,
+            GameResult {
+                kind: 3,
+                text: format!("Couldn\u{2019}t start {name}. Start it from its launcher instead."),
+                details: raw,
+                ..GameResult::default()
+            },
+        );
+        self.toast = None;
+        self.sync_focus_after_change();
     }
 
     // ----- the small yes-or-no dialog ----------------------------------------------------
@@ -5188,6 +5209,7 @@ impl App {
     /// first (downloads are stopped), and then the app closes by itself; asking again
     /// closes at once.
     pub fn request_close(&mut self) -> bool {
+        self.commit_recipe_name();
         if self.closing || !self.working() {
             self.finish_writes();
             return true;
@@ -5234,18 +5256,9 @@ impl App {
 
     pub fn set_search(&mut self, text: &str) {
         if self.screen == Screen::Home && self.section == 4 && self.focus == ids::RCP_NAME {
-            let name = text.trim().to_string();
-            if !name.is_empty()
-                && self
-                    .recipes()
-                    .get(self.recipe_sel)
-                    .is_some_and(|r| r.name != name)
-            {
-                if let Some(old) = self.recipes().get(self.recipe_sel).map(|r| r.name.clone()) {
-                    self.change(Change::RecipeRenamed(old, name.clone()));
-                }
-                self.edit_recipe(|r, _| r.name = name);
-            }
+            // Taken when the field is left: what is typed on the way passes through other
+            // names, a recipe's own among them.
+            self.recipe_draft = Some(text.to_string());
             return;
         }
         if self.screen == Screen::Settings {
@@ -5259,6 +5272,30 @@ impl App {
             self.rebuild_visible();
             self.sync();
         }
+    }
+
+    /// Renames the open recipe to what was typed, when the field is left.
+    fn commit_recipe_name(&mut self) {
+        let Some(name) = self.recipe_draft.take() else {
+            return;
+        };
+        let name = name.trim().to_string();
+        let list = self.recipes();
+        let sel = self.recipe_sel.min(list.len() - 1);
+        let old = list[sel].name.clone();
+        if name.is_empty() || name == old {
+            return;
+        }
+        let taken = list
+            .iter()
+            .enumerate()
+            .any(|(i, r)| i != sel && r.name.to_lowercase() == name.to_lowercase());
+        if taken {
+            return self.say(format!("Another recipe is already called {name}."));
+        }
+        self.change(Change::RecipeRenamed(old, name.clone()));
+        self.edit_recipe(|r, _| r.name = name);
+        self.sync();
     }
 
     pub fn set_columns(&mut self, n: usize) {
