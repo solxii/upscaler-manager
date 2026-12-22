@@ -14,7 +14,22 @@ sits next to the app and uses the same code, settings and data folder.
 
 ## Setup
 
-`upscaler-mcp` is installed in the same folder as the app executable. Use its full path below.
+Where `upscaler-mcp` is, inside the folder you unpacked:
+
+| System | Path |
+| --- | --- |
+| Windows | `mcp\upscaler-mcp.exe` |
+| Linux, macOS | `upscaler-mcp`, beside the app |
+
+Use its full path below.
+
+On Windows, older releases kept `upscaler-mcp.exe` beside the app. Updating moves it
+into `mcp`, so an assistant set up before then reports that it cannot start the server:
+change the path in its settings to the one in `mcp`. If the old file is still there, it is
+the old version and you can delete it.
+
+If an assistant is running the server during that first update on Windows, the app may
+not reopen by itself. Start `UpscalerManager.exe`, then restart the assistant.
 
 ### Claude Desktop
 
@@ -43,7 +58,7 @@ claude mcp add upscaler-manager -- /path/to/upscaler-mcp --allow-changes
 ### Other MCP clients
 
 Run `/path/to/upscaler-mcp [--allow-changes]` as a stdio server. No environment variables are
-needed. On Windows use the full path to `upscaler-mcp.exe`.
+needed. On Windows use the full path to `mcp\upscaler-mcp.exe`.
 
 ## Tools
 

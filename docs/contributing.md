@@ -8,9 +8,9 @@ The app is a Cargo workspace:
 - `crates/upscaler-mcp`: the MCP server ([mcp.md](mcp.md)).
 - `native/omniloader`: the C++ omniloader DLL, built with MinGW-w64.
 
-Up to v0.36.0 the app was C# with Avalonia. The Rust rewrite reads and writes the same
-files, so existing users upgrade in place. Module docs still name the C# files they
-replaced; the C# source is in the git history before v0.37.0.
+The app was first C# with Avalonia. The Rust rewrite reads and writes the same files, so
+existing users upgrade in place. Module docs still name the C# files they replaced; the
+C# source is in the git history.
 
 ## Rules
 
@@ -27,11 +27,13 @@ replaced; the C# source is in the git history before v0.37.0.
 6. **Logging:** `crate::log!("[Tag] ...")`.
 7. **Before you push:** `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`
    and `cargo test --workspace` all clean.
-8. **Header** on each new file:
+8. **After a dependency change** run `python3 scripts/third-party-notices.py` and commit
+   `THIRD-PARTY-NOTICES.txt`; CI fails when it is out of date.
+9. **Header** on each new file:
    `// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.`
-9. **UI text** follows the writing rules in [DESIGN.md](../DESIGN.md): plain, short,
+10. **UI text** follows the writing rules in [DESIGN.md](../DESIGN.md): plain, short,
    specific.
-10. **Never download or bundle** a file its owner does not distribute on its own, such as
+11. **Never download or bundle** a file its owner does not distribute on its own, such as
     AMD's FSR 4 driver files. Those are bring-your-own.
 
 ## SOLXII principles (https://solxii.github.io/principles.html)

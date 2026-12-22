@@ -26,8 +26,8 @@ no modules beside it. Either way the game ends up with no upscaler.
 
 Both sources this app offers for that filename — the DLSS Swapper archive and another
 game's own files — can hold either generation, which is why
-`FidelityFxLayout.Identify` reads the evidence out of the file rather than trusting the
-name, and `DllSwapService.CrossGenerationReason` refuses the mismatch inside the swap
+`fidelityfx_layout::identify` reads the evidence out of the file rather than trusting the
+name, and `swap::dll::cross_generation_reason` refuses the mismatch inside the swap
 itself.
 
 ## What the real binaries say
@@ -66,9 +66,9 @@ platform is Linux, so there is nothing to load them into. Two routes work withou
 executing anything:
 
 1. The archive index records the FSR version for every build it holds, keyed by MD5.
-   That is AMD's own label, and it is what `DllRepositoryService` supplies.
+   That is AMD's own label, and it is what `net::dll_repository` supplies.
 2. Failing that, the provider table is a run of NUL-terminated ASCII strings in the
-   binary's data and can be read out directly — see `FidelityFxVersion.FromProviderTable`
+   binary's data and can be read out directly — see `fidelityfx_version::from_provider_table`
    for the constraints that make that safe.
 
 Both paths were checked against every FidelityFX build the archive holds — nine DX12 and
@@ -129,8 +129,8 @@ their names:
   file list, before confirm, and Undo puts the original back.
 - **A game that renamed these DLLs** is found by the version resource: `OriginalFilename`
   first, then `FileDescription` together with the five exports, read out of the resource
-  section without walking the whole file (`PeFileInspector.ReadVersionStrings`).
-  `FidelityFxFiles.Identify` then settles the two ambiguous legacy names by version as
+  section without walking the whole file (`pe::read_version_strings`).
+  `fidelityfx_files::identify` then settles the two ambiguous legacy names by version as
   elsewhere. The renamed file keeps its name; only its contents change.
 - **A game with no FidelityFX files**, or only a loader and no upscaler, is not offered
   it: there is nothing the game asks FSR for.
@@ -139,7 +139,7 @@ Where the FSR 4 files come from, all already in the app and nothing new download
 
 | File | Source |
 | --- | --- |
-| Upscaler | OptiScaler's release, the faster 4.1.1 builds, an OptiScaler Client extras build, or a DLL the user imported. Classified by exports and version (`Omniloader.Classify`, then an FSR version table for any file under an unfamiliar name, since a loader exports the same five functions). |
+| Upscaler | OptiScaler's release, the faster 4.1.1 builds, an OptiScaler Client extras build, or a DLL the user imported. Classified by exports and version (`omniloader::classify`, then an FSR version table for any file under an unfamiliar name, since a loader exports the same five functions). |
 | Loader, frame generation | The OptiScaler release the upscaler came from, which ships them (its loader as `amd_fidelityfx_dx12.dll`, found by version: SDK 2 and no provider table), or the user's imported DLLs. |
 
 A build named `amdxcffx64.dll` is skipped: it hands OptiScaler a provider rather than
@@ -180,7 +180,7 @@ reason:
   report support for this one too. So the app reads the GPU's generation — PCI device ID
   first, name second — and refuses the option on RX 9000, or wherever the generation
   cannot be read.
-- **The build for the hardware.** Since the project's release `dll-2026-10-09` there are
+- **The build for the hardware.** The project's releases carry
   two zips, each holding an `exact/` and a `lossy/` build: one for RX 7000 and RX 6000
   cards, one for graphics built into the processor, the Steam Deck's included. The
   project had shipped a file per GPU family until the day before, and the app that

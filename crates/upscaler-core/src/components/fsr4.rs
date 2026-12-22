@@ -163,11 +163,11 @@ pub fn describe_for(generation: RadeonGeneration) -> String {
         Some(Fsr4ModelChoice::Fp8) => format!("On {gpu} that is FP8, the full model."),
         Some(Fsr4ModelChoice::Int8) => format!("On {gpu} that is the INT8 model."),
         Some(Fsr4ModelChoice::Int8Rdna2) => {
-            format!("On {gpu} that is AMD's RX 6000 model, in AMD driver 26.10.1 and newer.")
+            format!("On {gpu} that is AMD's RX 6000 model, in recent AMD drivers.")
         }
-        Some(Fsr4ModelChoice::Int8Lite) => format!(
-            "On {gpu} that is INT8 Lite (INT8 on Strix Halo), in AMD driver 26.10.1 and newer."
-        ),
+        Some(Fsr4ModelChoice::Int8Lite) => {
+            format!("On {gpu} that is INT8 Lite (INT8 on Strix Halo), in recent AMD drivers.")
+        }
         _ => format!(
             "FSR 4 does not cover {gpu}; INT8 Lite can still be forced, since it runs on any GPU."
         ),

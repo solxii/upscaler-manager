@@ -3,11 +3,11 @@ resolver = "3"
 members = ["crates/upscaler-core", "crates/upscaler-manager", "crates/upscaler-mcp"]
 
 [workspace.package]
-version = "0.37.0"
+version = "0.38.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/solxii/upscaler-manager"
-rust-version = "1.90"
+rust-version = "1.95"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -30,13 +30,13 @@ static CONNECTIONS: &[Connection] = &[
     Connection {
         hosts: &[HOST_GITHUB_API],
         purpose: "Check this app's own repository for a newer release",
-        when: "At startup. The Testing update channel also looks at testing builds",
+        when: "At startup and every 6 hours. The Testing update channel also looks at testing builds",
         setting: Some("CheckAppUpdates"),
     },
     Connection {
         hosts: &[HOST_GITHUB_API],
         purpose: "List the releases of OptiScaler, fakenvapi, OptiPatcher and the other components",
-        when: "When the install page opens, at most every 15 minutes",
+        when: "At startup, and when a list is needed, at most every 15 minutes",
         setting: Some("CheckComponentReleases"),
     },
     Connection {
@@ -48,13 +48,13 @@ static CONNECTIONS: &[Connection] = &[
     Connection {
         hosts: &[HOST_DLSS_SWAPPER_INDEX, HOST_DLSS_SWAPPER_FILES],
         purpose: "List and download archived DLSS, XeSS and FidelityFX DLLs from the DLSS Swapper archive",
-        when: "When the swap picker opens (index), and when you press download (files)",
+        when: "At startup and when the swap picker opens (index), and when you press download (files)",
         setting: Some("SwapRepositoryDownloads"),
     },
     Connection {
         hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
         purpose: "Offer community FSR 4 builds from OptiScaler-Extras (Agustinm28/OptiScaler-Extras)",
-        when: "When the install page opens (list), and when you install one (file)",
+        when: "With the component release lists (list), and when you install one (file)",
         setting: Some("SourceOptiScalerExtras"),
     },
     Connection {

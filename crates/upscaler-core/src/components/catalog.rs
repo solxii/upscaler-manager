@@ -59,7 +59,7 @@ pub static ALL: &[TechDefinition] = &[
         technology: "FSR (FidelityFX upscaler)",
         role: TechRole::Upscaler,
         vendor: "AMD",
-        explanation: "AMD's upscaling module, introduced when FidelityFX SDK 2.0.0 split the runtime into separate effects. This is the file FSR 4 lives in, so its version is the FSR version you actually get — AMD's SDK 2.3.0 build of it is FSR 4.1.1.",
+        explanation: "AMD's upscaling module, separate since FidelityFX split its runtime into one file per effect. This is the file FSR 4 lives in, so its version is the FSR version you actually get.",
     },
     TechDefinition {
         file_name: "ffx_fsr2_api_x64.dll",

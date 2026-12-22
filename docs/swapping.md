@@ -18,8 +18,8 @@ differs.
   toss that half the time appeared to do nothing.
 - **Hash before extract.** An archived download is checked against the hashes the index
   publishes before anything is installed, and the extracted DLL is checked again.
-- **The archive itself.** 229 builds collected out of shipped games and vendor SDK zips
-  over years — the part that could not be reimplemented. This app links to it and never
+- **The archive itself.** Hundreds of builds collected out of shipped games and vendor SDK
+  zips over years — the part that could not be reimplemented. This app links to it and never
   mirrors it; see the README's download policy.
 - **Import accepts zips as well as loose DLLs, and several files at once**, because
   every download in this space arrives as a zip.
