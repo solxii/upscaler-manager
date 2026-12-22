@@ -64,6 +64,13 @@ impl Session {
         Ok(updates)
     }
 
+    /// Reads the Extras list at once: the person just switched that source on. Best effort.
+    pub fn refresh_extras(&self, cancel: &CancelToken) {
+        if let Err(e) = self.components().list_extras(cancel) {
+            crate::log!("[ExtrasVersions] Could not read the list: {e}");
+        }
+    }
+
     /// OptiScaler releases selectable at install, newest first within each channel (stable,
     /// then beta, then nightly): the listed ones merged with those already downloaded, or
     /// just the downloaded ones offline. Fills an empty list once, best effort.

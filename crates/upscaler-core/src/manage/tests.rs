@@ -229,6 +229,27 @@ fn a_missing_beta_list_and_a_switched_off_source_leave_the_rest() {
     assert!(f.mgr.extras_available_versions().is_empty());
 }
 
+/// Switched on again within the cooldown, its list is read at once and only its list.
+#[test]
+fn switching_extras_on_reads_its_list_despite_the_cooldown() {
+    let (server, calls) = github_server();
+    let mut f = fx(
+        &server,
+        AppConfiguration {
+            source_opti_scaler_extras: false,
+            ..config()
+        },
+    );
+    f.mgr.check_for_updates(false, &CancelToken::new()).unwrap();
+    assert!(f.mgr.extras_available_versions().is_empty());
+    let before = calls.load(Ordering::SeqCst);
+    f.mgr
+        .update_configuration(|c| c.source_opti_scaler_extras = true);
+    f.mgr.list_extras(&CancelToken::new()).unwrap();
+    assert_eq!(f.mgr.extras_available_versions(), ["4.0.2d"]);
+    assert_eq!(calls.load(Ordering::SeqCst), before + 1);
+}
+
 #[test]
 fn the_cooldown_holds_back_a_second_check() {
     let (server, calls) = github_server();

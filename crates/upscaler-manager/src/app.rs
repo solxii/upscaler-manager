@@ -4786,9 +4786,15 @@ impl App {
                         // A build source switch changes what the FSR 4 lists offer: write
                         // it, then read the lists again, in that order.
                         ch.apply(&mut self.cfg);
+                        let extras_on = matches!(ch, Change::Net("SourceOptiScalerExtras", true));
                         self.writer.write(move |s| {
                             s.update_settings(|c| ch.apply(c));
-                            spawn(s, read_device_and_options);
+                            spawn(s, move |s| {
+                                if extras_on {
+                                    s.refresh_extras(&CancelToken::new());
+                                }
+                                read_device_and_options(s);
+                            });
                         });
                     } else {
                         self.change(ch);
