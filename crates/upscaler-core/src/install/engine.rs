@@ -16,9 +16,9 @@ use crate::backup::BackupOutcome;
 use crate::components::fsr4_shader_overrides as faster;
 use crate::components::upscaler_choice::{self, UpscalerSelection};
 use crate::components::walk;
-use crate::components::{SpoofMethod, omniloader};
+use crate::components::{SpoofMethod, amd_driver_files, omniloader};
 use crate::hash;
-use crate::ini::{INI_FILE_NAME, IniKeyChange, modify_optiscaler_ini_key};
+use crate::ini::{INI_FILE_NAME, IniKeyChange, modify_optiscaler_ini_key, read_ini_value};
 use crate::models::{
     Game, InstallationManifest, IsoDateTime, KeyFileSnapshot, ManifestFileRecord, OptiScalerProfile,
 };
@@ -897,6 +897,9 @@ impl Installer {
         } else {
             own.folder_witness(&game_dir)
         };
+        if prior.is_none() {
+            manifest.optiscaler_was_present = witnessed;
+        }
         let stash = self
             .store
             .backup_root(&store_key)
@@ -935,7 +938,11 @@ impl Installer {
                         library: addons::installed_library(prior, &game_dir),
                         files: previous_release_files(prior),
                     };
-                    retire_previous_release(&mut ctx, prior, &previous)
+                    let retired = retire_previous_release(&mut ctx, prior, &previous)?;
+                    if prior.includes_nukem_fg && !ctx.manifest.includes_nukem_fg {
+                        reset_nukem_keys(&mut ctx)?;
+                    }
+                    Ok(retired)
                 }
                 None => Ok(Vec::new()),
             });
@@ -1090,6 +1097,7 @@ impl Installer {
             m.library_directory = p.library_directory.clone();
             m.release_files = p.release_files.clone();
             m.dropped_originals = p.dropped_originals.clone();
+            m.optiscaler_was_present = p.optiscaler_was_present;
         }
         let marker = plan.injection_dll_name.clone();
         if !contains_ic(&m.expected_final_markers, &marker) {
@@ -1260,6 +1268,7 @@ impl Installer {
             &mut prep.notes,
             &mut |m| steps.say(m.trim_end_matches('\u{2026}')),
         )?;
+        set_aside_unchosen_driver_files(ctx, &mut prep.notes)?;
 
         // The keys the Manager owns, last, so they win over anything a backend set.
         steps.say("Writing OptiScaler.ini");
@@ -1268,6 +1277,105 @@ impl Installer {
             .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
         Ok(())
     }
+}
+
+/// OptiScaler loads an AMD driver file beside it ahead of everything else, so one this
+/// install did not place would run instead of what was chosen. It goes to the leftovers
+/// folder, through the journal. One beside the game's executable that was not ours is also
+/// stored as an original, so that removing OptiScaler puts it back; OptiScaler's own
+/// folder holds no originals.
+fn set_aside_unchosen_driver_files(
+    ctx: &mut Ctx,
+    notes: &mut Vec<String>,
+) -> Result<(), InstallError> {
+    let lib = library_directory_in(ctx.game_dir, &ctx.library);
+    for name in ownership::root_files(&lib) {
+        if amd_driver_files::api_of(&name).is_none() {
+            continue;
+        }
+        let path = lib.join(&name);
+        let rel = ctx.rel(&path)?;
+        if ctx.placed.iter().any(|p| same_rel(p, &rel)) {
+            continue;
+        }
+        let at = ownership::save_aside(ctx.game_dir, &rel, &path)
+            .map_err(|e| InstallError::io(&path, e))?;
+        let now = hash::sha256(&path);
+        let ours = ctx.own.is_known_bytes(&path)
+            || ctx
+                .manifest
+                .files_created
+                .iter()
+                .any(|r| same_rel(&r.relative_path, &rel) && r.post_install_sha256 == now);
+        let recorded = ctx
+            .manifest
+            .files_overwritten
+            .iter()
+            .any(|r| same_rel(&r.relative_path, &rel));
+        if !ours && !recorded && !in_own_folder(&rel) {
+            ctx.installer
+                .store()
+                .backup_file(ctx.store_key, ctx.game_dir, &rel, None)?;
+            ctx.manifest.backed_up_files.push(rel.clone());
+            ctx.manifest.files_overwritten.push(ManifestFileRecord {
+                relative_path: rel.clone(),
+                backup_relative_path: Some(rel.clone()),
+                existed_before: true,
+                pre_install_sha256: now,
+                post_install_sha256: None,
+            });
+        }
+        ctx.txn.remove(&path)?;
+        let m = &mut *ctx.manifest;
+        // With no post-install hash the record says: absent while installed.
+        for r in &mut m.files_overwritten {
+            if same_rel(&r.relative_path, &rel) {
+                r.post_install_sha256 = None;
+            }
+        }
+        m.files_created
+            .retain(|r| !same_rel(&r.relative_path, &rel));
+        m.installed_files.retain(|f| !same_rel(f, &rel));
+        m.expected_final_markers.retain(|f| !same_rel(f, &rel));
+        crate::log!("[AmdDriver] Moved the unchosen {rel} to {}", at.display());
+        notes.push(format!(
+            "Moved a leftover AMD driver file ({name}) to {}: OptiScaler would have loaded it instead of what you chose.",
+            ownership::leftovers_dir(ctx.game_dir).display()
+        ));
+    }
+    Ok(())
+}
+
+/// Nukem's frame generation was retired by this update: the settings this app wrote to
+/// turn it on go back to `auto`, where they are still exactly what was written.
+fn reset_nukem_keys(ctx: &mut Ctx) -> Result<(), InstallError> {
+    let dir = ctx.game_dir;
+    let is = |key: &str, value: &str| {
+        read_ini_value(dir, "FrameGen", key).is_some_and(|v| eq_ic(&v, value))
+    };
+    let replacement = is("FGNvngxReplacement", "Nukems");
+    let input = is("FGInput", "nukems") || (replacement && is("FGInput", "nvngxfg"));
+    let mut keys = Vec::new();
+    if replacement {
+        keys.push("FGNvngxReplacement");
+    }
+    if input {
+        keys.push("FGInput");
+        if is("Enabled", "true") {
+            keys.push("Enabled");
+        }
+    }
+    if keys.is_empty() {
+        return Ok(());
+    }
+    ctx.touch_ini()?;
+    let dir = ctx.game_dir;
+    for key in keys {
+        modify_optiscaler_ini_key(dir, "FrameGen", key, "auto")
+            .map_err(|e| InstallError::io(&dir.join(INI_FILE_NAME), e))?;
+        crate::log!("[Install] Nukem's frame generation is gone: [FrameGen] {key}=auto");
+    }
+    Ok(())
 }
 
 /// What an update is replacing.

@@ -3013,7 +3013,10 @@ impl App {
                     ));
                 }
                 if let Some(advice) = &r.advice {
-                    details.push_str(&format!(" {advice} ({})", r.uncertain.join(", ")));
+                    details.push_str(&format!(" {advice}"));
+                    if !r.uncertain.is_empty() {
+                        details.push_str(&format!(" ({})", r.uncertain.join(", ")));
+                    }
                 }
                 let warn = !r.failed.is_empty() || !r.missing_backups.is_empty();
                 Ok(Done {
@@ -3025,7 +3028,8 @@ impl App {
                         format!("OptiScaler removed from {name}.")
                     },
                     details,
-                    warn: warn || r.advice.is_some(),
+                    // Advice alone is not a failure.
+                    warn,
                 })
             },
         );

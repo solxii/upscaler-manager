@@ -23,14 +23,14 @@ use crate::models::{Game, GamePlatform, OptiScalerProfile};
 use crate::net::download::Transfer;
 use std::path::{Path, PathBuf};
 
-/// What to do about files that may be the game's own or OptiScaler's.
+/// What to do when a game may be missing a file of its own, or hold one of OptiScaler's.
 fn verify_advice(platform: GamePlatform) -> String {
     let with = if platform == GamePlatform::Steam {
         "Steam's \"Verify integrity of game files\""
     } else {
-        "your launcher's option to verify or repair the game files"
+        "your launcher's option to verify or repair them"
     };
-    format!("Some files may still be OptiScaler's: to be sure, use {with}.")
+    format!("To be sure the game has all of its own files, use {with}.")
 }
 
 fn backend_name(kind: BackendKind) -> &'static str {
@@ -542,7 +542,7 @@ impl Session {
             restored: report.restored,
             missing_backups: report.missing_backups,
             failed: report.failed,
-            advice: (!report.uncertain.is_empty()).then(|| verify_advice(game.platform)),
+            advice: report.check_files.then(|| verify_advice(game.platform)),
             deleted_files: report.deleted_files,
             restored_files: report.restored_files,
             moved_aside: report.moved_aside,

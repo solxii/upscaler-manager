@@ -590,7 +590,11 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
             }
         }
         if let Some(advice) = &report.advice {
-            println!("{advice} ({})", report.uncertain.join(", "));
+            if report.uncertain.is_empty() {
+                println!("{advice}");
+            } else {
+                println!("{advice} ({})", report.uncertain.join(", "));
+            }
         }
     }
     Ok(if report.failed.is_empty() { OK } else { FAILED })

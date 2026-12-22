@@ -6,7 +6,7 @@
 
 use super::engine::{contains_ic, eq_ic, inside_game};
 use super::layout::{self, KNOWN_ARTIFACTS, KNOWN_DIRECTORIES};
-use super::ownership::{self, Ownership, in_own_folder, same_rel};
+use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
 use super::paths::{is_within, join_safe, same_path};
 use super::txn::{RollbackCounts, copy_atomic};
 use super::{InstallError, Installer};
@@ -42,9 +42,12 @@ pub struct UninstallReport {
     /// Files this app could not vouch for, copied or moved to `moved_to` instead of lost.
     pub moved_aside: Vec<String>,
     pub moved_to: Option<String>,
-    /// Files left in, or put back into, the game folder under a name OptiScaler also
-    /// ships. They may be the game's own; only the store that sold the game can say.
+    /// Libraries under a shared name whose owner is in real doubt: the game's own or
+    /// OptiScaler's. Only the store that sold the game can say.
     pub uncertain: Vec<String>,
+    /// There is real reason to doubt that the game folder holds the game's own files and
+    /// only those. `uncertain` may be empty: a file that is gone cannot be listed.
+    pub check_files: bool,
 }
 
 impl UninstallReport {
@@ -72,6 +75,7 @@ impl UninstallReport {
     }
 
     fn note_uncertain(&mut self, rel: &str) {
+        self.check_files = true;
         if !self.uncertain.iter().any(|r| same_rel(r, rel)) {
             crate::log!("[Uninstall] May be the game's own or OptiScaler's: {rel}");
             self.uncertain.push(rel.to_string());
@@ -161,7 +165,13 @@ fn sweep(own: &Ownership, game_dir: &Path, witnessed: bool, report: &mut Uninsta
             own.is_optiscaler_dll(&path)
         };
         if ours {
+            // Known by its bytes alone, under a name the game may ship: it may have been
+            // the game's, which would now be missing it.
+            let weak = ownership::is_shared_library(&rel) && !own.is_optiscaler_dll(&path);
             take_out(game_dir, &rel, own.keep_copy(&rel, &path), report);
+            if weak {
+                report.note_uncertain(&rel);
+            }
         }
     }
 }
@@ -179,17 +189,23 @@ fn clear_own_folders(own: &Ownership, game_dir: &Path, report: &mut UninstallRep
     }
 }
 
-/// Lists what is left, or was put back, under a name OptiScaler ships.
-fn list_uncertain(game_dir: &Path, report: &mut UninstallReport) {
-    let names: Vec<String> = report
-        .restored_files
-        .iter()
-        .cloned()
-        .chain(ownership::root_files(game_dir))
-        .filter(|r| ownership::is_shipped_library_name(r))
-        .collect();
+/// Looks at what is left, or was put back, under a name the game and OptiScaler could
+/// both use. `seen` says OptiScaler is known to have been in the folder before the install
+/// being removed; without that, only a file identical to one of ours is in doubt.
+fn list_uncertain(own: &Ownership, game_dir: &Path, seen: bool, report: &mut UninstallReport) {
+    report.check_files |= seen;
+    let mut names = report.restored_files.clone();
+    names.extend(ownership::root_files(game_dir));
     for name in names {
-        report.note_uncertain(&name);
+        let Ok(path) = join_safe(game_dir, &name) else {
+            continue;
+        };
+        let shipped = ownership::is_shipped_library_name(&name);
+        if (seen && shipped) || (ownership::is_shared_library(&name) && own.is_known_bytes(&path)) {
+            report.note_uncertain(&name);
+        } else if shipped {
+            crate::log!("[Uninstall] '{name}' has a name OptiScaler also uses; left as it is.");
+        }
     }
 }
 
@@ -552,6 +568,14 @@ impl Installer {
             let Ok(path) = join_safe(&game_dir, &r.relative_path) else {
                 continue;
             };
+            // A driver file the install took out of OptiScaler's way, to be put back later.
+            let set_aside = r.existed_before
+                && r.post_install_sha256.is_none()
+                && crate::components::amd_driver_files::api_of(file_name_of(&r.relative_path))
+                    .is_some();
+            if set_aside && !path.exists() {
+                continue;
+            }
             if !path.is_file() {
                 issues.push(VerifyIssue {
                     relative_path: r.relative_path.clone(),
@@ -742,7 +766,10 @@ impl Installer {
             report.failed.extend(purged.failed);
         }
 
+        let seen;
         if let Some(m) = &manifest {
+            // Originals dropped by healing count: the game's own copy of one may be gone.
+            seen = m.optiscaler_was_present || !m.dropped_originals.is_empty();
             self.revert_with_manifest(&own, &key, &game_dir, &legacy_backup_dir, m, &mut report);
             sweep(
                 &own,
@@ -752,7 +779,7 @@ impl Installer {
             );
             clear_own_folders(&own, &game_dir, &mut report);
         } else {
-            self.revert_without_manifest(&own, &game_dir, &legacy_backup_dir, &mut report);
+            seen = self.revert_without_manifest(&own, &game_dir, &legacy_backup_dir, &mut report);
         }
 
         // Runtime files no game would have (created when the game runs with OptiScaler),
@@ -766,7 +793,7 @@ impl Installer {
                 report.note_deleted(name);
             }
         }
-        list_uncertain(&game_dir, &mut report);
+        list_uncertain(&own, &game_dir, seen, &mut report);
 
         // The backup goes only when everything that had to be restored was.
         if report.failed.is_empty() {
@@ -922,13 +949,14 @@ impl Installer {
 
     /// Installs from before manifests: only names that are unambiguously OptiScaler's are
     /// deleted, because without a record nothing says a game did not ship `nvapi64.dll`.
+    /// Returns whether OptiScaler was seen in the folder.
     fn revert_without_manifest(
         &self,
         own: &Ownership,
         game_dir: &Path,
         legacy_backup_dir: &Path,
         report: &mut UninstallReport,
-    ) {
+    ) -> bool {
         let mut dirs = vec![game_dir.to_path_buf()];
         let alt = layout::detect_correct_install_directory(game_dir);
         if !same_path(&alt, game_dir) {
@@ -992,11 +1020,13 @@ impl Installer {
                 }
             }
         }
+        let seen = witnessed.contains(&true);
         for (dir, witnessed) in dirs.iter().zip(witnessed) {
             sweep(own, dir, witnessed, report);
             clear_own_folders(own, dir, report);
             let _ = fs::remove_dir(dir.join("Licenses")); // only when empty
         }
+        seen
     }
 
     /// Deletes every known OptiScaler artifact, and any extra files named, unconditionally.

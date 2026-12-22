@@ -85,6 +85,10 @@ pub struct InstallationManifest {
     /// Stored "originals" found to be OptiScaler's own, which are never restored.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped_originals: Vec<String>,
+    /// OptiScaler was already in the folder when this install first wrote to it, so some
+    /// files may be its own even where the records call them the game's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub optiscaler_was_present: bool,
 }
 
 impl Default for InstallationManifest {
@@ -121,6 +125,7 @@ impl Default for InstallationManifest {
             library_directory: None,
             release_files: Vec::new(),
             dropped_originals: Vec::new(),
+            optiscaler_was_present: false,
         }
     }
 }

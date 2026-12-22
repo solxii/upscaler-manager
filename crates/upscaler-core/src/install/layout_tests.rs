@@ -19,6 +19,12 @@ Dx12Upscaler=auto
 UpscalerIndex=auto
 ";
 
+const FRAME_GEN: &str = "[FrameGen]
+Enabled=auto
+FGInput=auto
+FGNvngxReplacement=auto
+";
+
 const UPSCALER: &str = "amd_fidelityfx_upscaler_dx12.dll";
 const LIBRARIES: &[&str] = &[
     UPSCALER,
@@ -609,4 +615,198 @@ fn a_tracked_folder_replaced_by_a_link_is_not_deleted_through() {
     let before = tree(&outside);
     fx.remove(&mut game);
     assert_eq!(tree(&outside), before);
+}
+
+// -- When removal asks for a file check -----------------------------------------------
+
+/// A clean game that ships libraries of its own under OptiScaler's names: nothing was
+/// seen, nothing matches, so there is nothing to ask of the player.
+#[test]
+fn removing_from_a_clean_game_with_its_own_libraries_asks_for_no_file_check() {
+    let fx = Fx::new();
+    put(&fx.game_dir.join("libxess.dll"), b"the game's XeSS");
+    put(
+        &fx.game_dir.join("amd_fidelityfx_dx12.dll"),
+        b"the game's FidelityFX",
+    );
+    let mut game = fx.game();
+    for version in ["0.9.5", "nightly"] {
+        fx.install(&mut game, &fx.plan(version));
+        let report = fx.remove(&mut game);
+        assert!(!report.check_files, "{version}: {report:?}");
+        assert!(report.uncertain.is_empty(), "{version}: {report:?}");
+    }
+    // Nor without a record.
+    let report = fx.remove(&mut game);
+    assert!(!report.check_files, "{report:?}");
+}
+
+#[test]
+fn a_library_identical_to_optiscalers_asks_for_a_file_check() {
+    let fx = Fx::new();
+    put(
+        &fx.game_dir.join("libxess.dll"),
+        &lib("0.9.5", "libxess.dll"),
+    );
+    let mut game = fx.game();
+    for version in ["0.9.5", "nightly"] {
+        fx.install(&mut game, &fx.plan(version));
+        let report = fx.remove(&mut game);
+        assert!(report.check_files, "{version}: {report:?}");
+        assert_eq!(report.uncertain, ["libxess.dll"], "{version}");
+    }
+}
+
+#[test]
+fn optiscaler_seen_at_install_is_remembered_across_updates() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    fx.install(&mut game, &fx.plan("nightly"));
+    let m = fx.installer.store().load_manifest(&fx.game_dir).unwrap();
+    assert!(m.optiscaler_was_present);
+    assert!(m.dropped_originals.is_empty());
+    // Nothing is left to list, but a file may still be missing.
+    let report = fx.remove(&mut game);
+    assert!(report.check_files, "{report:?}");
+}
+
+#[test]
+fn healing_or_a_recordless_optiscaler_asks_for_a_file_check() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(POLLUTED);
+    let mut game = fx.game();
+    assert!(fx.remove(&mut game).check_files);
+
+    fx.unpack_by_hand("0.9.5");
+    let report = fx.remove(&mut game);
+    assert!(!report.used_manifest);
+    assert!(report.check_files, "{report:?}");
+    assert!(report.uncertain.contains(&"libxess.dll".to_string()));
+}
+
+// -- Leftover AMD driver files --------------------------------------------------------
+
+#[test]
+fn an_unchosen_driver_file_is_set_aside_and_a_chosen_one_stays() {
+    for (version, library) in [("0.9.5", ""), ("nightly", "OptiScaler/")] {
+        let fx = Fx::new();
+        let stale = format!("{library}amdxcffx64.dll");
+        let other = format!("{library}mine.dll");
+        put(&fx.game_dir.join(&stale), b"an older driver file");
+        put(&fx.game_dir.join(&other), b"something else");
+        let drv = fx.root.join("drv/amdvkffx64.dll");
+        put(&drv, b"chosen driver");
+        let mut plan = fx.plan(version);
+        plan.driver_files = vec![DriverFileInput {
+            api: AmdDriverApi::Vulkan,
+            version: "1".into(),
+            path: drv,
+        }];
+        let mut game = fx.game();
+        let done = fx.installer.install(&mut game, &plan, &mut |_| {}).unwrap();
+        assert!(!fx.exists(&stale), "{version}");
+        assert!(fx.exists(&other), "{version}");
+        assert!(fx.exists(&format!("{library}amdvkffx64.dll")), "{version}");
+        assert_eq!(
+            fs::read(leftovers(&fx.game_dir).join(&stale)).unwrap(),
+            b"an older driver file"
+        );
+        assert!(
+            done.notes.iter().any(|n| n.contains("amdxcffx64.dll")),
+            "{:?}",
+            done.notes
+        );
+
+        // Not chosen any more on the next update: the one this app placed goes too.
+        fx.install(&mut game, &fx.plan(version));
+        assert!(!fx.exists(&format!("{library}amdvkffx64.dll")), "{version}");
+        let m = fx.installer.store().load_manifest(&fx.game_dir).unwrap();
+        assert!(
+            !m.installed_files.iter().any(|f| f.ends_with("ffx64.dll")),
+            "{:?}",
+            m.installed_files
+        );
+        // Out of the way is not missing, and removal puts the folder back as it was.
+        assert_eq!(fx.installer.verify(&game), [], "{version}");
+        fx.remove(&mut game);
+        // Beside the executable it goes back where it was; OptiScaler's own folder goes.
+        let back = library.is_empty().then_some(&b"an older driver file"[..]);
+        assert_eq!(fx.read(&stale).as_deref(), back, "{version}");
+    }
+}
+
+#[test]
+fn a_failed_install_puts_the_set_aside_driver_file_back() {
+    let fx = Fx::new();
+    put(&fx.game_dir.join("OptiScaler/amdxcffx64.dll"), b"mine");
+    // The settings cannot be written last, after the driver file was moved.
+    let release = release_dir("nightly");
+    fs::remove_file(release.join("OptiScaler.ini")).unwrap();
+    fs::create_dir(fx.game_dir.join("OptiScaler.ini")).unwrap();
+    let mut game = fx.game();
+    fx.installer
+        .install(&mut game, &fx.plan("nightly"), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(
+        fx.read("OptiScaler/amdxcffx64.dll").as_deref(),
+        Some(&b"mine"[..])
+    );
+}
+
+// -- Nukem's settings -----------------------------------------------------------------
+
+fn with_frame_gen_settings(comment: &str) {
+    for version in ["0.9.5", "nightly"] {
+        let ini = format!("{INI}{FRAME_GEN}{comment}");
+        put(&release_dir(version).join("OptiScaler.ini"), ini.as_bytes());
+    }
+}
+
+fn frame_gen(fx: &Fx, key: &str) -> Option<String> {
+    crate::ini::read_ini_value(&fx.game_dir, "FrameGen", key)
+}
+
+#[test]
+fn nukem_settings_go_when_a_layout_change_retires_nukem() {
+    for documented in [false, true] {
+        let fx = Fx::new();
+        let comment = if documented {
+            "; FGNvngxReplacement = Nukems\n"
+        } else {
+            ""
+        };
+        with_frame_gen_settings(comment);
+        let nukem = fx.root.join("nukem");
+        put(&nukem.join("dlssg_to_fsr3_amd_is_better.dll"), b"nukem");
+        let mut with = fx.plan("0.9.5");
+        with.nukem_dir = Some(nukem);
+        let mut game = fx.game();
+        fx.install(&mut game, &with);
+        assert_eq!(frame_gen(&fx, "Enabled").as_deref(), Some("true"));
+        assert!(frame_gen(&fx, "FGInput").is_some());
+
+        fx.install(&mut game, &fx.plan("nightly"));
+        for key in ["Enabled", "FGInput", "FGNvngxReplacement"] {
+            assert_eq!(frame_gen(&fx, key), None, "{documented} {key}");
+        }
+    }
+}
+
+#[test]
+fn frame_generation_the_player_changed_survives_nukems_retirement() {
+    let fx = Fx::new();
+    with_frame_gen_settings("");
+    let nukem = fx.root.join("nukem");
+    put(&nukem.join("dlssg_to_fsr3_amd_is_better.dll"), b"nukem");
+    let mut with = fx.plan("0.9.5");
+    with.nukem_dir = Some(nukem);
+    let mut game = fx.game();
+    fx.install(&mut game, &with);
+    crate::ini::modify_optiscaler_ini_key(&fx.game_dir, "FrameGen", "FGInput", "fsrfg").unwrap();
+    fx.install(&mut game, &fx.plan("nightly"));
+    assert_eq!(frame_gen(&fx, "FGInput").as_deref(), Some("fsrfg"));
+    assert_eq!(frame_gen(&fx, "Enabled").as_deref(), Some("true"));
 }

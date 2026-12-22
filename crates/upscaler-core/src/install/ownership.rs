@@ -80,6 +80,15 @@ pub(crate) fn is_shipped_library_name(rel: &str) -> bool {
     n.ends_with(".dll") && (n.starts_with("amd_fidelityfx_") || n.starts_with("libx"))
 }
 
+/// A library a game may ship under this very name. AMD's driver files are not: no game
+/// has one of its own.
+pub(crate) fn is_shared_library(rel: &str) -> bool {
+    let name = file_name_of(rel);
+    name.to_lowercase().ends_with(".dll")
+        && is_shared_name(rel)
+        && crate::components::amd_driver_files::api_of(name).is_none()
+}
+
 /// A name a game, a driver or another tool could also have put there.
 fn is_shared_name(rel: &str) -> bool {
     let n = file_name_of(rel).to_lowercase();
@@ -199,7 +208,7 @@ impl Ownership {
             || self.matches_cache(path, Some("OptiScaler.dll"))
     }
 
-    fn is_known_bytes(&self, path: &Path) -> bool {
+    pub(crate) fn is_known_bytes(&self, path: &Path) -> bool {
         let same_length = |b: &[u8]| fs::metadata(path).is_ok_and(|m| m.len() == b.len() as u64);
         omniloader::embedded()
             .is_some_and(|b| same_length(b) && fs::read(path).is_ok_and(|f| f == b))
