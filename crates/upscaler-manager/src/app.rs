@@ -26,6 +26,7 @@ use crate::errors::{explain_error, is_missing_version};
 use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
+use crate::pad::PadGate;
 use crate::page::{CHANNELS, Options, Page, SwapAction, swap_rows};
 use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
@@ -489,6 +490,8 @@ pub struct App {
     bulk_run: Option<BulkRun>,
     summary: Option<BulkSummary>,
     results_open: bool,
+    /// Which controller presses count.
+    pad: PadGate,
     results_back_to: Id,
     source: Option<GamepadSource>,
     scanning: bool,
@@ -594,6 +597,7 @@ impl App {
             bulk_run: None,
             summary: None,
             results_open: false,
+            pad: PadGate::default(),
             results_back_to: ids::HERO_MAIN,
             source: None,
             scanning: false,
@@ -1904,7 +1908,10 @@ impl App {
 
     pub fn gamepad(&mut self, ev: GamepadEvent) {
         match ev {
-            GamepadEvent::Input(i) if i.pressed => {
+            GamepadEvent::Input(i) => {
+                if !self.pad.take(i.action, i.pressed) {
+                    return;
+                }
                 if self.key_capture {
                     self.key_capture = false;
                     self.toast(4, "Overlay key unchanged.");
@@ -1913,20 +1920,37 @@ impl App {
                     self.command(command_from_pad(i.action));
                 }
             }
-            GamepadEvent::DevicesChanged => self.sync(),
-            _ => {}
+            GamepadEvent::DevicesChanged => {
+                self.pad.devices_changed();
+                self.sync();
+            }
+            GamepadEvent::Scroll(_) => {}
+        }
+    }
+
+    pub fn window_focus(&mut self, focused: bool) {
+        self.pad.window_focus(focused);
+    }
+
+    /// A dialog, overlay or menu takes only movement, a press and Back: nothing may act on
+    /// the screen behind it. The filter menu also takes L2 and R2, which change what it lists.
+    fn reaches(&self, cmd: Command) -> bool {
+        let dialog =
+            self.welcome || self.confirm.is_some() || self.results_open || self.bulk.is_some();
+        let menu = self.menu.as_ref().map(|m| m.kind);
+        if !dialog && menu.is_none() {
+            return true;
+        }
+        match cmd {
+            Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back => true,
+            Command::FilterPrev | Command::FilterNext => !dialog && menu == Some(MenuKind::Filters),
+            _ => false,
         }
     }
 
     pub fn command(&mut self, cmd: Command) {
         self.fresh_focus = false;
-        // The dialogs take only movement, a press and Back.
-        if (self.bulk.is_some() || self.confirm.is_some())
-            && !matches!(
-                cmd,
-                Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back
-            )
-        {
+        if !self.reaches(cmd) {
             return;
         }
         if self.editing

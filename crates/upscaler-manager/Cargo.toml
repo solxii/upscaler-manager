@@ -23,6 +23,8 @@ slint = { version = "1.19", default-features = false, features = [
     "backend-winit",
     "renderer-femtovg",
     "renderer-software",
+    # Only to hear when the window gains or loses the focus.
+    "unstable-winit-030",
 ] }
 
 # Decodes cover art (JPEG and PNG only) on a worker thread, so the window never waits for it.

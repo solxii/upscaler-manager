@@ -15,6 +15,7 @@ mod glue;
 mod input;
 mod model;
 mod nav;
+mod pad;
 mod page;
 mod pick;
 mod plan;
@@ -77,6 +78,7 @@ fn main() {
     };
 
     let mut state = app::App::new(&ui);
+    input::watch_focus(&ui);
     state.attach_gamepad(input::start());
     app::install(state);
     wire(&ui);

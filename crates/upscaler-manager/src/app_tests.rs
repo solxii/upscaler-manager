@@ -44,7 +44,9 @@ pub(super) fn game(name: &str, installed: Option<&str>) -> Game {
 /// An app past its startup: the games listed, the releases and the device read.
 pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App) {
     data_root();
-    i_slint_backend_testing::init_no_event_loop();
+    // Once per test thread; a test may open more than one window.
+    thread_local!(static BACKEND: () = i_slint_backend_testing::init_no_event_loop());
+    BACKEND.with(|_| ());
     let ui = AppWindow::new().expect("a window");
     let session = Session::with_options(SessionOptions {
         config: Some(AppConfiguration {
@@ -271,4 +273,53 @@ fn letter_shortcuts_do_nothing_while_typing() {
         a.command(c);
     }
     assert!(a.retry_of.is_empty() && a.view == View::Gallery);
+}
+
+#[test]
+fn nothing_acts_behind_a_dialog_or_a_menu() {
+    let shortcuts = ["x", "y", "v", "s", "[", "]", ",", "."];
+    for open in ["welcome", "results", "confirm", "bulk", "menu"] {
+        let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+        match open {
+            "welcome" => a.welcome = true,
+            "results" => a.results_open = true,
+            "confirm" => a.ask_anyway(0, "Install", false, false),
+            "bulk" => {
+                a.checked.insert(0);
+                a.open_bulk();
+            }
+            _ => a.open_menu(0, 0),
+        }
+        for key in shortcuts {
+            a.key(key, false);
+        }
+        assert!(a.retry_of.is_empty() && a.toast.is_none(), "{open}");
+        assert!(
+            a.screen == Screen::Home && a.view == View::Gallery,
+            "{open}"
+        );
+        assert!(a.section == 0 && a.store == 0, "{open}");
+    }
+}
+
+#[test]
+fn the_controller_is_ignored_while_the_window_is_away() {
+    use upscaler_core::input::{GamepadAction, GamepadEvent, GamepadInput};
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let press = |pressed| {
+        GamepadEvent::Input(GamepadInput {
+            action: GamepadAction::West,
+            pressed,
+        })
+    };
+    a.window_focus(true);
+    a.window_focus(false);
+    a.gamepad(press(true));
+    assert!(a.retry_of.is_empty());
+    a.window_focus(true);
+    a.gamepad(press(true));
+    assert!(a.retry_of.is_empty(), "held from before");
+    a.gamepad(press(false));
+    a.gamepad(press(true));
+    assert!(!a.retry_of.is_empty());
 }

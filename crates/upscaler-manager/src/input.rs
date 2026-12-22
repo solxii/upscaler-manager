@@ -7,9 +7,27 @@
 
 use std::sync::mpsc;
 
+use slint::ComponentHandle;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use upscaler_core::input::GamepadSource;
 
+use crate::AppWindow;
 use crate::app::with_app;
+
+/// Tells the app when the window gains or loses the focus, so a controller used in a game
+/// does not also drive the app behind it.
+pub fn watch_focus(ui: &AppWindow) {
+    ui.window().on_winit_window_event(|_, event| {
+        if let winit::event::WindowEvent::Focused(focused) = event {
+            let focused = *focused;
+            // Queued: the app may be busy while the window system reports.
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|a| a.window_focus(focused));
+            });
+        }
+        EventResult::Propagate
+    });
+}
 
 /// Starts reading controllers. Returns the source so the caller can keep it alive.
 pub fn start() -> GamepadSource {
