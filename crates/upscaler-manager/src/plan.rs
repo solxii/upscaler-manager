@@ -6,8 +6,9 @@
 use upscaler_core::components::upscaler_choice;
 use upscaler_core::models::version_order::{self, Version};
 use upscaler_core::models::{AppConfiguration, InstallRecipe};
+use upscaler_core::session::{BackendKind, InstallRequest};
 
-use crate::page::{AdvKind, OMNI_KEY, Options, Page};
+use crate::page::{AdvKind, OMNI_KEY, Options, Page, SourceKind};
 
 /// The newest version of each channel the release lists know.
 #[derive(Debug, Clone, Copy, Default)]
@@ -95,12 +96,9 @@ pub fn missing(recipe: &InstallRecipe, o: &Options, r: Releases) -> Vec<String> 
             }
         }
         Some(key) if !o.sources.iter().any(|s| s.kind.key() == key) => {
-            out.push(match key.split_once(':') {
-                Some(("driver", v)) => format!("the AMD driver files {v}"),
-                Some(("extras", v)) => format!("the FSR 4 build {v}"),
-                Some(("faster", _)) => "the community FSR 4 build".into(),
-                _ if key == "custom" => "your imported FSR 4 DLLs".into(),
-                _ => format!("the FSR 4 source \"{key}\""),
+            out.push(match key {
+                "custom" => source_words(key),
+                _ => format!("the {}", source_words(key)),
             });
         }
         Some(_) => {}
@@ -120,6 +118,32 @@ pub fn missing(recipe: &InstallRecipe, o: &Options, r: Releases) -> Vec<String> 
         out.push(format!("the upscaler {label}"));
     }
     out
+}
+
+/// An FSR 4 source in words, from its name in the settings, for one that is not on offer.
+pub fn source_words(key: &str) -> String {
+    match key.split_once(':') {
+        Some(("driver", v)) => format!("AMD driver files {v}"),
+        Some(("extras", v)) => format!("FSR 4 build {v}"),
+        Some(("faster", _)) => "community FSR 4 build".into(),
+        _ if key == "custom" => "your imported FSR 4 DLLs".into(),
+        _ => format!("FSR 4 source \"{key}\""),
+    }
+}
+
+/// The FSR 4 files `request` places, named as the settings name a source.
+pub fn placed(request: &InstallRequest) -> Option<String> {
+    let kind = match request.backend {
+        BackendKind::Default => match request.driver_files.first() {
+            Some(d) => SourceKind::Driver(d.version.clone()),
+            None => SourceKind::OptiScaler,
+        },
+        BackendKind::Int8 => SourceKind::Extras(request.int8_version.clone()?),
+        BackendKind::Faster => SourceKind::Faster(request.faster_kind),
+        BackendKind::Custom => SourceKind::Custom,
+        BackendKind::Omniloader => return Some(OMNI_KEY.into()),
+    };
+    Some(kind.key())
 }
 
 /// A page holding a recipe's choices.

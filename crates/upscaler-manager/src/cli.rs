@@ -620,6 +620,11 @@ fn build_request(
             }
         };
     }
+    keep.fsr4_source_placed = match request.backend {
+        // Without a version named the newest is placed, which `fsr4_source` holds.
+        BackendKind::Int8 if request.int8_version.is_none() => keep.fsr4_source.clone(),
+        _ => plan::placed(&request),
+    };
     Ok((request, keep))
 }
 

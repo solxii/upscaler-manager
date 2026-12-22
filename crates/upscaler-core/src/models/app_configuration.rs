@@ -415,6 +415,11 @@ pub struct InstallRecipe {
     /// The advanced switches that are not at their default, by name ("Fakenvapi": 1).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub advanced: BTreeMap<String, usize>,
+    /// Only in the record of an install: the FSR 4 files that were placed, named as
+    /// `fsr4_source` names them. `fsr4_source` can be null there ("choose for the
+    /// machine"), which may mean something else by now. Never a path.
+    #[serde(rename = "FSR4SourcePlaced", skip_serializing_if = "Option::is_none")]
+    pub fsr4_source_placed: Option<String>,
 }
 
 impl AppConfiguration {
@@ -431,6 +436,7 @@ impl AppConfiguration {
                 .filter(|v| !v.is_empty() && v != "auto"),
             fsr4_source: None,
             fsr4_builds: None,
+            fsr4_source_placed: None,
             profile: Some(self.default_profile_name.clone())
                 .filter(|p| p != Self::DEFAULT_PROFILE_NAME),
             upscaler: None,

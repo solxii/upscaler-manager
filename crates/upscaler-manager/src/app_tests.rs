@@ -471,6 +471,23 @@ fn undoing_an_unfinished_install_asks_nothing_about_anti_cheat() {
 }
 
 #[test]
+fn what_an_install_placed_is_named_even_when_it_is_not_on_offer() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    let (_, keep) = a.planned(0, &a.effective_page(0)).expect("a plan");
+    assert_eq!(keep.fsr4_source, None);
+    assert_eq!(keep.fsr4_source_placed.as_deref(), Some("optiscaler"));
+    a.games[0].installed = Some("0.9.5".into());
+    a.games[0].fsr_from = "from the files".into();
+    // No record, or an old one: as before.
+    assert_eq!(a.fsr_from(0), "from the files");
+    let mut placed = keep;
+    placed.fsr4_source_placed = Some("driver:9.9".into());
+    a.cfg.last_installs.insert("test:a".into(), placed);
+    assert_eq!(a.fsr_from(0), "AMD driver files 9.9");
+    assert_eq!(a.side_rows()[2].1, "AMD driver files 9.9");
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;

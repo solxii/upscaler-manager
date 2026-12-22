@@ -27,7 +27,7 @@ use crate::glue::{self, CoverPixels, Device};
 use crate::model::{Game, Status, channel_kind, channel_label};
 use crate::nav::{Dir, Id, Layout, ids};
 use crate::pad::PadGate;
-use crate::page::{AdvKind, CHANNELS, Options, Page, SwapAction, swap_rows};
+use crate::page::{AdvKind, CHANNELS, OMNI_KEY, Options, Page, SwapAction, swap_rows};
 use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
 use crate::writer::Writer;
@@ -1286,10 +1286,10 @@ impl App {
         let g = self.games.get(gi)?;
         let offer = self.offer_for(gi, page.follow_spec.as_deref());
         let version = page.version(self.installed_version(gi), offer);
-        Some((
-            page.request(&g.id, version, &self.opts),
-            page.choices(&self.opts, self.target()),
-        ))
+        let request = page.request(&g.id, version, &self.opts);
+        let mut keep = page.choices(&self.opts, self.target());
+        keep.fsr4_source_placed = plan::placed(&request);
+        Some((request, keep))
     }
 
     /// Puts the default recipe into the options quick installs read.
@@ -3232,7 +3232,8 @@ impl App {
         let version = self.page.repair_version(self.installed_version(gi));
         let mut req = self.page.request(&g.id, version, &self.opts);
         req.allow_anti_cheat = self.anyway_asked.contains(&g.id);
-        let keep = self.page.choices(&self.opts, self.target());
+        let mut keep = self.page.choices(&self.opts, self.target());
+        keep.fsr4_source_placed = plan::placed(&req);
         let name = g.name.clone();
         let id = g.id.clone();
         let was_installed = g.installed.is_some();
@@ -5429,10 +5430,32 @@ impl App {
         source_label(&o)
     }
 
+    /// The name of the FSR 4 files an install placed, whether or not they are on offer now.
+    fn placed_label(&self, key: &str, builds: Option<&[String]>) -> String {
+        if key == OMNI_KEY {
+            let picks = self.opts.multi_positions(builds.unwrap_or_default());
+            return match picks.is_empty() {
+                true => "Several builds".into(),
+                false => self.opts.picks_summary(&picks),
+            };
+        }
+        match self.opts.sources.iter().find(|s| s.kind.key() == key) {
+            Some(s) => s.full(),
+            None => plan::source_words(key),
+        }
+    }
+
     /// Where game `gi`'s FSR 4 comes from: by what was last installed in it when the app
     /// remembers that, else by what its files show.
     fn fsr_from(&self, gi: usize) -> String {
         let g = &self.games[gi];
+        if let Some(r) = self.cfg.last_installs.get(&g.id)
+            && g.installed.is_some()
+            && self.waiting().is_none()
+            && let Some(key) = r.fsr4_source_placed.as_deref()
+        {
+            return self.placed_label(key, r.fsr4_builds.as_deref());
+        }
         if g.installed.is_some()
             && self.waiting().is_none()
             && self.cfg.last_installs.contains_key(&g.id)
