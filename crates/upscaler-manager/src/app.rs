@@ -3006,15 +3006,26 @@ impl App {
                         r.missing_backups.join(", ")
                     ));
                 }
+                if let Some(to) = &r.moved_to {
+                    details.push_str(&format!(
+                        " Kept in {to}, not deleted: {}.",
+                        r.moved_aside.join(", ")
+                    ));
+                }
+                if let Some(advice) = &r.advice {
+                    details.push_str(&format!(" {advice} ({})", r.uncertain.join(", ")));
+                }
                 let warn = !r.failed.is_empty() || !r.missing_backups.is_empty();
                 Ok(Done {
                     text: if warn {
                         format!("OptiScaler was removed from {name}, with something left over.")
+                    } else if let Some(advice) = &r.advice {
+                        format!("OptiScaler removed from {name}. {advice}")
                     } else {
                         format!("OptiScaler removed from {name}.")
                     },
                     details,
-                    warn,
+                    warn: warn || r.advice.is_some(),
                 })
             },
         );

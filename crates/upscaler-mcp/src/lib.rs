@@ -633,10 +633,17 @@ impl UpscalerServer {
     ) -> Result<CallToolResult, McpError> {
         let r = self.run(true, move |s| s.uninstall(&p.game)).await?;
         Ok(from_session(r, |u| {
-            format!(
+            let mut text = format!(
                 "Removed {} file(s), restored {} in {}.",
                 u.deleted, u.restored, u.game
-            )
+            );
+            if let Some(to) = &u.moved_to {
+                text.push_str(&format!(" Kept {} file(s) in {to}.", u.moved_aside.len()));
+            }
+            if let Some(advice) = &u.advice {
+                text.push_str(&format!(" {advice}"));
+            }
+            text
         }))
     }
 

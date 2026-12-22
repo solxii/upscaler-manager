@@ -19,9 +19,19 @@ use crate::ini;
 use crate::install::ini_select::nukem_frame_generation_keys;
 use crate::install::{DriverFileInput, ForcedIni, Fsr4Source, InstallPlan};
 use crate::manage::AmdDriverFile;
-use crate::models::{Game, OptiScalerProfile};
+use crate::models::{Game, GamePlatform, OptiScalerProfile};
 use crate::net::download::Transfer;
 use std::path::{Path, PathBuf};
+
+/// What to do about files that may be the game's own or OptiScaler's.
+fn verify_advice(platform: GamePlatform) -> String {
+    let with = if platform == GamePlatform::Steam {
+        "Steam's \"Verify integrity of game files\""
+    } else {
+        "your launcher's option to verify or repair the game files"
+    };
+    format!("Some files may still be OptiScaler's: to be sure, use {with}.")
+}
 
 fn backend_name(kind: BackendKind) -> &'static str {
     match kind {
@@ -532,6 +542,12 @@ impl Session {
             restored: report.restored,
             missing_backups: report.missing_backups,
             failed: report.failed,
+            advice: (!report.uncertain.is_empty()).then(|| verify_advice(game.platform)),
+            deleted_files: report.deleted_files,
+            restored_files: report.restored_files,
+            moved_aside: report.moved_aside,
+            moved_to: report.moved_to,
+            uncertain: report.uncertain,
         })
     }
 

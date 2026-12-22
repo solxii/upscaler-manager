@@ -584,6 +584,14 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
         for f in &report.failed {
             println!("Could not remove {f}");
         }
+        if let Some(to) = &report.moved_to {
+            for f in &report.moved_aside {
+                println!("Kept in {to}: {f}");
+            }
+        }
+        if let Some(advice) = &report.advice {
+            println!("{advice} ({})", report.uncertain.join(", "));
+        }
     }
     Ok(if report.failed.is_empty() { OK } else { FAILED })
 }

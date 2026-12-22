@@ -7,7 +7,8 @@ use super::ini_select::{
     nukem_frame_generation_keys, optiscaler_library_directory, select_legacy_fsr4_update,
     select_upscaler,
 };
-use super::layout::{self, CRITICAL_FILES, KNOWN_ARTIFACTS};
+use super::layout::{self, CRITICAL_FILES};
+use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
 use super::paths::{is_plain_file_name, is_within, join_safe, relative_to};
 use super::txn::Txn;
 use super::{DriverFileInput, InstallError, Installer, OmniBuildInput};
@@ -298,7 +299,13 @@ pub(crate) struct Ctx<'a> {
     pub(crate) game_dir: &'a Path,
     pub(crate) txn: &'a mut Txn,
     pub(crate) manifest: &'a mut InstallationManifest,
-    pub(crate) placed: usize,
+    pub(crate) own: &'a Ownership,
+    /// OptiScaler was already in the folder, so known libraries there are its own.
+    pub(crate) witnessed: bool,
+    /// Everything this operation placed.
+    pub(crate) placed: Vec<String>,
+    /// Files copied to the leftovers folder before being replaced or removed.
+    pub(crate) kept: Vec<String>,
 }
 
 impl Ctx<'_> {
@@ -323,26 +330,69 @@ impl Ctx<'_> {
             )));
         }
         let store = self.installer.store();
+        let existed = dest.is_file();
+        let dropped = self
+            .manifest
+            .dropped_originals
+            .iter()
+            .any(|d| same_rel(d, relative));
+        // A file that was OptiScaler's "original" has since been replaced by something
+        // else, such as the game's own file after a file check: that one is an original.
+        let came_back = dropped && existed && self.replaced_by_another(relative, &dest);
+        if came_back {
+            crate::log!("[{tag}] {relative} is no longer ours; backing it up");
+            self.manifest
+                .files_created
+                .retain(|r| !same_rel(&r.relative_path, relative));
+            self.manifest
+                .dropped_originals
+                .retain(|d| !same_rel(d, relative));
+        }
+
         let m = &*self.manifest;
         let prior_backed_up = m
             .files_overwritten
             .iter()
             .any(|r| eq_ic(&r.relative_path, relative))
             || contains_ic(&m.backed_up_files, relative);
-        let prior_created = m
+        let mut prior_created = m
             .files_created
             .iter()
             .any(|r| eq_ic(&r.relative_path, relative))
             || previously_ours;
-        let backup_in_store = join_safe(&store.files_dir(self.store_key), relative)
-            .map(|p| p.is_file())
-            .unwrap_or(false);
+        if came_back {
+            prior_created = false;
+        }
+        // OptiScaler's own file is replaced without being saved as the game's.
+        let leftover = existed
+            && !came_back
+            && !prior_backed_up
+            && !prior_created
+            && self.own.certain(relative, &dest, self.witnessed);
+        if leftover {
+            prior_created = true;
+            if !ownership::same_contents(&dest, src) && self.own.keep_copy(relative, &dest) {
+                let at = ownership::save_aside(self.game_dir, relative, &dest)
+                    .map_err(|e| InstallError::io(&dest, e))?;
+                crate::log!("[{tag}] Kept a copy of {relative} at {}", at.display());
+                self.kept.push(relative.to_string());
+            }
+        }
+        let backup_in_store = !leftover
+            && !dropped
+            && join_safe(&store.files_dir(self.store_key), relative)
+                .map(|p| p.is_file())
+                .unwrap_or(false);
 
-        let existed = dest.is_file();
         let mut pre_hash = None;
         if existed && !prior_backed_up && !prior_created {
             pre_hash = hash::sha256(&dest);
-            match store.backup_file(self.store_key, self.game_dir, relative, None)? {
+            let outcome = if came_back {
+                store.backup_file_replacing(self.store_key, self.game_dir, relative, None)?
+            } else {
+                store.backup_file(self.store_key, self.game_dir, relative, None)?
+            };
+            match outcome {
                 BackupOutcome::BackedUp => {
                     crate::log!("[{tag}] Backed up existing {relative}");
                     self.manifest.backed_up_files.push(relative.to_string());
@@ -363,7 +413,7 @@ impl Ctx<'_> {
         let treat_as_original =
             (existed && !prior_created) || prior_backed_up || (prior_created && backup_in_store);
         if treat_as_original
-            && backup_in_store
+            && (backup_in_store || came_back)
             && !contains_ic(&self.manifest.backed_up_files, relative)
         {
             self.manifest.backed_up_files.push(relative.to_string());
@@ -387,11 +437,33 @@ impl Ctx<'_> {
             pre_hash,
             hash::sha256(&dest),
         );
-        self.placed += 1;
-        if self.placed.is_multiple_of(8) {
+        self.placed.push(relative.to_string());
+        if self.placed.len().is_multiple_of(8) {
             self.checkpoint();
         }
         Ok(())
+    }
+
+    /// Copies a file of the game folder to the leftovers folder before it goes.
+    fn keep(&mut self, relative: &str, path: &Path) -> Result<(), InstallError> {
+        let at = ownership::save_aside(self.game_dir, relative, path)
+            .map_err(|e| InstallError::io(path, e))?;
+        crate::log!("[Install] Kept a copy of {relative} at {}", at.display());
+        self.kept.push(relative.to_string());
+        Ok(())
+    }
+
+    /// True when the file at `dest` is neither what the install left there nor OptiScaler's.
+    fn replaced_by_another(&self, relative: &str, dest: &Path) -> bool {
+        let ours = self
+            .manifest
+            .files_created
+            .iter()
+            .find(|r| same_rel(&r.relative_path, relative))
+            .and_then(|r| r.post_install_sha256.as_deref());
+        let unchanged =
+            ours.is_some_and(|h| hash::sha256(dest).is_some_and(|now| now.eq_ignore_ascii_case(h)));
+        !unchanged && !self.own.certain(relative, dest, true)
     }
 
     /// Writes the manifest as it stands, so a crash can be recovered from what was done.
@@ -440,10 +512,6 @@ impl Ctx<'_> {
 struct ReleaseFile {
     abs: PathBuf,
     rel: String,
-}
-
-fn file_name_of(rel: &str) -> &str {
-    rel.rsplit(['/', '\\']).next().unwrap_or(rel)
 }
 
 fn list_release_files(dir: &Path) -> Vec<ReleaseFile> {
@@ -795,7 +863,25 @@ impl Installer {
             None
         };
 
+        // Every folder this install takes files from is a source of known copies.
+        let mut caches = vec![plan.release_dir.clone()];
+        caches.extend(plan.fakenvapi_dir.clone());
+        caches.extend(plan.nukem_dir.clone());
+        caches.extend(plan.residue_cache_dirs.iter().cloned());
+        let own = Ownership::new(&caches);
+
         let mut manifest = self.start_manifest(&game_dir, plan, prior.as_ref());
+        // Old backups of OptiScaler's own files are not carried forward. Only the manifest
+        // changes now: the copies go once the update has committed.
+        let files_dir = self.store.files_dir(&store_key);
+        if prior.is_some() {
+            own.heal(&files_dir, &mut manifest);
+        }
+        let witnessed = if prior.is_some() {
+            !manifest.dropped_originals.is_empty()
+        } else {
+            own.folder_witness(&game_dir)
+        };
         let stash = self
             .store
             .backup_root(&store_key)
@@ -804,22 +890,31 @@ impl Installer {
         // Persisted as in-progress so a crash can be recovered later.
         self.store.save_manifest(&store_key, &manifest)?;
 
-        let result = self.run_install(
-            &mut Ctx {
+        let mut kept;
+        let result = {
+            let mut ctx = Ctx {
                 installer: self,
                 store_key: &store_key,
                 game_dir: &game_dir,
                 txn: &mut txn,
                 manifest: &mut manifest,
-                placed: 0,
-            },
-            game,
-            plan,
-            &mut prep,
-            preserved,
-            prior.is_some(),
-            progress,
-        );
+                own: &own,
+                witnessed,
+                placed: Vec::new(),
+                kept: Vec::new(),
+            };
+            let installed = self.run_install(
+                &mut ctx,
+                game,
+                plan,
+                &mut prep,
+                preserved,
+                prior.is_some(),
+                progress,
+            );
+            kept = std::mem::take(&mut ctx.kept);
+            installed
+        };
 
         let result = result.and_then(|()| {
             manifest.expected_final_markers = {
@@ -869,7 +964,14 @@ impl Installer {
             });
         }
         txn.commit();
-
+        kept.extend(ownership::purge_dropped(&own, &game_dir, &files_dir, &manifest, true).kept);
+        if !kept.is_empty() {
+            prep.notes.push(format!(
+                "Copies of {} file(s) that were replaced or removed are in {}.",
+                kept.len(),
+                ownership::leftovers_dir(&game_dir).display()
+            ));
+        }
         game.is_optiscaler_installed = true;
         if let Some(v) = plan.optiscaler_version.as_deref().filter(|v| !v.is_empty()) {
             game.optiscaler_version = Some(v.to_string());
@@ -945,6 +1047,7 @@ impl Installer {
             m.extras_version = p.extras_version.clone();
             m.custom_fsr4_dll_version = p.custom_fsr4_dll_version.clone();
             m.custom_fsr_sdk_version = p.custom_fsr_sdk_version.clone();
+            m.dropped_originals = p.dropped_originals.clone();
         }
         let marker = plan.injection_dll_name.clone();
         if !contains_ic(&m.expected_final_markers, &marker) {
@@ -967,20 +1070,26 @@ impl Installer {
         let game_dir = ctx.game_dir.to_path_buf();
         let version = plan.optiscaler_version.as_deref().unwrap_or("");
 
-        // Residue of an earlier install that was never removed: with no valid backup, any
-        // known OptiScaler file is an orphan, and backing it up as an "original" would
-        // corrupt the next uninstall. Deleted through the journal, so a failure restores it.
+        // Residue of an earlier install that was never removed: with no valid backup, a
+        // file that is certainly OptiScaler's is an orphan, and backing it up as an
+        // "original" would corrupt the next uninstall. Deleted through the journal, so a
+        // failure restores it.
         if !is_update {
-            let mut caches = vec![plan.release_dir.clone()];
-            caches.extend(plan.fakenvapi_dir.clone());
-            caches.extend(plan.nukem_dir.clone());
-            caches.extend(plan.residue_cache_dirs.iter().cloned());
-            let known: Vec<String> = KNOWN_ARTIFACTS.iter().map(|s| s.to_string()).collect();
-            for residue in self
-                .store
-                .find_residues_in_game_dir(&game_dir, &known, &caches)
-            {
-                match join_safe(&game_dir, &residue).and_then(|p| ctx.txn.remove(&p)) {
+            for residue in ownership::candidate_files(&game_dir) {
+                let Ok(path) = join_safe(&game_dir, &residue) else {
+                    continue;
+                };
+                if !ctx.own.certain(&residue, &path, ctx.witnessed) {
+                    continue;
+                }
+                // The player's own files in OptiScaler's folders stay where they are.
+                if in_own_folder(&residue) && !ctx.own.recognised(&residue, &path) {
+                    continue;
+                }
+                if ctx.own.keep_copy(&residue, &path) {
+                    ctx.keep(&residue, &path)?;
+                }
+                match ctx.txn.remove(&path) {
                     Ok(()) => {
                         crate::log!("[Install] Deleted residue from previous install: {residue}")
                     }

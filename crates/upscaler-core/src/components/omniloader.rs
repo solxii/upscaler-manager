@@ -69,6 +69,11 @@ const EMBEDDED: Option<&[u8]> = Some(include_bytes!(env!("OMNILOADER_DLL")));
 #[cfg(not(omniloader_embedded))]
 const EMBEDDED: Option<&[u8]> = None;
 
+/// The omniloader's bytes, to recognise a copy of it in a game folder.
+pub(crate) fn embedded() -> Option<&'static [u8]> {
+    EMBEDDED
+}
+
 /// Whether this copy of the app carries the omniloader.
 pub fn is_available() -> bool {
     EMBEDDED.is_some()

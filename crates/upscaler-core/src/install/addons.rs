@@ -10,6 +10,7 @@ use super::ini_select::{
     optiscaler_library_directory, optiscaler_plugins_directory, optiscaler_upscaler_path,
     select_fsr4_upscaler, select_legacy_fsr4_update,
 };
+use super::ownership::Ownership;
 use super::paths::{join_safe, same_path};
 use super::txn::Txn;
 use super::{InstallError, Installer};
@@ -525,13 +526,18 @@ impl Installer {
             .backup_root(&store_key)
             .join(format!(".txn-{}", super::engine::new_operation_id()));
         let mut txn = Txn::new(&game_dir, stash);
+        let own = Ownership::new(&[]);
         let result = f(&mut Ctx {
             installer: self,
             store_key: &store_key,
             game_dir: &game_dir,
             txn: &mut txn,
             manifest: &mut manifest,
-            placed: 0,
+            own: &own,
+            // A library the game shipped is backed up, however much it looks like ours.
+            witnessed: false,
+            placed: Vec::new(),
+            kept: Vec::new(),
         });
         let result = result.and_then(|value| {
             self.store.save_manifest(&store_key, &manifest)?;

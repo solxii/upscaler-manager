@@ -6,6 +6,7 @@
 
 use super::engine::{contains_ic, eq_ic, inside_game};
 use super::layout::{self, KNOWN_ARTIFACTS, KNOWN_DIRECTORIES};
+use super::ownership::{self, Ownership, in_own_folder, same_rel};
 use super::paths::{is_within, join_safe, same_path};
 use super::txn::{RollbackCounts, copy_atomic};
 use super::{InstallError, Installer};
@@ -34,6 +35,162 @@ pub struct UninstallReport {
     pub missing_backups: Vec<String>,
     /// Things that could not be done. When a restore failed the backup is kept.
     pub failed: Vec<String>,
+    /// What was deleted from the game folder.
+    pub deleted_files: Vec<String>,
+    /// What was put back as the game's own.
+    pub restored_files: Vec<String>,
+    /// Files this app could not vouch for, copied or moved to `moved_to` instead of lost.
+    pub moved_aside: Vec<String>,
+    pub moved_to: Option<String>,
+    /// Files left in, or put back into, the game folder under a name OptiScaler also
+    /// ships. They may be the game's own; only the store that sold the game can say.
+    pub uncertain: Vec<String>,
+}
+
+impl UninstallReport {
+    fn note_deleted(&mut self, rel: &str) {
+        self.deleted += 1;
+        crate::log!("[Uninstall] Deleted: {rel}");
+        self.deleted_files.push(rel.to_string());
+    }
+
+    fn note_restored(&mut self, rel: &str) {
+        self.restored += 1;
+        crate::log!("[Uninstall] Restored the game's own: {rel}");
+        self.restored_files.push(rel.to_string());
+    }
+
+    fn note_moved(&mut self, game_dir: &Path, rel: &str) {
+        let to = ownership::leftovers_dir(game_dir)
+            .to_string_lossy()
+            .into_owned();
+        crate::log!("[Uninstall] Kept aside in {to}: {rel}");
+        self.moved_to = Some(to);
+        if !self.moved_aside.iter().any(|r| same_rel(r, rel)) {
+            self.moved_aside.push(rel.to_string());
+        }
+    }
+
+    fn note_uncertain(&mut self, rel: &str) {
+        if !self.uncertain.iter().any(|r| same_rel(r, rel)) {
+            crate::log!("[Uninstall] May be the game's own or OptiScaler's: {rel}");
+            self.uncertain.push(rel.to_string());
+        }
+    }
+
+    fn was_restored(&self, rel: &str) -> bool {
+        self.restored_files.iter().any(|r| same_rel(r, rel))
+    }
+}
+
+/// Takes `rel` out of the game, keeping a copy first when `keep` says the file may be the
+/// player's or the game's. A copy that cannot be made leaves the file where it is.
+fn take_out(game_dir: &Path, rel: &str, keep: bool, report: &mut UninstallReport) {
+    let Ok(path) = join_safe(game_dir, rel) else {
+        return;
+    };
+    // A folder on the way may since have become a link: nothing outside is touched.
+    if super::paths::ensure_inside(game_dir, &path).is_err() {
+        crate::log!("[Uninstall] Left '{rel}': it now leads outside the game folder");
+        return;
+    }
+    let Ok(kind) = fs::symlink_metadata(&path).map(|m| m.file_type()) else {
+        return;
+    };
+    // A link is removed as a link; what it points at is not ours to copy.
+    if kind.is_dir() {
+        return;
+    }
+    if keep && kind.is_file() {
+        if let Err(e) = ownership::save_aside(game_dir, rel, &path) {
+            report
+                .failed
+                .push(format!("{rel}: could not be moved aside: {e}"));
+            return;
+        }
+        report.note_moved(game_dir, rel);
+    }
+    match fs::remove_file(&path) {
+        Ok(()) if keep && kind.is_file() => {}
+        Ok(()) => report.note_deleted(rel),
+        Err(e) => report.failed.push(format!("{rel}: {e}")),
+    }
+}
+
+/// Empties one of OptiScaler's own folders. Files the app knows are deleted; anything else
+/// may be the player's (a driver file, a plugin) and is moved aside. Links are left alone,
+/// so nothing outside the game is ever touched.
+fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut UninstallReport) {
+    let Ok(dir) = join_safe(game_dir, rel) else {
+        return;
+    };
+    if !ownership::is_real_dir(&dir) {
+        return;
+    }
+    for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let Ok(kind) = e.file_type() else { continue };
+        let inner = format!("{rel}/{}", e.file_name().to_string_lossy());
+        if kind.is_dir() {
+            clear_own_folder(own, game_dir, &inner, report);
+        } else if kind.is_file() {
+            let keep = !own.recognised(&inner, &e.path());
+            take_out(game_dir, &inner, keep, report);
+        } else {
+            crate::log!("[Uninstall] Left the link '{inner}' alone");
+        }
+    }
+    if fs::remove_dir(&dir).is_ok() {
+        crate::log!("[Uninstall] Removed folder: {rel}");
+    }
+}
+
+/// After the revert: what is certainly OptiScaler's and was not on any list. A file that
+/// says it is OptiScaler goes in any case. Known libraries go only when `witnessed`, which
+/// is when OptiScaler was in this folder before the install being removed.
+fn sweep(own: &Ownership, game_dir: &Path, witnessed: bool, report: &mut UninstallReport) {
+    for rel in ownership::candidate_files(game_dir) {
+        if in_own_folder(&rel) || report.was_restored(&rel) {
+            continue;
+        }
+        let Ok(path) = join_safe(game_dir, &rel) else {
+            continue;
+        };
+        let ours = if witnessed {
+            own.certain(&rel, &path, true)
+        } else {
+            own.is_optiscaler_dll(&path)
+        };
+        if ours {
+            take_out(game_dir, &rel, own.keep_copy(&rel, &path), report);
+        }
+    }
+}
+
+/// OptiScaler's own folders, whatever case the release spelled them in.
+fn clear_own_folders(own: &Ownership, game_dir: &Path, report: &mut UninstallReport) {
+    for folder in ["OptiScaler", "D3D12_Optiscaler"] {
+        for name in ownership::folders_named(game_dir, folder) {
+            clear_own_folder(own, game_dir, &name, report);
+        }
+        let link = game_dir.join(folder);
+        if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink()) {
+            crate::log!("[Uninstall] Left the link '{folder}' alone");
+        }
+    }
+}
+
+/// Lists what is left, or was put back, under a name OptiScaler ships.
+fn list_uncertain(game_dir: &Path, report: &mut UninstallReport) {
+    let names: Vec<String> = report
+        .restored_files
+        .iter()
+        .cloned()
+        .chain(ownership::root_files(game_dir))
+        .filter(|r| ownership::is_shipped_library_name(r))
+        .collect();
+    for name in names {
+        report.note_uncertain(&name);
+    }
 }
 
 /// A recorded file that is not as the install left it.
@@ -563,10 +720,39 @@ impl Installer {
             ..Default::default()
         };
 
-        if let Some(m) = &manifest {
-            self.revert_with_manifest(&key, &game_dir, &legacy_backup_dir, m, &mut report);
+        let own = Ownership::new(&[]);
+        let stored_here = store_key.is_some();
+        let files_dir = if stored_here {
+            self.store.files_dir(&key)
         } else {
-            self.revert_without_manifest(&game_dir, &legacy_backup_dir, &mut report);
+            legacy_backup_dir.clone()
+        };
+        if let Some(m) = &mut manifest {
+            // Backups an earlier version took of OptiScaler's own files are not restored.
+            // Saved before the copies go, so an interrupted removal cannot lose track.
+            own.heal(&files_dir, m);
+            if stored_here {
+                self.store.save_manifest(&key, m)?;
+            }
+            // A legacy backup folder has no saved record of this, and goes as a whole.
+            let purged = ownership::purge_dropped(&own, &game_dir, &files_dir, m, stored_here);
+            for rel in purged.kept {
+                report.note_moved(&game_dir, &rel);
+            }
+            report.failed.extend(purged.failed);
+        }
+
+        if let Some(m) = &manifest {
+            self.revert_with_manifest(&own, &key, &game_dir, &legacy_backup_dir, m, &mut report);
+            sweep(
+                &own,
+                &game_dir,
+                !m.dropped_originals.is_empty(),
+                &mut report,
+            );
+            clear_own_folders(&own, &game_dir, &mut report);
+        } else {
+            self.revert_without_manifest(&own, &game_dir, &legacy_backup_dir, &mut report);
         }
 
         // Runtime files no game would have (created when the game runs with OptiScaler),
@@ -577,9 +763,10 @@ impl Installer {
                 && let Ok(p) = join_safe(&game_dir, name)
                 && delete_file(&p)
             {
-                report.deleted += 1;
+                report.note_deleted(name);
             }
         }
+        list_uncertain(&game_dir, &mut report);
 
         // The backup goes only when everything that had to be restored was.
         if report.failed.is_empty() {
@@ -609,6 +796,7 @@ impl Installer {
 
     fn revert_with_manifest(
         &self,
+        own: &Ownership,
         key: &Path,
         game_dir: &Path,
         legacy_backup_dir: &Path,
@@ -631,14 +819,37 @@ impl Installer {
                 continue;
             }
             seen.push(rel);
-            match join_safe(game_dir, rel) {
-                Ok(p) if p.is_file() => match fs::remove_file(&p) {
-                    Ok(()) => report.deleted += 1,
-                    Err(e) => crate::log!("[Uninstall] Failed to delete '{rel}': {e}"),
-                },
-                Ok(_) => {}
-                Err(_) => crate::log!("[Uninstall] Skipped unsafe path in the manifest: '{rel}'"),
+            let Ok(p) = join_safe(game_dir, rel) else {
+                crate::log!("[Uninstall] Skipped unsafe path in the manifest: '{rel}'");
+                continue;
+            };
+            if fs::symlink_metadata(&p).is_err() {
+                continue;
             }
+            let post = m
+                .files_created
+                .iter()
+                .find(|r| same_rel(&r.relative_path, rel))
+                .and_then(|r| r.post_install_sha256.as_deref());
+            let unchanged = post
+                .is_some_and(|h| hash::sha256(&p).is_some_and(|now| now.eq_ignore_ascii_case(h)));
+            // Settings and logs change by design.
+            let lower = rel.to_lowercase();
+            let changes = lower.ends_with(".ini") || lower.ends_with(".log");
+            let mut keep = false;
+            if m.dropped_originals.iter().any(|d| same_rel(d, rel)) {
+                // It was once listed as the game's, and the game may have it back since.
+                if !unchanged {
+                    if !own.certain(rel, &p, true) {
+                        report.note_uncertain(rel);
+                        continue;
+                    }
+                    keep = own.keep_copy(rel, &p);
+                }
+            } else if in_own_folder(rel) && post.is_some() && !unchanged && !changes {
+                keep = !own.recognised(rel, &p);
+            }
+            take_out(game_dir, rel, keep, report);
         }
 
         // Step 2: restore overwritten files, from the store or the legacy folder.
@@ -658,10 +869,10 @@ impl Installer {
                 .store
                 .restore_file(key, game_dir, &rel, backup_rel.as_deref())
             {
-                Ok(true) => report.restored += 1,
+                Ok(true) => report.note_restored(&rel),
                 Ok(false) => {
                     if try_restore(game_dir, legacy_backup_dir, &rel, backup_rel.as_deref()) {
-                        report.restored += 1;
+                        report.note_restored(&rel);
                     } else {
                         crate::log!("[Uninstall] The backup holds no original of '{rel}'.");
                         report.missing_backups.push(rel);
@@ -713,6 +924,7 @@ impl Installer {
     /// deleted, because without a record nothing says a game did not ship `nvapi64.dll`.
     fn revert_without_manifest(
         &self,
+        own: &Ownership,
         game_dir: &Path,
         legacy_backup_dir: &Path,
         report: &mut UninstallReport,
@@ -722,6 +934,8 @@ impl Installer {
         if !same_path(&alt, game_dir) {
             dirs.push(alt);
         }
+        // Read before anything is restored or deleted.
+        let witnessed: Vec<bool> = dirs.iter().map(|d| own.folder_witness(d)).collect();
         for dir in &dirs {
             let inner = dir.join(LEGACY_BACKUP_FOLDER);
             if !inner.is_dir() {
@@ -739,8 +953,12 @@ impl Installer {
                 if eq_ic(&rel, LEGACY_MANIFEST) {
                     continue;
                 }
+                // A stored copy of OptiScaler is not the game's to get back.
+                if own.is_optiscaler_dll(&f) {
+                    continue;
+                }
                 if try_restore(dir, &inner, &rel, None) {
-                    report.restored += 1;
+                    report.note_restored(&rel);
                 } else {
                     report.failed.push(format!("{rel}: could not be restored"));
                 }
@@ -766,13 +984,18 @@ impl Installer {
                     || name.starts_with("setup_")
                     || name.starts_with("!!");
                 if unambiguous && !backup_present && delete_file(&path) {
-                    report.deleted += 1;
+                    report.note_deleted(artifact);
                 } else if !unambiguous {
                     crate::log!(
                         "[Uninstall] Left '{artifact}': there is no record that OptiScaler put it there."
                     );
                 }
             }
+        }
+        for (dir, witnessed) in dirs.iter().zip(witnessed) {
+            sweep(own, dir, witnessed, report);
+            clear_own_folders(own, dir, report);
+            let _ = fs::remove_dir(dir.join("Licenses")); // only when empty
         }
     }
 

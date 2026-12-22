@@ -34,6 +34,9 @@
 //!   are validated (no absolute paths, no `..`, no links out of the folder), and the game
 //!   directory a manifest names must lie inside the game's own folders.
 //!
+//! * A file that is certainly OptiScaler's (see `ownership`) is never stored as a game
+//!   original. Files removal cannot account for are moved to the app's `Leftovers` folder.
+//!
 //! # Differences from the C# app
 //!
 //! * A failed update rolls back to the previous install, not to a bare game folder, and the
@@ -53,6 +56,9 @@ mod engine;
 mod host;
 pub mod ini_select;
 pub mod layout;
+#[cfg(test)]
+mod layout_tests;
+mod ownership;
 mod paths;
 mod remove;
 #[cfg(test)]

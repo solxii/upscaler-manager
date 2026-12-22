@@ -74,6 +74,9 @@ pub struct InstallationManifest {
     /// Set when this manifest was created by migrating a legacy in-folder backup.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub migration_source: Option<String>,
+    /// Stored "originals" found to be OptiScaler's own, which are never restored.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped_originals: Vec<String>,
 }
 
 impl Default for InstallationManifest {
@@ -107,6 +110,7 @@ impl Default for InstallationManifest {
             files_overwritten: Vec::new(),
             pre_install_key_files: Vec::new(),
             migration_source: None,
+            dropped_originals: Vec::new(),
         }
     }
 }

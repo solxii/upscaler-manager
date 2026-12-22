@@ -537,6 +537,15 @@ pub struct RemoveReport {
     pub restored: usize,
     pub missing_backups: Vec<String>,
     pub failed: Vec<String>,
+    pub deleted_files: Vec<String>,
+    pub restored_files: Vec<String>,
+    /// Files kept in `moved_to` because they may be the player's or the game's.
+    pub moved_aside: Vec<String>,
+    pub moved_to: Option<String>,
+    /// Files in the game folder that may be the game's own or OptiScaler's.
+    pub uncertain: Vec<String>,
+    /// What to do about `uncertain`, in one sentence.
+    pub advice: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

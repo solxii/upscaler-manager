@@ -1,0 +1,511 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! Installs, updates and removals against the two real release layouts: 0.9.5 keeps its
+//! libraries beside the game's executable, the nightly in an `OptiScaler` subfolder.
+//! Every DLL here is a stub.
+
+use super::*;
+use crate::backup::BackupStore;
+use crate::components::{SpoofMethod, amd_driver_files::AmdDriverApi};
+use crate::models::{Game, InstallationManifest, ManifestFileRecord};
+use crate::pe::test_data::build_versioned_pe_exporting;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const INI: &str = "[Upscalers]
+; xess | fsr21 | fsr22 | ffx | dlss
+Dx12Upscaler=auto
+[FSR]
+UpscalerIndex=auto
+";
+
+const UPSCALER: &str = "amd_fidelityfx_upscaler_dx12.dll";
+const LIBRARIES: &[&str] = &[
+    UPSCALER,
+    "amd_fidelityfx_dx12.dll",
+    "amd_fidelityfx_framegeneration_dx12.dll",
+    "amd_fidelityfx_vk.dll",
+    "libxess.dll",
+    "libxess_dx11.dll",
+    "libxess_fg.dll",
+    "libxell.dll",
+];
+
+fn put(path: &Path, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+/// A stub DLL that tells itself apart by `what`.
+fn dll(version: &str, original_name: &str, what: &str) -> Vec<u8> {
+    build_versioned_pe_exporting(version, &[], Some(original_name), Some(what))
+}
+
+fn opti(release: &str) -> Vec<u8> {
+    dll(
+        "0.9.5.0",
+        "OptiScaler.dll",
+        &format!("OptiScaler {release}"),
+    )
+}
+
+/// The library `name` as `release` ships it.
+fn lib(release: &str, name: &str) -> Vec<u8> {
+    let version = if name == UPSCALER {
+        "4.1.2.4555"
+    } else {
+        "2.4.0.0"
+    };
+    dll(version, name, &format!("vendor {release}"))
+}
+
+fn community() -> Vec<u8> {
+    dll("4.1.1.2740", UPSCALER, "community build")
+}
+
+/// Where files moved out of a game are kept.
+fn leftovers(game_dir: &Path) -> PathBuf {
+    crate::paths::root()
+        .join("Leftovers")
+        .join(crate::backup::compute_game_slug(game_dir))
+}
+
+struct Fx {
+    _app: crate::paths::ScopedAppData,
+    _root: tempfile::TempDir,
+    root: PathBuf,
+    game_dir: PathBuf,
+    installer: Installer,
+}
+
+/// Every file under `dir`, by `/` separated path.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    crate::components::walk::for_each_file(dir, false, |p| {
+        let rel = p
+            .strip_prefix(dir)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.insert(rel, fs::read(p).unwrap());
+        true
+    });
+    out
+}
+
+fn release_dir(version: &str) -> PathBuf {
+    crate::paths::cache().join("OptiScaler").join(version)
+}
+
+impl Fx {
+    fn new() -> Self {
+        let app = crate::paths::ScopedAppData::new();
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path().to_path_buf();
+        let game_dir = r.join("game");
+        put(&game_dir.join("Game.exe"), b"exe");
+        for version in ["0.9.5", "nightly"] {
+            let release = release_dir(version);
+            put(&release.join("OptiScaler.dll"), &opti(version));
+            put(&release.join("OptiScaler.ini"), INI.as_bytes());
+            put(&release.join("setup_windows.bat"), version.as_bytes());
+            let folder = if version == "nightly" {
+                release.join("OptiScaler")
+            } else {
+                release.clone()
+            };
+            for name in LIBRARIES {
+                put(&folder.join(name), &lib(version, name));
+            }
+            put(&folder.join("Licenses/XeSS.txt"), b"licence text");
+            if version == "nightly" {
+                put(
+                    &folder.join("amd_fidelityfx_loader_dx12.dll"),
+                    &lib(version, "amd_fidelityfx_loader_dx12.dll"),
+                );
+                put(&folder.join("D3D12_OptiScaler/D3D12Core.dll"), b"agility");
+                put(&folder.join("Streamlined_fetcher_windows.bat"), b"fetch");
+            }
+        }
+        let installer = Installer::with_store(BackupStore::with_root(r.join("backups")).unwrap());
+        Self {
+            _app: app,
+            _root: root,
+            root: r,
+            game_dir,
+            installer,
+        }
+    }
+
+    fn game(&self) -> Game {
+        Game {
+            name: "Game".into(),
+            install_path: self.game_dir.to_string_lossy().into_owned(),
+            executable_path: self
+                .game_dir
+                .join("Game.exe")
+                .to_string_lossy()
+                .into_owned(),
+            ..Default::default()
+        }
+    }
+
+    fn plan(&self, version: &str) -> InstallPlan {
+        let mut p = InstallPlan::new(release_dir(version));
+        p.optiscaler_version = Some(version.into());
+        p
+    }
+
+    fn community_plan(&self, version: &str) -> InstallPlan {
+        let path = self.root.join("community").join(UPSCALER);
+        put(&path, &community());
+        let mut p = self.plan(version);
+        p.fsr4 = Fsr4Source::FasterShaders { dll: path };
+        p
+    }
+
+    fn install(&self, game: &mut Game, plan: &InstallPlan) {
+        self.installer
+            .install(game, plan, &mut |_| {})
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    fn remove(&self, game: &mut Game) -> UninstallReport {
+        self.installer.uninstall(game).unwrap()
+    }
+
+    fn read(&self, rel: &str) -> Option<Vec<u8>> {
+        fs::read(self.game_dir.join(rel)).ok()
+    }
+
+    fn exists(&self, rel: &str) -> bool {
+        self.game_dir.join(rel).exists()
+    }
+
+    fn names(&self) -> Vec<String> {
+        tree(&self.game_dir).into_keys().collect()
+    }
+
+    /// What OptiScaler's `release` archive leaves when unpacked by hand.
+    fn unpack_by_hand(&self, release: &str) {
+        for (rel, bytes) in tree(&release_dir(release)) {
+            let rel = rel.replace("OptiScaler.dll", "dxgi.dll");
+            put(&self.game_dir.join(rel), &bytes);
+        }
+    }
+
+    /// The record an earlier version left: the named files, as they stand in the game,
+    /// stored as the game's originals.
+    fn polluted_record(&self, originals: &[&str]) {
+        let store = self.installer.store();
+        let mut m = InstallationManifest {
+            operation_status: "committed".into(),
+            optiscaler_version: Some("0.9.5".into()),
+            injection_method: "dxgi.dll".into(),
+            installed_game_directory: Some(self.game_dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        for rel in originals {
+            store
+                .backup_file(&self.game_dir, &self.game_dir, rel, None)
+                .unwrap();
+            m.backed_up_files.push(rel.to_string());
+            m.installed_files.push(rel.to_string());
+            m.files_overwritten.push(ManifestFileRecord {
+                relative_path: rel.to_string(),
+                backup_relative_path: Some(rel.to_string()),
+                existed_before: true,
+                pre_install_sha256: crate::hash::sha256(self.game_dir.join(rel)),
+                post_install_sha256: crate::hash::sha256(self.game_dir.join(rel)),
+            });
+        }
+        store.save_manifest(&self.game_dir, &m).unwrap();
+    }
+}
+
+#[test]
+fn a_fresh_0_9_5_install_puts_the_community_build_beside_the_exe() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    assert_eq!(fx.read(UPSCALER), Some(community()));
+    assert!(!fx.exists("OptiScaler"));
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn a_fresh_nightly_install_puts_the_community_build_in_the_subfolder() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    assert_eq!(
+        fx.read(&format!("OptiScaler/{UPSCALER}")),
+        Some(community())
+    );
+    assert!(!fx.exists(UPSCALER));
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn installing_over_a_hand_unpacked_optiscaler_does_not_keep_it_as_the_games() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.unpack_by_hand("nightly");
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    let m = fx.installer.store().load_manifest(&fx.game_dir).unwrap();
+    assert!(m.backed_up_files.is_empty(), "{:?}", m.backed_up_files);
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+const POLLUTED: &[&str] = &[
+    "dxgi.dll",
+    UPSCALER,
+    "amd_fidelityfx_dx12.dll",
+    "libxess.dll",
+    "Licenses/XeSS.txt",
+];
+
+#[test]
+fn a_polluted_backup_is_healed_on_removal() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(POLLUTED);
+    let mut game = fx.game();
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+    assert!(!fx.installer.store().has_valid_backup(&fx.game_dir));
+}
+
+#[test]
+fn a_polluted_backup_is_healed_on_update() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(POLLUTED);
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    let m = fx.installer.store().load_manifest(&fx.game_dir).unwrap();
+    assert!(m.backed_up_files.is_empty(), "{:?}", m.backed_up_files);
+    assert!(
+        !fx.installer
+            .store()
+            .files_dir(&fx.game_dir)
+            .join("dxgi.dll")
+            .exists()
+    );
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+/// Healing was saved but the stored copies were still there when the app stopped.
+#[test]
+fn an_interrupted_healing_is_finished_and_restores_nothing_of_optiscaler() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(POLLUTED);
+    let store = fx.installer.store();
+    let mut m = store.load_manifest(&fx.game_dir).unwrap();
+    super::ownership::Ownership::new(&[]).heal(&store.files_dir(&fx.game_dir), &mut m);
+    store.save_manifest(&fx.game_dir, &m).unwrap();
+    let mut game = fx.game();
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn a_file_the_store_put_back_after_healing_is_not_deleted() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(POLLUTED);
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    // A file check puts the game's own library back over ours.
+    put(&fx.game_dir.join("libxess.dll"), b"the game's XeSS");
+    let report = fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe", "libxess.dll"]);
+    assert_eq!(report.uncertain, ["libxess.dll"]); // report
+}
+
+/// The game ships its own ReShade and libraries; one of them is byte for byte what
+/// OptiScaler ships.
+#[test]
+fn the_games_own_files_come_back_byte_for_byte() {
+    let fx = Fx::new();
+    let own = [
+        ("dxgi.dll", dll("6.0.0.0", "ReShade64.dll", "ReShade")),
+        ("libxess.dll", lib("0.9.5", "libxess.dll")),
+        ("amd_fidelityfx_dx12.dll", b"the game's FidelityFX".to_vec()),
+    ];
+    for (name, bytes) in &own {
+        put(&fx.game_dir.join(name), bytes);
+    }
+    let before = tree(&fx.game_dir);
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    fx.remove(&mut game);
+    assert_eq!(tree(&fx.game_dir), before);
+
+    fx.install(&mut game, &fx.plan("nightly"));
+    fx.remove(&mut game);
+    assert_eq!(tree(&fx.game_dir), before);
+}
+
+#[test]
+fn the_players_own_files_in_optiscalers_folder_are_moved_aside() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    put(&fx.game_dir.join("OptiScaler/amdxcffx64.dll"), b"my driver");
+    put(
+        &fx.game_dir.join("OptiScaler/plugins/Mine.asi"),
+        b"my plugin",
+    );
+    let report = fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+    let kept = leftovers(&fx.game_dir);
+    assert_eq!(
+        fs::read(kept.join("OptiScaler/amdxcffx64.dll")).unwrap(),
+        b"my driver"
+    );
+    assert_eq!(
+        fs::read(kept.join("OptiScaler/plugins/Mine.asi")).unwrap(),
+        b"my plugin"
+    );
+    assert_eq!(report.moved_aside.len(), 2, "{report:?}"); // report
+}
+
+#[test]
+fn a_driver_file_of_the_players_that_an_install_overwrites_is_kept() {
+    let fx = Fx::new();
+    put(&fx.game_dir.join("OptiScaler/amdxcffx64.dll"), b"my driver");
+    let drv = fx.root.join("drv/amdxcffx64.dll");
+    put(&drv, b"imported driver");
+    let mut plan = fx.plan("nightly");
+    plan.driver_files = vec![DriverFileInput {
+        api: AmdDriverApi::Dx12,
+        version: "1".into(),
+        path: drv,
+    }];
+    let mut game = fx.game();
+    fx.install(&mut game, &plan);
+    let kept = leftovers(&fx.game_dir);
+    assert_eq!(
+        fs::read(kept.join("OptiScaler/amdxcffx64.dll")).unwrap(),
+        b"my driver"
+    );
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn a_failed_update_across_layouts_puts_everything_back() {
+    let fx = Fx::new();
+    put(&fx.game_dir.join("libxess.dll"), b"the game's XeSS");
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    // A file where OptiPatcher's folder is wanted fails the update near its end.
+    put(&fx.game_dir.join("OptiScaler/plugins"), b"in the way");
+    let before = tree(&fx.game_dir);
+    let stored = tree(&fx.installer.store().backup_root(&fx.game_dir));
+    let asi = fx.root.join("OptiPatcher.asi");
+    put(&asi, b"asi");
+    let mut plan = fx.plan("nightly");
+    plan.spoof = SpoofMethod::OptiPatcher;
+    plan.optipatcher_asi = Some(asi);
+    fx.installer
+        .install(&mut game, &plan, &mut |_| {})
+        .unwrap_err();
+    assert_eq!(tree(&fx.game_dir), before);
+    assert_eq!(
+        tree(&fx.installer.store().backup_root(&fx.game_dir)),
+        stored
+    );
+}
+
+#[test]
+fn a_failed_install_over_leftovers_puts_everything_back() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    put(&fx.game_dir.join("OptiScaler"), b"in the way");
+    let before = tree(&fx.game_dir);
+    let mut game = fx.game();
+    fx.installer
+        .install(&mut game, &fx.plan("nightly"), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(tree(&fx.game_dir), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_optiscaler_folder_is_never_followed_out_of_the_game() {
+    let fx = Fx::new();
+    let outside = fx.root.join("outside");
+    put(&outside.join("precious.dll"), b"not the game's");
+    put(&outside.join(UPSCALER), b"not the game's either");
+    let before = tree(&outside);
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("0.9.5"));
+    std::os::unix::fs::symlink(&outside, fx.game_dir.join("OptiScaler")).unwrap();
+    fx.remove(&mut game);
+    assert_eq!(tree(&outside), before);
+
+    // Installing through it is refused.
+    fx.installer
+        .install(&mut game, &fx.plan("nightly"), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(tree(&outside), before);
+}
+
+#[test]
+fn removing_without_a_record_takes_out_what_is_certainly_optiscalers() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    put(&fx.game_dir.join("OptiScaler/mine.cfg"), b"mine");
+    let mut game = fx.game();
+    let report = fx.remove(&mut game);
+    assert!(!report.used_manifest);
+    assert_eq!(fx.names(), ["Game.exe"]);
+
+    // Another mod's proxy is not OptiScaler's.
+    let reshade = dll("6.0.0.0", "ReShade64.dll", "ReShade");
+    put(&fx.game_dir.join("dxgi.dll"), &reshade);
+    put(
+        &fx.game_dir.join("libxess.dll"),
+        &lib("0.9.5", "libxess.dll"),
+    );
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe", "dxgi.dll", "libxess.dll"]);
+}
+
+/// A nightly recorded over leftovers: the libraries an earlier 0.9.5 left beside the exe
+/// are on no list at all, and go only because the record shows OptiScaler was there.
+#[test]
+fn libraries_left_over_from_another_layout_go_with_a_polluted_record() {
+    let fx = Fx::new();
+    fx.unpack_by_hand("0.9.5");
+    fx.polluted_record(&["dxgi.dll"]);
+    let mut game = fx.game();
+    let report = fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+    // The libraries a game could also ship are kept aside, not lost.
+    assert!(leftovers(&fx.game_dir).join("libxess.dll").is_file());
+    assert!(report.moved_aside.contains(&"libxess.dll".to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tracked_folder_replaced_by_a_link_is_not_deleted_through() {
+    let fx = Fx::new();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.plan("nightly"));
+    let outside = fx.root.join("outside");
+    fs::rename(fx.game_dir.join("OptiScaler"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.game_dir.join("OptiScaler")).unwrap();
+    let before = tree(&outside);
+    fx.remove(&mut game);
+    assert_eq!(tree(&outside), before);
+}
