@@ -20,7 +20,7 @@ use std::time::Duration;
 
 /// The User-Agent every request carries.
 pub fn user_agent() -> String {
-    format!("UpscalerManager/{}", env!("CARGO_PKG_VERSION"))
+    format!("UpscalerManager/{}", super::app_update::current_version())
 }
 
 /// A flag a caller raises to abandon a transfer.
@@ -355,7 +355,8 @@ mod tests {
     #[test]
     fn user_agent_is_the_app_and_its_version_only() {
         let ua = user_agent();
-        assert_eq!(ua, format!("UpscalerManager/{}", env!("CARGO_PKG_VERSION")));
+        let version = crate::net::app_update::current_version();
+        assert_eq!(ua, format!("UpscalerManager/{version}"));
         assert!(!ua.contains(' '));
     }
 

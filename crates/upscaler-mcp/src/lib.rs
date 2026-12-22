@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
+use upscaler_core::net::app_update::current_version;
 use upscaler_core::session::{
     CancelToken, Channel, GameFilter, InstallRequest, Session, SessionError,
 };
@@ -579,7 +580,7 @@ impl UpscalerServer {
     async fn app_version(&self) -> Result<CallToolResult, McpError> {
         let value = serde_json::json!({
             "name": "upscaler-mcp",
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": current_version(),
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "allow_changes": self.allow_changes,
@@ -589,7 +590,7 @@ impl UpscalerServer {
         Ok(ok_result(
             format!(
                 "Upscaler Manager {} ({}).",
-                env!("CARGO_PKG_VERSION"),
+                current_version(),
                 if self.allow_changes {
                     "changes allowed"
                 } else {
@@ -751,7 +752,7 @@ impl ServerHandler for UpscalerServer {
             .with_instructions(INSTRUCTIONS)
             .with_server_info(rmcp::model::Implementation::new(
                 "upscaler-mcp",
-                env!("CARGO_PKG_VERSION"),
+                current_version(),
             ))
     }
 }
