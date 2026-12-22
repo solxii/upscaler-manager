@@ -641,6 +641,12 @@ impl UpscalerServer {
             if let Some(to) = &u.moved_to {
                 text.push_str(&format!(" Kept {} file(s) in {to}.", u.moved_aside.len()));
             }
+            if !u.kept_newer.is_empty() {
+                text.push_str(&format!(
+                    " Left as they are, changed since the install: {}.",
+                    u.kept_newer.join(", ")
+                ));
+            }
             if let Some(advice) = &u.advice {
                 text.push_str(&format!(" {advice}"));
             }

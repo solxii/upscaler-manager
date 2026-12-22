@@ -19,7 +19,9 @@ use std::path::{Path, PathBuf};
 const INI: &str = "[Upscalers]\nDx12Upscaler=auto\n\n[FSR]\nUpscalerIndex=auto\n";
 
 pub(super) struct World {
-    _app: crate::paths::ScopedAppData,
+    /// `None` for a world that shares the app data a test holds, so that several can run
+    /// at once.
+    _app: Option<crate::paths::ScopedAppData>,
     _root: tempfile::TempDir,
     pub root: PathBuf,
     pub game_dir: PathBuf,
@@ -78,9 +80,21 @@ pub(super) fn set_mode(path: &Path, bits: u32) {
     }
 }
 
+impl Drop for World {
+    fn drop(&mut self) {
+        // The analysis cache is one for the process and is written out whole after every
+        // install: left to grow over thousands of worlds it dominates the run time.
+        crate::analyze::invalidate_cache_for_path(&self.game_dir);
+    }
+}
+
 impl World {
     pub fn new() -> Self {
-        let app = crate::paths::ScopedAppData::new();
+        Self::within(Some(crate::paths::ScopedAppData::new()))
+    }
+
+    /// A world under the app data the caller holds a [`crate::paths::ScopedAppData`] for.
+    fn within(app: Option<crate::paths::ScopedAppData>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let r = root.path().to_path_buf();
         let game_dir = r.join("game");
@@ -273,7 +287,10 @@ impl World {
 }
 
 fn with_originals() -> World {
-    let w = World::new();
+    add_originals(World::new())
+}
+
+fn add_originals(w: World) -> World {
     for (name, bytes) in [
         ("dxgi.dll", "GAME-DXGI"),
         ("libxess.dll", "GAME-XESS"),
@@ -552,6 +569,93 @@ fn swapping_again_after_a_game_update_undoes_to_the_updated_file() {
     assert!(kept_in_leftovers(&w, "nvngx_dlss.dll", "GAME-DLSS"));
 }
 
+// ── Names that differ only in case ──────────────────────────────────────────
+
+/// Names in `dir`, at any depth, that a Windows game would read as one.
+fn clashes(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = tree(dir).keys().map(|k| k.to_lowercase()).collect();
+    names.sort();
+    names
+        .windows(2)
+        .filter(|w| w[0] == w[1])
+        .map(|w| w[0].clone())
+        .collect()
+}
+
+fn read_case(w: &World, name: &str) -> String {
+    fs::read_to_string(w.game_dir.join(name)).unwrap_or_else(|_| "<none>".into())
+}
+
+#[test]
+fn a_game_that_spells_a_name_another_way_keeps_one_file() {
+    let w = World::new();
+    put(&w.game_dir.join("DXGI.dll"), b"GAME-DXGI");
+    put(&w.game_dir.join("LibXess.DLL"), b"GAME-XESS");
+    // The folder and the file both spelled otherwise.
+    put(&w.game_dir.join("licenses/OPTISCALER.TXT"), b"GAME-LICENSE");
+    let before = tree(&w.game_dir);
+    w.install().unwrap();
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert_eq!(read_case(&w, "DXGI.dll"), "OPTI-v1");
+    assert_eq!(read_case(&w, "LibXess.DLL"), "OPTI-XESS");
+    assert_eq!(read_case(&w, "licenses/OPTISCALER.TXT"), "license");
+    assert!(w.installer().verify(&w.game()).is_empty());
+    // Installed again, and the game still counts as installed.
+    w.install().unwrap();
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert!(w.installer().has_install(&w.game()));
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn a_swap_writes_the_file_the_game_has_however_it_is_spelled() {
+    let w = World::new();
+    put(&w.game_dir.join("NVNGX_DLSS.DLL"), b"GAME-DLSS");
+    let before = tree(&w.game_dir);
+    w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert_eq!(read_case(&w, "NVNGX_DLSS.DLL"), "NEW-DLSS");
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+// ── Installs recorded by older versions ─────────────────────────────────────
+
+/// A record with only `InstalledFiles` and `BackedUpFiles`, updated to a release that no
+/// longer ships one of those files.
+#[test]
+fn updating_an_old_record_does_not_lose_track_of_what_it_installed() {
+    let w = World::new();
+    put(&w.game_dir.join("dxgi.dll"), b"GAME-DXGI");
+    let before = tree(&w.game_dir);
+    let store = w.store();
+    store
+        .backup_file(&w.game_dir, &w.game_dir, "dxgi.dll", None)
+        .unwrap();
+    for (name, bytes) in [
+        ("dxgi.dll", "OLD-OPTI"),
+        ("OptiScaler.ini", INI),
+        ("old_helper.dll", "OLD-HELPER"),
+    ] {
+        put(&w.game_dir.join(name), bytes.as_bytes());
+    }
+    let old = crate::models::InstallationManifest {
+        operation_status: "committed".into(),
+        injection_method: "dxgi.dll".into(),
+        installed_game_directory: Some(w.game_dir.to_string_lossy().into_owned()),
+        installed_files: ["dxgi.dll", "OptiScaler.ini", "old_helper.dll"]
+            .map(String::from)
+            .to_vec(),
+        backed_up_files: vec!["dxgi.dll".into()],
+        ..Default::default()
+    };
+    store.save_manifest(&w.game_dir, &old).unwrap();
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
 // ── Read-only files ─────────────────────────────────────────────────────────
 
 fn with_read_only_originals() -> World {
@@ -639,27 +743,54 @@ fn leftover_free(t: BTreeMap<String, String>) -> BTreeMap<String, String> {
     t
 }
 
+type Step<'a> = &'a (dyn Fn(&World) + Sync);
+
+/// Runs `f(worker, of)` on `of` threads under one app data folder.
+fn on_every_core<T: Send>(f: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    let _app = crate::paths::ScopedAppData::new();
+    let of = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        let f = &f;
+        let workers: Vec<_> = (0..of)
+            .map(|worker| scope.spawn(move || f(worker, of)))
+            .collect();
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+fn shared_with_originals() -> World {
+    add_originals(World::within(None))
+}
+
 /// Stops `op` before each of its file operations in turn, on a new copy of the game each
 /// time, and requires the folder to come back exactly. Returns the number of points.
-fn crash_everywhere(name: &str, setup: &dyn Fn(&World), op: &dyn Fn(&World)) -> usize {
+fn crash_everywhere(name: &str, setup: Step, op: Step) -> usize {
     let mut points = 0;
     for after in [After::Repair, After::Remove] {
-        for at in 0.. {
-            let w = with_originals();
-            let pristine = tree(&w.game_dir);
-            setup(&w);
-            let finished = fault::crash_at(at, || op(&w)).is_some();
-            take_everything_out(&w, after);
-            assert_eq!(
-                leftover_free(tree(&w.game_dir)),
-                pristine,
-                "{name}: stopped at operation {at}, then {after:?}"
-            );
-            if finished {
-                points = at;
-                break;
+        // Each worker takes every `of`th point until the operation runs to its end; the
+        // smallest point at which it did is the number of points.
+        let ends = on_every_core(|worker, of| {
+            for at in (worker..).step_by(of) {
+                let w = shared_with_originals();
+                let pristine = tree(&w.game_dir);
+                setup(&w);
+                let finished = fault::crash_at(at, || op(&w)).is_some();
+                take_everything_out(&w, after);
+                assert_eq!(
+                    leftover_free(tree(&w.game_dir)),
+                    pristine,
+                    "{name}: stopped at operation {at}, then {after:?}"
+                );
+                if finished {
+                    return at;
+                }
             }
-        }
+            unreachable!("the range of points has no end")
+        });
+        points = ends.into_iter().min().unwrap_or_default();
     }
     eprintln!("{name}: {points} crash points, each followed by Repair and by Remove");
     assert!(points > 0);
@@ -799,7 +930,6 @@ fn a_crash_during_recovery() {
         install_ok(w);
         newer_release(w);
     };
-    type Step<'a> = &'a dyn Fn(&World);
     let cases: [(&str, Step, Step); 2] = [
         ("install", &nothing, &full_install),
         ("update", &outdated, &install_ok),
@@ -810,33 +940,41 @@ fn a_crash_during_recovery() {
             setup(&w);
             fault::count(|| op(&w))
         };
-        let mut runs = 0;
-        // Every ninth point of the operation, and the last one, with every point of the
+        // Every third point of the operation, and the last one, with every point of the
         // recovery that follows; all of them with UM_ALL_CRASH_POINTS set, which takes
         // some minutes.
         let all = std::env::var_os("UM_ALL_CRASH_POINTS").is_some();
-        for at in (0..total).filter(|at| all || at % 9 == 4 || at + 1 == total) {
-            for again in 0.. {
-                let w = with_originals();
-                let pristine = tree(&w.game_dir);
-                setup(&w);
-                fault::crash_at(at, || op(&w));
-                let finished = fault::crash_at(again, || {
-                    w.installer().recover_incomplete_install(&w.game_dir);
-                })
-                .is_some();
-                runs += 1;
-                take_everything_out(&w, After::Repair);
-                assert_eq!(
-                    leftover_free(tree(&w.game_dir)),
-                    pristine,
-                    "{name} stopped at {at}, recovery stopped at {again}"
-                );
-                if finished {
-                    break;
+        let first: Vec<usize> = (0..total)
+            .filter(|at| all || at % 3 == 0 || at + 1 == total)
+            .collect();
+        let runs: usize = on_every_core(|worker, of| {
+            let mut runs = 0;
+            for &at in first.iter().skip(worker).step_by(of) {
+                for again in 0.. {
+                    let w = shared_with_originals();
+                    let pristine = tree(&w.game_dir);
+                    setup(&w);
+                    fault::crash_at(at, || op(&w));
+                    let finished = fault::crash_at(again, || {
+                        w.installer().recover_incomplete_install(&w.game_dir);
+                    })
+                    .is_some();
+                    runs += 1;
+                    take_everything_out(&w, After::Repair);
+                    assert_eq!(
+                        leftover_free(tree(&w.game_dir)),
+                        pristine,
+                        "{name} stopped at {at}, recovery stopped at {again}"
+                    );
+                    if finished {
+                        break;
+                    }
                 }
             }
-        }
+            runs
+        })
+        .into_iter()
+        .sum();
         eprintln!("recovery after a stopped {name}: {runs} pairs of crash points");
     }
 }
@@ -867,4 +1005,116 @@ fn a_record_that_cannot_be_saved_stops_the_write() {
         }
     }
     eprintln!("install: {ops} operations failed one at a time");
+}
+
+// ── Review: ownership calls with little to go on ────────────────────────────
+
+/// Whether these bytes are still somewhere: in the game, in its leftovers or in the store.
+fn still_there(w: &World, bytes: &[u8]) -> bool {
+    let mut found = false;
+    for root in [w.root.clone(), crate::paths::root()] {
+        crate::components::walk::for_each_file(&root, false, |p| {
+            found |= fs::read(p).is_ok_and(|b| b == bytes);
+            true
+        });
+    }
+    found
+}
+
+/// An old record has no hashes. What a game update then wrote over a file it lists must
+/// not be lost to installing again.
+#[test]
+fn updating_an_old_record_keeps_what_the_game_wrote_since() {
+    let w = World::new();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS");
+    let store = w.store();
+    store
+        .backup_file(&w.game_dir, &w.game_dir, "libxess.dll", None)
+        .unwrap();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS-PATCHED");
+    let old = crate::models::InstallationManifest {
+        operation_status: "committed".into(),
+        injection_method: "dxgi.dll".into(),
+        installed_game_directory: Some(w.game_dir.to_string_lossy().into_owned()),
+        installed_files: vec!["libxess.dll".into()],
+        backed_up_files: vec!["libxess.dll".into()],
+        ..Default::default()
+    };
+    store.save_manifest(&w.game_dir, &old).unwrap();
+    w.install().unwrap();
+    assert!(still_there(&w, b"GAME-XESS-PATCHED"));
+}
+
+/// The record is gone, the stored original is not, and OptiScaler is visibly in the
+/// folder: the file there is not to replace the original in the store.
+#[test]
+fn a_lost_record_does_not_turn_optiscalers_file_into_the_original() {
+    let w = World::new();
+    put(&w.game_dir.join("dxgi.dll"), b"GAME-DXGI");
+    w.store()
+        .backup_file(&w.game_dir, &w.game_dir, "dxgi.dll", None)
+        .unwrap();
+    put(&w.game_dir.join("dxgi.dll"), b"OPTI-OF-AN-UNKNOWN-RELEASE");
+    put(&w.game_dir.join("OptiScaler.ini"), INI.as_bytes());
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(read(&w, "dxgi.dll"), "GAME-DXGI");
+    assert!(still_there(&w, b"OPTI-OF-AN-UNKNOWN-RELEASE"));
+}
+
+/// A second swap stopped anywhere, then a game update, then a third swap: the game's
+/// newer file is never the one that gets lost.
+#[test]
+fn a_swap_over_an_unfinished_one_loses_nothing_the_game_wrote() {
+    for at in 0.. {
+        let w = World::new();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+        w.swap("nvngx_dlss.dll", b"BUILD-1");
+        let finished = fault::crash_at(at, || w.swap("nvngx_dlss.dll", b"BUILD-2")).is_some();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+        w.swap("nvngx_dlss.dll", b"BUILD-3");
+        assert!(still_there(&w, b"GAME-PATCHED"), "stopped at {at}");
+        if finished {
+            break;
+        }
+    }
+}
+
+#[test]
+fn undoing_an_unfinished_swap_keeps_a_file_it_cannot_vouch_for() {
+    for at in 0.. {
+        let w = World::new();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+        w.swap("nvngx_dlss.dll", b"BUILD-1");
+        let finished = fault::crash_at(at, || w.swap("nvngx_dlss.dll", b"BUILD-2")).is_some();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+        let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+        let undone = w.swaps().revert(&w.game(), &record, false).is_ok();
+        assert!(
+            still_there(&w, b"GAME-PATCHED"),
+            "stopped at {at}, {undone}"
+        );
+        if finished {
+            break;
+        }
+    }
+}
+
+/// The new original was stored but the record not yet saved; the game's files were then
+/// checked and the first original came back. Undo must not put the newer one over it.
+#[test]
+fn undo_leaves_a_file_that_is_already_the_recorded_original() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD-1");
+    let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+    let stored = w
+        .store()
+        .files_dir(&w.game_dir)
+        .join(&record.copies[0].backup_relative);
+    put(&stored, b"GAME-PATCHED");
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS");
+    assert!(still_there(&w, b"GAME-PATCHED"));
 }

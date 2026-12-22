@@ -607,6 +607,7 @@ impl Session {
             moved_aside: report.moved_aside,
             moved_to: report.moved_to,
             uncertain: report.uncertain,
+            kept_newer: report.kept_newer,
         })
     }
 

@@ -373,7 +373,7 @@ pub fn write_optiscaler_ini_to_file(
     game_dir: &Path,
     profile: &OptiScalerProfile,
 ) -> Result<(), ProfileError> {
-    let ini_path = game_dir.join(crate::ini::INI_FILE_NAME);
+    let ini_path = crate::ini::ini_path_in(game_dir);
     let content = generate_optiscaler_ini(profile, &ini_path);
     match atomic_write(&ini_path, content.as_bytes()) {
         Ok(()) => {

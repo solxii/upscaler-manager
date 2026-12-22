@@ -783,6 +783,9 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
                 println!("Kept in {to}: {f}");
             }
         }
+        for f in &report.kept_newer {
+            println!("Changed since the install and left as it is: {f}");
+        }
         if let Some(advice) = &report.advice {
             if report.uncertain.is_empty() {
                 println!("{advice}");

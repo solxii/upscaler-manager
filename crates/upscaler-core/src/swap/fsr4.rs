@@ -148,7 +148,7 @@ fn kind_of(kind: Fsr4StepKind) -> &'static str {
 }
 
 fn target_of(file: &Fsr4SwapFile) -> PathBuf {
-    Path::new(&file.directory).join(&file.file_name)
+    fsutil::join_case(Path::new(&file.directory), &file.file_name)
 }
 
 /// True when a file is still what this app wrote, or still what was there before (which is
@@ -409,7 +409,7 @@ impl Fsr4SwapService {
         let phase1 = (|| -> Result<(), SwapError> {
             for step in &plan.steps {
                 let directory = step.directory.to_string_lossy().into_owned();
-                let target = step.directory.join(&step.file_name);
+                let target = fsutil::join_case(&step.directory, &step.file_name);
                 let mut record = Fsr4SwapFile {
                     directory: directory.clone(),
                     file_name: step.file_name.clone(),
@@ -486,7 +486,7 @@ impl Fsr4SwapService {
         // ── Phase 2: write ──────────────────────────────────────────────────
         let phase2 = (|| -> Result<(), (String, Option<io::ErrorKind>)> {
             for (step, record) in plan.steps.iter().zip(&manifest.files) {
-                let target = step.directory.join(&step.file_name);
+                let target = fsutil::join_case(&step.directory, &step.file_name);
                 install_file(&step.source_path, &target)
                     .map_err(|e| (e.to_string(), Some(e.kind())))?;
                 if hash::sha256(&target) != record.installed_sha256 {

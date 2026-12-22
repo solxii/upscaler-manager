@@ -552,6 +552,9 @@ pub struct RemoveReport {
     pub moved_to: Option<String>,
     /// Libraries whose owner is in doubt, the game or OptiScaler.
     pub uncertain: Vec<String>,
+    /// Files changed since the install by something else, a game update or a file check:
+    /// left in the game as they are. A stored older original of one is in `moved_to`.
+    pub kept_newer: Vec<String>,
     /// Set when the game's files are in real doubt: what to do, in one sentence.
     pub advice: Option<String>,
 }
