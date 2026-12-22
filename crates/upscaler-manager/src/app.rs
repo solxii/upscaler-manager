@@ -19,7 +19,7 @@ use upscaler_core::models::{AppConfiguration, InstallRecipe, UpdateChannel};
 use upscaler_core::net::connections;
 use upscaler_core::session::{
     AppUpdateInfo, CancelToken, ComponentUpdates, DoctorReport, GameInfo, InstallPreviewReport,
-    InstallRequest, Progress, Session, SessionError, StorageEntry, VersionEntry,
+    InstallRequest, Progress, RemoveReport, Session, SessionError, StorageEntry, VersionEntry,
 };
 
 use crate::errors::{explain_error, is_missing_version};
@@ -2517,7 +2517,56 @@ const DR_NOTE: u8 = 1;
 const DR_WARN: u8 = 2;
 const DR_FAIL: u8 = 3;
 
-/// What a change that worked says: one plain sentence, and more under Details.
+/// What to say once OptiScaler has been removed from `name`.
+fn removal_done(name: &str, r: &RemoveReport) -> Done {
+    let mut details = format!(
+        "{} file{} put back.",
+        r.restored,
+        if r.restored == 1 { "" } else { "s" }
+    );
+    if !r.failed.is_empty() {
+        details.push_str(&format!(" Could not remove: {}.", r.failed.join(", ")));
+    }
+    if !r.missing_backups.is_empty() {
+        details.push_str(&format!(
+            " No backup was found for: {}.",
+            r.missing_backups.join(", ")
+        ));
+    }
+    if let Some(to) = &r.moved_to {
+        details.push_str(&format!(
+            " Kept in {to}, not deleted: {}.",
+            r.moved_aside.join(", ")
+        ));
+    }
+    if !r.kept_newer.is_empty() {
+        details.push_str(&format!(
+            " Changed since the install, by a game update or a file check, and left as they \
+             are: {}.",
+            r.kept_newer.join(", ")
+        ));
+    }
+    if let Some(advice) = &r.advice {
+        details.push_str(&format!(" {advice}"));
+        if !r.uncertain.is_empty() {
+            details.push_str(&format!(" ({})", r.uncertain.join(", ")));
+        }
+    }
+    let warn = !r.failed.is_empty() || !r.missing_backups.is_empty();
+    Done {
+        text: if warn {
+            format!("OptiScaler was removed from {name}, with something left over.")
+        } else if let Some(advice) = &r.advice {
+            format!("OptiScaler removed from {name}. {advice}")
+        } else {
+            format!("OptiScaler removed from {name}.")
+        },
+        details,
+        // Advice alone is not a failure.
+        warn,
+    }
+}
+
 struct Done {
     text: String,
     details: String,
@@ -3409,52 +3458,7 @@ impl App {
             move |s, _| {
                 let r = s.uninstall(&id)?;
                 post(move |a| a.remember(&id, None));
-                let mut details = format!(
-                    "{} file{} put back.",
-                    r.restored,
-                    if r.restored == 1 { "" } else { "s" }
-                );
-                if !r.failed.is_empty() {
-                    details.push_str(&format!(" Could not remove: {}.", r.failed.join(", ")));
-                }
-                if !r.missing_backups.is_empty() {
-                    details.push_str(&format!(
-                        " No backup was found for: {}.",
-                        r.missing_backups.join(", ")
-                    ));
-                }
-                if let Some(to) = &r.moved_to {
-                    details.push_str(&format!(
-                        " Kept in {to}, not deleted: {}.",
-                        r.moved_aside.join(", ")
-                    ));
-                }
-                if !r.kept_newer.is_empty() {
-                    details.push_str(&format!(
-                        " Changed since the install, by a game update or a file check, and left \
-                         as they are: {}.",
-                        r.kept_newer.join(", ")
-                    ));
-                }
-                if let Some(advice) = &r.advice {
-                    details.push_str(&format!(" {advice}"));
-                    if !r.uncertain.is_empty() {
-                        details.push_str(&format!(" ({})", r.uncertain.join(", ")));
-                    }
-                }
-                let warn = !r.failed.is_empty() || !r.missing_backups.is_empty();
-                Ok(Done {
-                    text: if warn {
-                        format!("OptiScaler was removed from {name}, with something left over.")
-                    } else if let Some(advice) = &r.advice {
-                        format!("OptiScaler removed from {name}. {advice}")
-                    } else {
-                        format!("OptiScaler removed from {name}.")
-                    },
-                    details,
-                    // Advice alone is not a failure.
-                    warn,
-                })
+                Ok(removal_done(&name, &r))
             },
         );
         self.page.dirty = false;
@@ -6907,6 +6911,29 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removal_names_the_newer_files_it_left() {
+        let mut report = RemoveReport {
+            restored: 1,
+            kept_newer: vec!["libxess.dll".into(), "dxgi.dll".into()],
+            ..Default::default()
+        };
+        let done = removal_done("Game", &report);
+        assert!(
+            done.details
+                .contains("left as they are: libxess.dll, dxgi.dll."),
+            "{}",
+            done.details
+        );
+        report.kept_newer.clear();
+        assert!(
+            !removal_done("Game", &report)
+                .details
+                .contains("left as they")
+        );
+    }
+
     use std::cell::RefCell;
     use std::rc::Rc;
 

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::io::{BufRead, IsTerminal, Write};
 use upscaler_core::models::{AppConfiguration, InstallRecipe};
 use upscaler_core::session::{
-    BackendKind, Channel, CheckState, GameFilter, GameSummary, InstallRequest, Progress, Session,
-    SessionError,
+    BackendKind, Channel, CheckState, GameFilter, GameSummary, InstallRequest, Progress,
+    RemoveReport, Session, SessionError,
 };
 
 use crate::page::{OMNI_KEY, Options, SourceKind};
@@ -772,29 +772,38 @@ fn remove(args: &Args, json: bool) -> Result<i32, Failure> {
             "Removed from {}: {} file(s) deleted, {} original(s) restored.",
             report.game, report.deleted, report.restored
         );
-        for m in &report.missing_backups {
-            println!("No backup for {m}");
-        }
-        for f in &report.failed {
-            println!("Could not remove {f}");
-        }
-        if let Some(to) = &report.moved_to {
-            for f in &report.moved_aside {
-                println!("Kept in {to}: {f}");
-            }
-        }
-        for f in &report.kept_newer {
-            println!("Changed since the install and left as it is: {f}");
-        }
-        if let Some(advice) = &report.advice {
-            if report.uncertain.is_empty() {
-                println!("{advice}");
-            } else {
-                println!("{advice} ({})", report.uncertain.join(", "));
-            }
+        for line in removal_lines(&report) {
+            println!("{line}");
         }
     }
     Ok(if report.failed.is_empty() { OK } else { FAILED })
+}
+
+/// What a removal has to say beyond its counts, one line each.
+fn removal_lines(report: &RemoveReport) -> Vec<String> {
+    let mut lines = Vec::new();
+    for m in &report.missing_backups {
+        lines.push(format!("No backup for {m}"));
+    }
+    for f in &report.failed {
+        lines.push(format!("Could not remove {f}"));
+    }
+    if let Some(to) = &report.moved_to {
+        for f in &report.moved_aside {
+            lines.push(format!("Kept in {to}: {f}"));
+        }
+    }
+    for f in &report.kept_newer {
+        lines.push(format!("Changed since the install and left as it is: {f}"));
+    }
+    if let Some(advice) = &report.advice {
+        if report.uncertain.is_empty() {
+            lines.push(advice.clone());
+        } else {
+            lines.push(format!("{advice} ({})", report.uncertain.join(", ")));
+        }
+    }
+    lines
 }
 
 fn repair(args: &Args, json: bool) -> Result<i32, Failure> {
@@ -988,6 +997,18 @@ fn uninstall_app(args: &Args, json: bool) -> Result<i32, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removal_names_the_newer_files_it_left() {
+        let report = RemoveReport {
+            kept_newer: vec!["libxess.dll".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            removal_lines(&report),
+            ["Changed since the install and left as it is: libxess.dll"]
+        );
+    }
 
     const RELEASES: Releases = Releases {
         stable: Some("0.9.5"),
