@@ -1,0 +1,41 @@
+name: Idea
+description: Something you would like the app to do
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public. Remove private information from what you write and attach.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      description: At the bottom of Settings, under About.
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Your operating system, device and graphics card.
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: If the idea is about one game.
+  - type: input
+    id: optiscaler
+    attributes:
+      label: OptiScaler version
+      description: If the idea is about OptiScaler.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        Only if it helps. upscaler-manager.log is behind "Open log folder" in Settings.
+        Replace your user name in folder paths first.

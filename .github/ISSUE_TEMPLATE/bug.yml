@@ -1,0 +1,47 @@
+name: Bug
+description: Something does not work as it should
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This page is public. Remove private information from what you write and attach:
+        your user name in folder paths, and anything else you do not want to publish.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      description: At the bottom of Settings, under About.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Your operating system, device and graphics card.
+      placeholder: SteamOS on a Steam Deck
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: The game and the store or launcher it comes from. Leave empty if no game is involved.
+  - type: input
+    id: optiscaler
+    attributes:
+      label: OptiScaler version
+      description: As the game's page shows it. Leave empty if OptiScaler is not involved.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        In Settings, About, press "Open log folder" and drop upscaler-manager.log here.
+        Read it first and replace your user name in folder paths.
