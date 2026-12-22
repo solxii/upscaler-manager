@@ -661,6 +661,9 @@ impl App {
     /// Starts everything that needs the machine: the scan, the release check, the device.
     /// Called once the window exists; every step runs on a worker thread.
     pub fn start(&mut self) {
+        if let Some(notice) = self.session.config_notice().map(str::to_string) {
+            self.toast(2, notice);
+        }
         self.start_scan();
         self.load_device_and_options();
         self.check_releases();

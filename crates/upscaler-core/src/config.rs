@@ -6,9 +6,11 @@
 //! The file is the one the C# app writes: PascalCase names, null properties omitted,
 //! unknown properties ignored on load, missing ones defaulted, UTF-8 BOM tolerated.
 
+use crate::backup::atomic_write;
 use crate::log;
 use crate::models::{AppConfiguration, RepositoryConfig, ScanExclusion, json};
-use std::path::Path;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -41,13 +43,123 @@ pub fn load_or_default(path: &Path) -> AppConfiguration {
     }
 }
 
-/// Writes the configuration, creating the parent folder if needed.
+/// Writes the configuration, creating the parent folder if needed. The file is replaced
+/// in one step, so losing power leaves the old settings or the new, never half of one.
 pub fn save(path: &Path, config: &AppConfiguration) -> Result<(), ConfigError> {
+    atomic_write(path, json::to_string(config)?.as_bytes())
+        .map_err(|e| ConfigError::Io(std::io::Error::other(e)))
+}
+
+/// Held while config.json is read, changed and written, against other processes.
+pub struct ConfigLock(#[allow(dead_code)] std::fs::File);
+
+/// Waits for and takes the lock beside the config file.
+pub fn lock(path: &Path) -> std::io::Result<ConfigLock> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, json::to_string(config)?)?;
-    Ok(())
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("json.lock"))?;
+    file.lock()?;
+    Ok(ConfigLock(file))
+}
+
+/// Moves a damaged config file out of the way, keeping every earlier one, and returns
+/// where it went.
+pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let mut n = 1;
+    loop {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(if n == 1 {
+            ".damaged".to_string()
+        } else {
+            format!(".damaged-{n}")
+        });
+        let target = path.with_file_name(name);
+        if !target.exists() {
+            std::fs::rename(path, &target)?;
+            return Ok(target);
+        }
+        n += 1;
+    }
+}
+
+/// What the user is told after a damaged file was set aside.
+pub fn damaged_notice(kept: &Path) -> String {
+    format!(
+        "Your settings file was damaged, so default settings are in use. The old file is \
+         kept as {}. Check your custom folders and recipes in Settings.",
+        kept.display()
+    )
+}
+
+/// The file as it is now: `None` when there is none, or when it was damaged and has been
+/// set aside (the second value then says where). An error means it must not be written.
+pub fn read_current(
+    path: &Path,
+) -> Result<(Option<AppConfiguration>, Option<PathBuf>), ConfigError> {
+    match load(path) {
+        Ok(config) => Ok((Some(config), None)),
+        Err(ConfigError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok((None, None)),
+        Err(ConfigError::Json(e)) => {
+            log!("[Config] The settings file is damaged: {e}");
+            let kept = set_aside(path)?;
+            log!("[Config] It was kept as {}", kept.display());
+            Ok((None, Some(kept)))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// `theirs` with the changes made from `base` to `mine` on top, setting by setting, so a
+/// save never reverts what another process changed meanwhile.
+pub fn merge(
+    base: &AppConfiguration,
+    mine: &AppConfiguration,
+    theirs: &AppConfiguration,
+) -> Result<AppConfiguration, ConfigError> {
+    let merged = merge_values(
+        Some(&serde_json::to_value(base)?),
+        Some(&serde_json::to_value(mine)?),
+        Some(&serde_json::to_value(theirs)?),
+    );
+    Ok(serde_json::from_value(merged.unwrap_or(Value::Null))?)
+}
+
+/// `None` is an absent property (a default that is not written).
+fn merge_values(
+    base: Option<&Value>,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+) -> Option<Value> {
+    if mine == base {
+        return theirs.cloned();
+    }
+    // Objects merge property by property; an absent one counts as empty.
+    let objects = [base, mine, theirs];
+    if objects.iter().all(|v| v.is_none_or(Value::is_object)) && mine.is_some() && theirs.is_some()
+    {
+        let mut out = serde_json::Map::new();
+        for key in objects
+            .iter()
+            .flat_map(|v| v.and_then(Value::as_object))
+            .flat_map(|m| m.keys())
+        {
+            if out.contains_key(key) {
+                continue;
+            }
+            let get = |v: Option<&'_ Value>| v.and_then(|v| v.get(key)).cloned();
+            let (b, m, t) = (get(base), get(mine), get(theirs));
+            if let Some(v) = merge_values(b.as_ref(), m.as_ref(), t.as_ref()) {
+                out.insert(key.clone(), v);
+            }
+        }
+        return Some(Value::Object(out));
+    }
+    mine.cloned()
 }
 
 /// True when the nightly repository is set but no nightly has ever been listed.

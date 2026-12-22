@@ -6,7 +6,7 @@
 //! them and the writes it makes.
 //!
 //! 1. A config.json in the app-data folder is the user's and wins. With no such file, a
-//!    default config is used.
+//!    default config is used. A damaged one is renamed (never overwritten) first.
 //! 2. Every blank download source gets the built-in one, and the file is written.
 //! 3. The App update repository is retargeted whenever the stored name is one that has
 //!    been moved away from, and the file rewritten.
@@ -23,43 +23,47 @@ use crate::models::AppConfiguration;
 use crate::net::AppRepository;
 use std::path::Path;
 
+/// The configuration to start with, and what to tell the user about it.
+#[derive(Debug, Clone, Default)]
+pub struct Loaded {
+    pub config: AppConfiguration,
+    /// Set when a damaged settings file was set aside.
+    pub notice: Option<String>,
+}
+
 /// [`load_configuration`] on the app's own config file.
-pub fn load_default_configuration() -> AppConfiguration {
+pub fn load_default_configuration() -> Loaded {
     load_configuration(&crate::paths::config_file())
 }
 
-/// Loads the configuration as described in the module docs. Never fails: a config file that
-/// cannot be read leaves the defaults in use (and the file untouched, so a hand edit gone
-/// wrong can be fixed).
-pub fn load_configuration(config_file: &Path) -> AppConfiguration {
-    let existed = config_file.is_file();
-    let mut cfg = if existed {
-        match config::load(config_file) {
-            Ok(c) => {
-                log!("[Config] Loaded from AppData: {}", config_file.display());
-                c
-            }
-            Err(e) => {
-                log!("[Config] Failed to load configuration, using defaults: {e}");
-                let mut defaults = AppConfiguration::default();
-                config::fill_default_sources(&mut defaults);
-                AppRepository::retarget(&mut defaults.app);
-                return defaults;
-            }
+/// Loads the configuration as described in the module docs. Never fails: a damaged file is
+/// set aside and the defaults used; one that cannot be opened at all is left untouched.
+pub fn load_configuration(config_file: &Path) -> Loaded {
+    let _lock = config::lock(config_file)
+        .inspect_err(|e| log!("[Config] Could not lock the settings: {e}"))
+        .ok();
+    let (stored, damaged, writable) = match config::read_current(config_file) {
+        Ok((stored, damaged)) => (stored, damaged, true),
+        Err(e) => {
+            log!("[Config] Failed to load configuration, using defaults: {e}");
+            (None, None, false)
         }
-    } else {
-        AppConfiguration::default()
     };
-
+    let existed = stored.is_some();
+    let mut cfg = stored.unwrap_or_default();
     // The App repo can be stored under a name we no longer publish to.
     let filled = config::fill_default_sources(&mut cfg);
     let retargeted = AppRepository::retarget(&mut cfg.app);
-    if (!existed || filled || retargeted)
+    if writable
+        && (!existed || filled || retargeted)
         && let Err(e) = config::save(config_file, &cfg)
     {
         log!("[Config] Failed to save configuration: {e}");
     }
-    cfg
+    Loaded {
+        config: cfg,
+        notice: damaged.as_deref().map(config::damaged_notice),
+    }
 }
 
 #[cfg(test)]
@@ -104,7 +108,7 @@ mod tests {
         let root = tmp.path().join("data");
         let file = root.join("config.json");
 
-        let cfg = load_configuration(&file);
+        let cfg = load_configuration(&file).config;
         assert!(sources(&cfg).iter().all(|r| !r.is_blank()));
         assert!(!cfg.scan_exclusions.is_empty());
         assert_eq!(same(&config::load(&file).unwrap()), same(&cfg), "persisted");
@@ -146,7 +150,7 @@ mod tests {
         let file = tmp.path().join("config.json");
         // What a release without a config.json template used to write.
         config::save(&file, &AppConfiguration::default()).unwrap();
-        let cfg = load_configuration(&file);
+        let cfg = load_configuration(&file).config;
         assert!(sources(&cfg).iter().all(|r| !r.is_blank()));
         assert!(!cfg.scan_exclusions.is_empty());
 
@@ -156,7 +160,7 @@ mod tests {
         old.language = "es".into();
         old.scan_exclusions.clear();
         config::save(&file, &old).unwrap();
-        let cfg = load_configuration(&file);
+        let cfg = load_configuration(&file).config;
         assert_eq!(cfg.language, "es");
         assert_eq!(cfg.opti_scaler, RepositoryConfig::new("me", "my-fork"));
         assert_eq!(cfg.opti_scaler_nightly, filled().opti_scaler_nightly);
@@ -176,7 +180,7 @@ mod tests {
         let file = tmp.path().join("config.json");
         config::save(&file, &filled()).unwrap();
         let before = std::fs::read(&file).unwrap();
-        let cfg = load_configuration(&file);
+        let cfg = load_configuration(&file).config;
         assert_eq!(cfg.opti_scaler.repo_name, "OptiScaler");
         assert_eq!(std::fs::read(&file).unwrap(), before);
     }
@@ -188,18 +192,30 @@ mod tests {
         let mut old = filled();
         old.app = RepositoryConfig::new("Agustinm28", "OptiScaler-Client");
         config::save(&file, &old).unwrap();
-        let cfg = load_configuration(&file);
+        let cfg = load_configuration(&file).config;
         assert_eq!(cfg.app, AppRepository::current());
         assert_eq!(config::load(&file).unwrap().app, AppRepository::current());
     }
 
     #[test]
-    fn a_corrupt_file_gives_defaults_and_is_left_alone() {
+    fn a_damaged_file_is_set_aside_and_the_user_told_where() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("config.json");
-        std::fs::write(&file, "{ not json").unwrap();
-        let cfg = load_configuration(&file);
-        assert_eq!(same(&cfg), same(&filled()));
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
+        for (n, kept) in ["config.json.damaged", "config.json.damaged-2"]
+            .into_iter()
+            .enumerate()
+        {
+            std::fs::write(&file, format!("{{ not json {n}")).unwrap();
+            let loaded = load_configuration(&file);
+            assert_eq!(same(&loaded.config), same(&filled()));
+            let kept = tmp.path().join(kept);
+            assert!(loaded.notice.unwrap().contains(&*kept.to_string_lossy()));
+            assert_eq!(
+                std::fs::read_to_string(&kept).unwrap(),
+                format!("{{ not json {n}")
+            );
+            assert_eq!(same(&config::load(&file).unwrap()), same(&filled()));
+        }
+        assert!(load_configuration(&file).notice.is_none());
     }
 }

@@ -296,8 +296,17 @@ fn ask(question: &str) -> bool {
 }
 
 /// A session with the games already scanned.
-fn scanned(json: bool) -> Session {
+/// The session every command uses; says once if a damaged settings file was set aside.
+fn new_session() -> Session {
     let session = Session::new();
+    if let Some(notice) = session.config_notice() {
+        eprintln!("{notice}");
+    }
+    session
+}
+
+fn scanned(json: bool) -> Session {
+    let session = new_session();
     let quiet = json;
     session.scan_games(&mut |p| {
         if !quiet {
@@ -461,7 +470,7 @@ fn versions(args: &Args, json: bool) -> Result<i32, Failure> {
         ),
         None => None,
     };
-    let session = Session::new();
+    let session = new_session();
     // Listing may use the network (GitHub), unless switched off in Settings.
     let _ = session.check_for_updates(false, &upscaler_core::net::CancelToken::new());
     let list = session.optiscaler_versions(channel);
@@ -669,7 +678,7 @@ fn unswap(args: &Args, json: bool) -> Result<i32, Failure> {
 fn storage(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "storage")?;
-    let session = Session::new();
+    let session = new_session();
     let list = session.storage_list();
     if json {
         print_json(&list);
@@ -689,7 +698,7 @@ fn storage(args: &Args, json: bool) -> Result<i32, Failure> {
 fn update_check(args: &Args, json: bool) -> Result<i32, Failure> {
     args.known(&[])?;
     args.need(0, "update-check")?;
-    let info = Session::new().app_update_check();
+    let info = new_session().app_update_check();
     if json {
         print_json(&info);
     } else if info.update_available {
