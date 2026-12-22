@@ -17,6 +17,7 @@ mod model;
 mod nav;
 mod page;
 mod pick;
+mod plan;
 #[cfg(feature = "screenshots")]
 mod screenshots;
 mod selfupdate;

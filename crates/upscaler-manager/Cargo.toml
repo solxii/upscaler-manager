@@ -34,5 +34,9 @@ png = { version = "0.17", optional = true }
 [features]
 screenshots = ["dep:png"]
 
+[dev-dependencies]
+# Builds the window without a display, so tests can press its buttons.
+i-slint-backend-testing = "=1.19.1"
+
 [build-dependencies]
 slint-build = "1.19"

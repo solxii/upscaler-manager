@@ -5019,6 +5019,7 @@ dependencies = [
 name = "upscaler-manager"
 version = "0.37.0"
 dependencies = [
+ "i-slint-backend-testing",
  "image",
  "png 0.17.16",
  "serde",

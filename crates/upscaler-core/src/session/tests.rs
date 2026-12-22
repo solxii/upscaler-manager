@@ -361,9 +361,17 @@ fn install_then_uninstall_round_trip() {
     assert!(!preview.game.is_empty());
 
     let mut steps = 0usize;
+    // What was last installed is out of date once something else is, and gone with it.
+    let id = s.find_game("doom").unwrap().id;
+    let record = |s: &Session| {
+        s.update_settings(|c| c.last_installs.insert(id.clone(), Default::default()));
+    };
+    record(&s);
     let report = s
         .install(&request("doom"), &mut |_| steps += 1, &CancelToken::new())
         .unwrap();
+    assert!(!s.settings().last_installs.contains_key(&id));
+    record(&s);
     assert!(report.files_installed > 0, "{report:?}");
     assert!(steps > 0);
     assert!(s.has_install("doom").unwrap());
@@ -390,6 +398,7 @@ fn install_then_uninstall_round_trip() {
     let removed = s.uninstall("doom").unwrap();
     assert!(removed.deleted > 0, "{removed:?}");
     assert!(!s.find_game("doom").unwrap().optiscaler_installed);
+    assert!(!s.settings().last_installs.contains_key(&id));
     assert!(!dir.join("OptiScaler.ini").exists());
     assert!(dir.join("game.exe").is_file());
 }

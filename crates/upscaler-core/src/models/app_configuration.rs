@@ -27,6 +27,21 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+/// The entries of `LastInstalls` that can be read. One that cannot (a later version's, or a
+/// hand edit) is dropped rather than making the whole config unreadable.
+fn readable_installs<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<BTreeMap<String, InstallRecipe>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Object(map) = v else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(map
+        .into_iter()
+        .filter_map(|(id, v)| Some((id, serde_json::from_value(v).ok()?)))
+        .collect())
+}
+
 /// Network and proxy configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
@@ -286,6 +301,14 @@ pub struct AppConfiguration {
     /// exists reads as the default. Only written when a game has a choice.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub game_recipes: BTreeMap<String, String>,
+    /// What was last installed successfully in a game (by its id), written like a recipe
+    /// with no name. An update or a reinstall keeps those choices. `OptiScalerVersion` is
+    /// left out when the game follows the newest release. Removed with OptiScaler.
+    #[serde(
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "readable_installs"
+    )]
+    pub last_installs: BTreeMap<String, InstallRecipe>,
     /// The welcome screen has been closed once.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub welcome_shown: bool,
@@ -353,6 +376,7 @@ impl Default for AppConfiguration {
             last_seen_app_version: None,
             recipes: Vec::new(),
             game_recipes: BTreeMap::new(),
+            last_installs: BTreeMap::new(),
             default_recipe: 0,
             welcome_shown: false,
             last_api_check_time: None,
@@ -668,5 +692,22 @@ mod recipe_tests {
         let text = serde_json::to_string(&r).unwrap();
         assert!(text.contains(r#""FSR4Builds":["optiscaler","extras:FSR_4.1.1b"]"#));
         assert_eq!(serde_json::from_str::<InstallRecipe>(&text).unwrap(), r);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_last_install_is_dropped_not_the_config() {
+        let c: AppConfiguration = serde_json::from_str(
+            r#"{"Language":"it","LastInstalls":{"a":{"Upscaler":"xess","Later":1},"b":{"Advanced":"x"},"c":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(c.language, "it");
+        assert_eq!(c.last_installs.keys().collect::<Vec<_>>(), ["a"]);
+        let c: AppConfiguration = serde_json::from_str(r#"{"LastInstalls":[1]}"#).unwrap();
+        assert!(c.last_installs.is_empty());
     }
 }

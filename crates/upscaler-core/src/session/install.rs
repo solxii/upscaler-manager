@@ -379,6 +379,8 @@ impl Session {
             progress(&Progress::numbered(s.text.clone(), s.n as u32, s.of as u32))
         })?;
         self.store_game(&game);
+        // What was recorded is out of date now; the window records the new choices.
+        self.forget_last_install(&game_id(&game));
         notes.extend(outcome.notes.iter().cloned());
         progress(&Progress::step("Done."));
         Ok(InstallReport {
@@ -571,6 +573,13 @@ impl Session {
         Ok(c.optipatcher_cache_path(&cached).join("OptiPatcher.asi"))
     }
 
+    /// Drops the record of what was last installed in a game.
+    fn forget_last_install(&self, game_id: &str) {
+        if self.settings().last_installs.contains_key(game_id) {
+            self.update_settings(|c| c.last_installs.remove(game_id));
+        }
+    }
+
     // -- Remove, repair ---------------------------------------------------------------
 
     /// Reverts the install: deletes what it created, puts the originals back, removes the
@@ -580,6 +589,7 @@ impl Session {
         let _op = self.begin(&game)?;
         let report = self.installer.uninstall(&mut game)?;
         self.store_game(&game);
+        self.forget_last_install(&game_id(&game));
         Ok(RemoveReport {
             game: game_id(&game),
             deleted: report.deleted,

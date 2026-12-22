@@ -1,0 +1,217 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! The window's state, driven without a display. The games are made up and unknown to the
+//! session, so an install that is started goes nowhere; what it asked for is kept for
+//! Retry, which is what these tests read.
+
+use std::sync::OnceLock;
+
+use upscaler_core::session::{GpuSource, SessionOptions};
+
+use super::*;
+
+/// One app-data folder for every test here, never the real one.
+fn data_root() {
+    static ROOT: OnceLock<()> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("um-app-tests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        upscaler_core::paths::set_root_override(Some(dir));
+    });
+}
+
+pub(super) fn game(name: &str, installed: Option<&str>) -> Game {
+    Game {
+        id: format!("test:{name}"),
+        name: name.into(),
+        short: name.to_uppercase(),
+        bg: 0,
+        fg: 0,
+        store: "Steam".into(),
+        runtime: "Steam".into(),
+        has_list: String::new(),
+        has: Vec::new(),
+        installed: installed.map(str::to_string),
+        fsr_from: String::new(),
+        anti_cheat: false,
+        anti_cheat_name: String::new(),
+        has_upscaler: true,
+        launchable: true,
+        path: "/nowhere".into(),
+    }
+}
+
+/// An app past its startup: the games listed, the releases and the device read.
+pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App) {
+    data_root();
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().expect("a window");
+    let session = Session::with_options(SessionOptions {
+        config: Some(AppConfiguration {
+            welcome_shown: true,
+            check_app_updates: false,
+            check_component_releases: false,
+            download_cover_art: false,
+            ..config
+        }),
+        github_base: Some("http://127.0.0.1:9".into()),
+        gpu: GpuSource::Fixed(None),
+        scanners: Some(Vec::new()),
+        steam_root: Some(None),
+        ..Default::default()
+    });
+    let mut app = App::with_session(&ui, session);
+    app.games = games;
+    app.target = Some("0.9.5".into());
+    app.latest_beta = Some("0.9.6-pre1".into());
+    app.latest_nightly = Some("nightly-20261218".into());
+    app.device_known = true;
+    app.rebuild_visible();
+    (ui, app)
+}
+
+pub(super) fn recipe(name: &str, version: Option<&str>) -> InstallRecipe {
+    InstallRecipe {
+        name: name.into(),
+        opti_scaler_version: version.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+/// The version the install that was just started asked for.
+fn asked(app: &App, game: usize) -> Option<String> {
+    app.retry_of[&app.games[game].id].req.version.clone()
+}
+
+/// Lets the next press start another install.
+fn finish(app: &mut App) {
+    app.busy.clear();
+    app.ops.clear();
+    app.retry_of.clear();
+}
+
+#[test]
+fn update_to_installs_the_version_it_names_on_every_route() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4"))], AppConfiguration::default());
+    // The page.
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Update to 0.9.5");
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    assert_eq!(a.retry_of["test:a"].verb, "Updating");
+    finish(&mut a);
+    // "Update and play" from the page's menu.
+    a.open_menu(0, 0);
+    a.run_menu(1);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    // The library's button and menu.
+    a.leave_screen();
+    assert_eq!(a.home_primary(0), "Update to 0.9.5");
+    a.row_action(0, false);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_menu(0, 0);
+    a.run_menu(0);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    // What is remembered of it follows the newest, so the next update moves on.
+    assert_eq!(a.retry_of["test:a"].keep.opti_scaler_version, None);
+    finish(&mut a);
+    // A batch.
+    a.checked.insert(0);
+    a.open_bulk();
+    let plan = a.bulk_plan(a.bulk.as_ref().expect("the dialog"));
+    assert_eq!(plan[0].1.version.as_deref(), Some("0.9.5"));
+}
+
+#[test]
+fn the_page_never_takes_its_version_from_the_default_recipe() {
+    let mut cfg = AppConfiguration {
+        recipes: vec![recipe("Edge", Some("nightly")), recipe("Calm", None)],
+        ..Default::default()
+    };
+    cfg.game_recipes.insert("test:a".into(), "Calm".into());
+    cfg.game_recipes.insert("test:b".into(), "Calm".into());
+    let games = vec![game("a", Some("0.9.5")), game("b", None)];
+    let (_ui, mut a) = app(games, cfg);
+    a.apply_defaults();
+    a.open_game(0);
+    a.page.dirty = true;
+    assert_eq!(a.page_primary(), "Apply changes");
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_game(1);
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 1), None, "the newest stable, not the nightly");
+}
+
+#[test]
+fn a_kept_version_stays_and_is_not_offered_past() {
+    let cfg = AppConfiguration {
+        recipes: vec![recipe("Held", Some("0.9.4"))],
+        ..Default::default()
+    };
+    let games = vec![game("at", Some("0.9.4")), game("behind", Some("0.9.3"))];
+    let (_ui, mut a) = app(games, cfg);
+    assert!(a.status_of(0) == Status::Installed);
+    assert_eq!(a.home_primary(1), "Update to 0.9.4");
+    a.row_action(1, false);
+    assert_eq!(asked(&a, 1).as_deref(), Some("0.9.4"));
+    assert_eq!(
+        a.retry_of["test:behind"]
+            .keep
+            .opti_scaler_version
+            .as_deref(),
+        Some("0.9.4")
+    );
+}
+
+#[test]
+fn reinstall_in_the_page_menu_installs() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.5"))], AppConfiguration::default());
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Play");
+    assert_eq!(a.build_menu(0, true)[0].label, "Reinstall");
+    a.open_menu(0, 0);
+    a.run_menu(0);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    assert_eq!(a.retry_of["test:a"].verb, "Reinstalling");
+}
+
+#[test]
+fn update_and_reinstall_keep_what_was_installed() {
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4"))], AppConfiguration::default());
+    let kept = InstallRecipe {
+        advanced: [("Spoof".to_string(), 1), ("Fakenvapi".to_string(), 1)].into(),
+        ..Default::default()
+    };
+    a.remember("test:a", Some(kept));
+    let spoofed = |a: &App| {
+        let r = &a.retry_of["test:a"].req;
+        r.add_fakenvapi && r.spoof == upscaler_core::session::SpoofKind::On
+    };
+    a.row_action(0, false);
+    assert!(spoofed(&a));
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.5"));
+    finish(&mut a);
+    a.open_game(0);
+    assert!(a.page_custom(), "it differs from the recipe, and says so");
+    assert!(a.page_origin().contains("last installed"));
+    a.activate(ids::GAME_MAIN);
+    assert!(spoofed(&a));
+    finish(&mut a);
+    // Reset goes to the recipe, and picking the recipe's own version changes nothing.
+    a.reset_page();
+    assert!(!a.page_custom());
+    a.page.picked = Some("0.9.5".into());
+    assert!(!a.page_custom());
+    assert_eq!(a.page_primary(), "Update to 0.9.5");
+    // Picking a recipe for the game replaces what was remembered.
+    a.open_game(0);
+    a.pick_recipe(0);
+    assert!(a.cfg.last_installs.is_empty());
+    a.leave_screen();
+    a.row_action(0, false);
+    assert!(!spoofed(&a));
+}

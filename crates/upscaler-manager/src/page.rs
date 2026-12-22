@@ -4,6 +4,7 @@
 
 use upscaler_core::components::upscaler_choice::{self, Choice};
 use upscaler_core::gpu::{GpuInfo, GpuVendor};
+use upscaler_core::models::InstallRecipe;
 use upscaler_core::session::{
     AmdDriverInfo, BackendKind, Channel, DoctorReport, DriverRef, FasterKind, GameInfo,
     IMPORTED_DLLS, InstallPreviewReport, InstallRequest, ModelKind, OPTISCALER_OWN,
@@ -108,6 +109,8 @@ pub struct Options {
     pub auto_source: usize,
     /// The OptiScaler version a quick install writes; `None` is the newest stable.
     pub default_version: Option<String>,
+    /// The choice behind it: "beta", "nightly", a kept version, or `None`.
+    pub default_spec: Option<String>,
     /// The ini profile a quick install writes: 0 is OptiScaler's own, n is `profiles[n - 1]`.
     pub default_profile: usize,
     /// The upscaler a quick install picks, by position in `upscalers`.
@@ -135,6 +138,7 @@ impl Options {
             default_source: 0,
             auto_source: 0,
             default_version: None,
+            default_spec: None,
             default_profile: 0,
             default_upscaler: 0,
             drivers: Vec::new(),
@@ -251,6 +255,7 @@ impl Options {
             default_source,
             auto_source: default_source,
             default_version: None,
+            default_spec: None,
             default_profile: 0,
             default_upscaler: 0,
             drivers,
@@ -419,8 +424,12 @@ pub struct Page {
     pub game: usize,
     pub ver_open: bool,
     pub chan: Option<Channel>,
-    /// A version the person picked; `None` keeps what is installed, or the newest stable.
+    /// A version the person picked here; `None` goes by the page's own recipe.
     pub picked: Option<String>,
+    /// What the page's recipe says about the version ("beta", "nightly", a kept version or
+    /// `None` for the newest stable), and the version that means now.
+    pub follow_spec: Option<String>,
+    pub follow: Option<String>,
     pub up: usize,
     pub src_open: bool,
     pub src: usize,
@@ -452,6 +461,8 @@ impl Page {
             ver_open: false,
             chan: None,
             picked: None,
+            follow_spec: opts.default_spec.clone(),
+            follow: opts.default_version.clone(),
             up: opts.default_upscaler,
             src_open: false,
             src: opts.default_source,
@@ -606,20 +617,68 @@ impl Page {
             .unwrap_or(0)
     }
 
-    /// The install this page would do. `installed` is the version in the game now.
+    /// The version an install from this page writes: the one picked here, the update on
+    /// offer, the one the recipe keeps to, or the one already in the game. `None` is the
+    /// newest stable.
+    pub fn version(&self, installed: Option<&str>, offer: Option<String>) -> Option<String> {
+        self.picked
+            .clone()
+            .or(offer)
+            .or_else(|| self.follow.clone())
+            .or_else(|| installed.map(str::to_string))
+    }
+
+    /// The version a repair writes: what is in the game stays.
+    pub fn repair_version(&self, installed: Option<&str>) -> Option<String> {
+        self.picked
+            .clone()
+            .or_else(|| installed.map(str::to_string))
+            .or_else(|| self.follow.clone())
+    }
+
+    /// These choices as they are remembered for a game or compared with a recipe. A version
+    /// that is just the newest stable is left out, so the next update moves forward.
+    pub fn choices(&self, opts: &Options, newest_stable: Option<&str>) -> InstallRecipe {
+        let mut r = InstallRecipe {
+            opti_scaler_version: match &self.picked {
+                Some(v) if newest_stable == Some(v.as_str()) => None,
+                Some(v) => Some(v.clone()),
+                None => self.follow_spec.clone(),
+            },
+            ..Default::default()
+        };
+        if self.omni && opts.omni_available && !self.picks.is_empty() {
+            r.fsr4_source = Some(OMNI_KEY.to_string());
+            r.fsr4_builds = Some(opts.multi_ids(&self.picks));
+        } else {
+            r.fsr4_source = (self.src != opts.auto_source)
+                .then(|| opts.sources.get(self.src).map(|s| s.kind.key()))
+                .flatten();
+        }
+        r.upscaler = (self.up != 0)
+            .then(|| opts.upscalers.get(self.up).map(|c| c.id.to_string()))
+            .flatten();
+        for (i, a) in opts.adv.iter().enumerate() {
+            let v = self.adv.get(i).copied().unwrap_or(0);
+            if a.kind == AdvKind::Profile {
+                r.profile = v.checked_sub(1).and_then(|n| opts.profiles.get(n)).cloned();
+            } else if v != 0 {
+                r.advanced.insert(format!("{:?}", a.kind), v);
+            }
+        }
+        r
+    }
+
+    /// The install this page would do, writing `version` (see [`Page::version`]).
     pub fn request(
         &self,
         game_id: &str,
-        installed: Option<&str>,
+        version: Option<String>,
         opts: &Options,
     ) -> InstallRequest {
         let mut r = InstallRequest {
             game: game_id.to_string(),
-            version: self
-                .picked
-                .clone()
-                .or_else(|| installed.map(str::to_string))
-                .or_else(|| opts.default_version.clone()),
+            version,
             upscaler: self.choice(opts).id.to_string(),
             ..Default::default()
         };
@@ -1062,7 +1121,7 @@ mod tests {
         p.adv[3] = 1; // fakenvapi
         p.adv[5] = 3; // OptiPatcher
         p.adv[6] = 1; // Handheld
-        let r = p.request("steam:1", Some("0.9.5"), &o);
+        let r = p.request("steam:1", p.version(Some("0.9.5"), None), &o);
         assert_eq!(r.version.as_deref(), Some("0.9.4"));
         assert_eq!(r.backend, BackendKind::Int8);
         assert_eq!(r.int8_version.as_deref(), Some("FSR_4.1.1b"));
@@ -1072,10 +1131,13 @@ mod tests {
         assert_eq!(r.profile.as_deref(), Some("Handheld"));
         // Nothing picked keeps what is installed.
         p.picked = None;
+        assert_eq!(p.version(Some("0.9.5"), None).as_deref(), Some("0.9.5"));
+        // An update on offer is what gets written; a repair keeps the game's version.
         assert_eq!(
-            p.request("steam:1", Some("0.9.5"), &o).version.as_deref(),
+            p.version(Some("0.9.4"), Some("0.9.5".into())).as_deref(),
             Some("0.9.5")
         );
+        assert_eq!(p.repair_version(Some("0.9.4")).as_deref(), Some("0.9.4"));
     }
 
     #[test]
