@@ -13,6 +13,32 @@ use std::path::{Path, PathBuf};
 /// Ends the name of a copy that has not been renamed into place yet.
 pub(crate) const TEMP_SUFFIX: &str = ".um-tmp";
 
+/// `base/name`, spelled as the folder already spells it where only the case differs. A
+/// Windows game (and Wine) reads `DXGI.dll` and `dxgi.dll` as one file, so writing the
+/// second beside the first on Linux would leave which of the two loads to chance.
+pub(crate) fn join_case(base: &Path, name: impl AsRef<Path>) -> PathBuf {
+    let name = name.as_ref();
+    let exact = base.join(name);
+    if fs::symlink_metadata(&exact).is_ok() {
+        return exact;
+    }
+    let Some(wanted) = name.to_str().map(str::to_lowercase) else {
+        return exact;
+    };
+    let mut matches: Vec<_> = fs::read_dir(base)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n.to_str().is_some_and(|n| n.to_lowercase() == wanted))
+        .collect();
+    matches.sort();
+    matches
+        .into_iter()
+        .next()
+        .map_or(exact, |found| base.join(found))
+}
+
 pub(crate) fn temp_path_for(dst: &Path) -> PathBuf {
     let mut name = dst.file_name().unwrap_or_default().to_os_string();
     name.push(TEMP_SUFFIX);

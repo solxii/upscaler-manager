@@ -207,7 +207,7 @@ pub enum SwapStanding {
 // ── Helpers shared with the FSR 4 route ─────────────────────────────────────
 
 fn path_of(directory: &str, file_name: &str) -> PathBuf {
-    Path::new(directory).join(file_name)
+    fsutil::join_case(Path::new(directory), file_name)
 }
 
 /// A file name with no directory part, which is all a swap may write.

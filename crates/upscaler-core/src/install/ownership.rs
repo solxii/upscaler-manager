@@ -290,7 +290,7 @@ impl Ownership {
 
     /// Whether the game folder shows that OptiScaler is in it now.
     pub(crate) fn folder_witness(&self, game_dir: &Path) -> bool {
-        is_real_file(&game_dir.join(crate::ini::INI_FILE_NAME))
+        is_real_file(&crate::ini::ini_path_in(game_dir))
             || root_files(game_dir)
                 .iter()
                 .any(|name| self.is_optiscaler_dll(&game_dir.join(name)))

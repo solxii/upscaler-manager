@@ -96,7 +96,7 @@ pub(crate) fn retire_custom_upscaler(ctx: &mut Ctx) -> Result<(), InstallError> 
     }
     ctx.touch_ini()?;
     custom_upscaler::forget_in_ini(ctx.game_dir, &name, true)
-        .map_err(|e| InstallError::io(&ctx.game_dir.join(INI_FILE_NAME), e))?;
+        .map_err(|e| InstallError::io(&crate::ini::ini_path_in(ctx.game_dir), e))?;
     remove_emptied_folders(ctx.game_dir, ctx.manifest);
     Ok(())
 }
@@ -371,6 +371,14 @@ pub(crate) fn is_swapped_build(
     swapped.at(game_dir, rel).any(|h| h.installed == sum)
 }
 
+/// `relative` with each part spelled as the game folder already spells it.
+fn spelled_in(game_dir: &Path, relative: &str) -> String {
+    join_safe(game_dir, relative)
+        .ok()
+        .and_then(|p| relative_to(game_dir, &p))
+        .unwrap_or_else(|| relative.to_string())
+}
+
 // ---------------------------------------------------------------------------------------
 // Placing a file
 // ---------------------------------------------------------------------------------------
@@ -410,6 +418,12 @@ impl Ctx<'_> {
         tag: &str,
     ) -> Result<(), InstallError> {
         let dest = join_safe(self.game_dir, relative)?;
+        // Recorded under the name the file really has.
+        let spelled = relative_to(self.game_dir, &dest);
+        let relative = spelled
+            .as_deref()
+            .filter(|s| s.replace('\\', "/") != relative.replace('\\', "/"))
+            .unwrap_or(relative);
         if !src.is_file() {
             return Err(InstallError::msg(format!(
                 "The file to install was not found: {}",
@@ -638,6 +652,7 @@ impl Ctx<'_> {
 
     /// Puts `relative` (or the directory) on the list of markers the analyzer expects.
     pub(crate) fn mark(&mut self, relative: &str) {
+        let relative = &spelled_in(self.game_dir, relative);
         if !contains_ic(&self.manifest.expected_final_markers, relative) {
             self.manifest
                 .expected_final_markers
@@ -655,7 +670,7 @@ impl Ctx<'_> {
 
     /// Remembers OptiScaler.ini before the first edit to it.
     pub(crate) fn touch_ini(&mut self) -> Result<(), InstallError> {
-        let ini = self.game_dir.join(INI_FILE_NAME);
+        let ini = crate::ini::ini_path_in(self.game_dir);
         // One this is about to create is recorded like any other new file.
         if !ini.exists() {
             track_mutation(self.manifest, INI_FILE_NAME, false, None, None);
@@ -1020,7 +1035,7 @@ impl Installer {
             .profile
             .as_ref()
             .is_some_and(|p| !p.ini_settings.is_empty());
-        let existing_ini = game_dir.join(INI_FILE_NAME);
+        let existing_ini = crate::ini::ini_path_in(&game_dir);
         let preserved = if !wants_profile && existing_ini.is_file() {
             match profiles::create_profile_from_ini(&existing_ini, "__PreservedOnReinstall", "") {
                 Ok(p) if !p.ini_settings.is_empty() => {
@@ -1118,8 +1133,9 @@ impl Installer {
                         && ctx.manifest.custom_upscaler.as_deref() != Some(old)
                     {
                         ctx.touch_ini()?;
-                        custom_upscaler::forget_in_ini(ctx.game_dir, old, false)
-                            .map_err(|e| InstallError::io(&ctx.game_dir.join(INI_FILE_NAME), e))?;
+                        custom_upscaler::forget_in_ini(ctx.game_dir, old, false).map_err(|e| {
+                            InstallError::io(&crate::ini::ini_path_in(ctx.game_dir), e)
+                        })?;
                     }
                     if prior.includes_nukem_fg && !ctx.manifest.includes_nukem_fg {
                         reset_nukem_keys(&mut ctx)?;
@@ -1304,7 +1320,7 @@ impl Installer {
             m.dropped_originals = p.dropped_originals.clone();
             m.optiscaler_was_present = p.optiscaler_was_present;
         }
-        let marker = plan.injection_dll_name.clone();
+        let marker = spelled_in(game_dir, &plan.injection_dll_name);
         if !contains_ic(&m.expected_final_markers, &marker) {
             m.expected_final_markers.push(marker);
         }
@@ -1437,7 +1453,7 @@ impl Installer {
             let keys = nukem_frame_generation_keys(&game_dir);
             for key in &keys {
                 modify_optiscaler_ini_key(&game_dir, &key.section, &key.key, &key.value)
-                    .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+                    .map_err(|e| InstallError::io(&crate::ini::ini_path_in(&game_dir), e))?;
             }
             crate::log!(
                 "[Install] Frame generation set to Nukem's: {}",
@@ -1497,14 +1513,14 @@ impl Installer {
         steps.say("Writing OptiScaler.ini");
         ctx.touch_ini()?;
         apply_forced_ini_keys(&game_dir, &plan.ini, plan.spoof)
-            .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+            .map_err(|e| InstallError::io(&crate::ini::ini_path_in(&game_dir), e))?;
         let dx12_driver = plan
             .driver_files
             .iter()
             .any(|f| f.api == amd_driver_files::AmdDriverApi::Dx12);
         if dx12_driver || !matches!(plan.fsr4, Fsr4Source::OptiScalerOwn) {
             custom_upscaler::select(&game_dir, &plan.ini.selection, custom.as_deref())
-                .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+                .map_err(|e| InstallError::io(&crate::ini::ini_path_in(&game_dir), e))?;
         }
         if custom.is_none() && plan.fsr4.build_name().is_some() && !plan.driver_files.is_empty() {
             prep.notes.push(
@@ -1614,7 +1630,7 @@ fn reset_nukem_keys(ctx: &mut Ctx) -> Result<(), InstallError> {
     let dir = ctx.game_dir;
     for key in keys {
         modify_optiscaler_ini_key(dir, "FrameGen", key, "auto")
-            .map_err(|e| InstallError::io(&dir.join(INI_FILE_NAME), e))?;
+            .map_err(|e| InstallError::io(&crate::ini::ini_path_in(dir), e))?;
         crate::log!("[Install] Nukem's frame generation is gone: [FrameGen] {key}=auto");
     }
     Ok(())

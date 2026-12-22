@@ -330,7 +330,7 @@ pub(crate) fn place_custom_dlls(
     // [Upscalers] selects the FSR upscaler in the first place; Fsr4Update only where the
     // release still has it.
     ctx.touch_ini()?;
-    let ini = ctx.game_dir.join(crate::ini::INI_FILE_NAME);
+    let ini = crate::ini::ini_path_in(ctx.game_dir);
     select_legacy_fsr4_update(ctx.game_dir).map_err(|e| InstallError::io(&ini, e))?;
     select_fsr4_upscaler(ctx.game_dir, true).map_err(|e| InstallError::io(&ini, e))?;
 
@@ -772,7 +772,7 @@ impl Installer {
             place_optipatcher(ctx, asi)?;
             ctx.touch_ini()?;
             crate::ini::modify_optiscaler_ini_key(ctx.game_dir, "Plugins", "LoadAsiPlugins", "true")
-                .map_err(|e| InstallError::io(&ctx.game_dir.join(crate::ini::INI_FILE_NAME), e))
+                .map_err(|e| InstallError::io(&crate::ini::ini_path_in(ctx.game_dir), e))
         })
     }
 }

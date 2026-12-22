@@ -569,6 +569,57 @@ fn swapping_again_after_a_game_update_undoes_to_the_updated_file() {
     assert!(kept_in_leftovers(&w, "nvngx_dlss.dll", "GAME-DLSS"));
 }
 
+// ── Names that differ only in case ──────────────────────────────────────────
+
+/// Names in `dir`, at any depth, that a Windows game would read as one.
+fn clashes(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = tree(dir).keys().map(|k| k.to_lowercase()).collect();
+    names.sort();
+    names
+        .windows(2)
+        .filter(|w| w[0] == w[1])
+        .map(|w| w[0].clone())
+        .collect()
+}
+
+fn read_case(w: &World, name: &str) -> String {
+    fs::read_to_string(w.game_dir.join(name)).unwrap_or_else(|_| "<none>".into())
+}
+
+#[test]
+fn a_game_that_spells_a_name_another_way_keeps_one_file() {
+    let w = World::new();
+    put(&w.game_dir.join("DXGI.dll"), b"GAME-DXGI");
+    put(&w.game_dir.join("LibXess.DLL"), b"GAME-XESS");
+    // The folder and the file both spelled otherwise.
+    put(&w.game_dir.join("licenses/OPTISCALER.TXT"), b"GAME-LICENSE");
+    let before = tree(&w.game_dir);
+    w.install().unwrap();
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert_eq!(read_case(&w, "DXGI.dll"), "OPTI-v1");
+    assert_eq!(read_case(&w, "LibXess.DLL"), "OPTI-XESS");
+    assert_eq!(read_case(&w, "licenses/OPTISCALER.TXT"), "license");
+    assert!(w.installer().verify(&w.game()).is_empty());
+    // Installed again, and the game still counts as installed.
+    w.install().unwrap();
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert!(w.installer().has_install(&w.game()));
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+}
+
+#[test]
+fn a_swap_writes_the_file_the_game_has_however_it_is_spelled() {
+    let w = World::new();
+    put(&w.game_dir.join("NVNGX_DLSS.DLL"), b"GAME-DLSS");
+    let before = tree(&w.game_dir);
+    w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+    assert_eq!(clashes(&w.game_dir), Vec::<String>::new());
+    assert_eq!(read_case(&w, "NVNGX_DLSS.DLL"), "NEW-DLSS");
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(tree(&w.game_dir), before);
+}
+
 // ── Read-only files ─────────────────────────────────────────────────────────
 
 fn with_read_only_originals() -> World {

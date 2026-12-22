@@ -13,9 +13,7 @@
 use super::ini_select::{resolve_upscaler_codes, upscalers_comments};
 use super::ownership;
 use crate::components::upscaler_choice::{self, UpscalerSelection};
-use crate::ini::{
-    INI_FILE_NAME, modify_optiscaler_ini_key, read_ini_value, remove_optiscaler_ini_key,
-};
+use crate::ini::{modify_optiscaler_ini_key, read_ini_value, remove_optiscaler_ini_key};
 use std::io;
 use std::path::Path;
 
@@ -152,7 +150,7 @@ pub(crate) fn select(
 /// Takes a retired custom upscaler out of the settings. A key that still names it goes to
 /// `fallback`, or `auto`.
 pub(crate) fn forget_in_ini(game_dir: &Path, name: &str, fallback: bool) -> io::Result<()> {
-    if !game_dir.join(INI_FILE_NAME).is_file() {
+    if !crate::ini::ini_path_in(game_dir).is_file() {
         return Ok(());
     }
     let ffx = upscaler_choice::for_id(upscaler_choice::FIDELITYFX_ID)
