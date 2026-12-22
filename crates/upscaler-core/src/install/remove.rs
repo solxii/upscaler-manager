@@ -134,6 +134,12 @@ fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut Un
     for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let Ok(kind) = e.file_type() else { continue };
         let inner = format!("{rel}/{}", e.file_name().to_string_lossy());
+        // What the record names is already gone; other folders in `custom/` are the
+        // player's own upscalers.
+        if kind.is_dir() && rel.eq_ignore_ascii_case("OptiScaler/custom") {
+            crate::log!("[Uninstall] Left the custom upscaler folder '{inner}' alone");
+            continue;
+        }
         if kind.is_dir() {
             clear_own_folder(own, game_dir, &inner, report);
         } else if kind.is_file() {
@@ -815,6 +821,7 @@ impl Installer {
         game.is_optiscaler_installed = false;
         game.optiscaler_version = None;
         game.fsr4_extra_version = None;
+        game.fsr4_shader_build = None;
         game.custom_fsr4_dll_version = None;
         game.custom_fsr_sdk_version = None;
         self.reanalyze(game);

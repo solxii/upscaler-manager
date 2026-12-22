@@ -89,6 +89,9 @@ pub struct InstallationManifest {
     /// files may be its own even where the records call them the game's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub optiscaler_was_present: bool,
+    /// The custom upscaler folder this install made for the FSR 4 build, by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_upscaler: Option<String>,
 }
 
 impl Default for InstallationManifest {
@@ -126,6 +129,7 @@ impl Default for InstallationManifest {
             release_files: Vec::new(),
             dropped_originals: Vec::new(),
             optiscaler_was_present: false,
+            custom_upscaler: None,
         }
     }
 }

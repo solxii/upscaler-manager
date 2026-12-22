@@ -478,5 +478,13 @@ pub(crate) fn candidate_files(game_dir: &Path) -> Vec<String> {
             walk_into(&game_dir.join(&name), &name, &mut out);
         }
     }
+    out.retain(|rel| !in_custom_upscalers(rel));
     out
+}
+
+/// Custom upscalers are folders a player makes too: only what a record names is ours.
+pub(crate) fn in_custom_upscalers(rel: &str) -> bool {
+    rel.replace('\\', "/")
+        .to_lowercase()
+        .starts_with("optiscaler/custom/")
 }

@@ -70,7 +70,7 @@ fn decode(bytes: &[u8]) -> String {
 
 /// The `;` comment lines of `[Upscalers]`, which are what documents the codes. `None`
 /// when there is no ini or it cannot be read.
-fn upscalers_comments(game_dir: &Path, tag: &str) -> Option<Vec<String>> {
+pub(crate) fn upscalers_comments(game_dir: &Path, tag: &str) -> Option<Vec<String>> {
     let path = game_dir.join(INI_FILE_NAME);
     if !path.is_file() {
         return None;

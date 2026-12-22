@@ -52,6 +52,7 @@
 //!   OptiScaler's.
 
 mod addons;
+pub(crate) mod custom_upscaler;
 mod engine;
 mod host;
 pub mod ini_select;

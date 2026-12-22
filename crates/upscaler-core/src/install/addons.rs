@@ -5,6 +5,8 @@
 //! `InstallUserDllSet`, `CopyFileIntoTrackedInstall` and `InstallTrackedFile` of
 //! Services/GameInstallationService.cs and the placement half of Services/ManagerService.cs.
 
+use super::custom_upscaler;
+use super::engine::retire_custom_upscaler;
 use super::engine::{Ctx, Fsr4Source, contains_ic, eq_ic, inside_game};
 use super::ini_select::{
     library_default_from_folder, library_directory_in, plugins_directory_in, select_fsr4_upscaler,
@@ -168,6 +170,7 @@ pub(crate) fn place_backend(
     game: &mut Game,
     source: &Fsr4Source,
     omni: &[PreparedOmni],
+    custom: Option<&str>,
     progress: &mut dyn FnMut(&str),
     notes: &mut Vec<String>,
 ) -> Result<Option<String>, InstallError> {
@@ -180,11 +183,11 @@ pub(crate) fn place_backend(
         }
         Fsr4Source::Int8Community { dll, version } => {
             progress(&format!("Installing FSR 4 INT8 {version}…"));
-            place_int8(ctx, game, dll, version).map(Some)
+            place_int8(ctx, game, dll, version, custom).map(Some)
         }
-        Fsr4Source::FasterShaders { dll } => {
+        Fsr4Source::FasterShaders { dll, .. } => {
             progress("Installing faster FSR 4.1.1…");
-            place_faster(ctx, game, dll)?;
+            place_faster(ctx, game, dll, custom)?;
             Ok(None)
         }
         Fsr4Source::Omniloader { .. } => {
@@ -349,6 +352,7 @@ pub(crate) fn place_int8(
     game: &mut Game,
     dll: &Path,
     version: &str,
+    custom: Option<&str>,
 ) -> Result<String, InstallError> {
     if !dll.is_file() {
         return Err(InstallError::msg(
@@ -361,6 +365,8 @@ pub(crate) fn place_int8(
         .unwrap_or_default();
     let target = if amd_driver_files::api_of(&name).is_some() {
         library_directory_in(ctx.game_dir, &ctx.library).join(&name)
+    } else if let Some(custom) = custom {
+        custom_path(ctx, custom)
     } else {
         upscaler_path_in(ctx.game_dir, &ctx.library)
     };
@@ -373,8 +379,30 @@ pub(crate) fn place_int8(
     Ok(name)
 }
 
+/// Where the upscaler of the custom upscaler `name` goes.
+fn custom_path(ctx: &Ctx, name: &str) -> PathBuf {
+    library_directory_in(ctx.game_dir, &ctx.library)
+        .join(custom_upscaler::ROOT)
+        .join(name)
+        .join("ffx")
+        .join(UPSCALER)
+}
+
 /// The faster FSR 4.1.1 build over the upscaler OptiScaler loads, tracked.
-pub(crate) fn place_faster(ctx: &mut Ctx, game: &Game, dll: &Path) -> Result<(), InstallError> {
+pub(crate) fn place_faster(
+    ctx: &mut Ctx,
+    game: &Game,
+    dll: &Path,
+    custom: Option<&str>,
+) -> Result<(), InstallError> {
+    if let Some(custom) = custom {
+        let target = custom_path(ctx, custom);
+        let rel = ctx.rel(&target)?;
+        ctx.place(&rel, dll, false, "FasterFsr4")?;
+        ctx.mark(&rel);
+        crate::log!("[FasterFsr4] Installed at {}", target.display());
+        return Ok(());
+    }
     let target = upscaler_path_in(ctx.game_dir, &ctx.library);
     // why not the release's fault: the release was checked before anything was written.
     // What is missing here is the file at the place OptiScaler is set to load it from.
@@ -663,6 +691,7 @@ impl Installer {
     ) -> Result<(), InstallError> {
         let mut updated = game.clone();
         self.with_tracked(game, override_game_dir, |ctx| {
+            retire_custom_upscaler(ctx)?;
             place_custom_dlls(ctx, &mut updated, package_dir, inject_names, version_label)
         })?;
         *game = updated;
@@ -678,7 +707,8 @@ impl Installer {
     ) -> Result<String, InstallError> {
         let mut updated = game.clone();
         let name = self.with_tracked(game, None, |ctx| {
-            place_int8(ctx, &mut updated, dll, version)
+            retire_custom_upscaler(ctx)?;
+            place_int8(ctx, &mut updated, dll, version, None)
         })?;
         *game = updated;
         Ok(name)
@@ -686,7 +716,10 @@ impl Installer {
 
     /// Replaces OptiScaler's upscaler with the faster FSR 4.1.1 build (GPU check is the caller's).
     pub fn install_faster_fsr4(&self, game: &Game, dll: &Path) -> Result<(), InstallError> {
-        self.with_tracked(game, None, |ctx| place_faster(ctx, game, dll))
+        self.with_tracked(game, None, |ctx| {
+            retire_custom_upscaler(ctx)?;
+            place_faster(ctx, game, dll, None)
+        })
     }
 
     /// Puts the omniloader and `builds` in an installed game. Returns notes about builds

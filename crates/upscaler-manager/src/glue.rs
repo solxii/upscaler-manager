@@ -112,6 +112,8 @@ pub fn game_from_core(g: &CoreGame) -> Game {
             "{v} \u{B7} {}",
             upscaler_core::components::extras_builds::REPO_NAME
         )
+    } else if let Some(v) = &g.fsr4_shader_build {
+        format!("{v} \u{B7} community shader overrides")
     } else {
         upscaler_core::session::OPTISCALER_OWN.to_string()
     };

@@ -875,7 +875,10 @@ fn a_release_without_the_upscaler_refuses_the_faster_build_before_anything_is_wr
     let faster = fx.root.join("faster.dll");
     put(&faster, &pe("4.1.1.2740"));
     let mut plan = fx.plan();
-    plan.fsr4 = Fsr4Source::FasterShaders { dll: faster };
+    plan.fsr4 = Fsr4Source::FasterShaders {
+        dll: faster,
+        name: "4.1.2-exact-r2-cyboman".into(),
+    };
     let mut game = fx.game();
     fx.install(&mut game, &plan).unwrap_err();
     assert!(!fx.game_dir.join("OptiScaler.ini").exists());

@@ -3,6 +3,7 @@
 //! composition `ManagerService.InstallAsync` did around it, as one transaction.
 
 use super::addons::{self, PreparedOmni};
+use super::custom_upscaler;
 use super::ini_select::{
     library_directory_in, nukem_frame_generation_keys, select_legacy_fsr4_update, select_upscaler,
 };
@@ -44,10 +45,58 @@ pub enum Fsr4Source {
     /// A community INT8 build, installed under the name its release ships.
     Int8Community { dll: PathBuf, version: String },
     /// The faster FSR 4.1.1 build (already downloaded and checked), replacing the upscaler
-    /// OptiScaler loads. The GPU check ([`faster::refusal_for`]) is the caller's.
-    FasterShaders { dll: PathBuf },
+    /// OptiScaler loads. The GPU check ([`faster::refusal_for`]) is the caller's. `name`
+    /// is what the project calls it.
+    FasterShaders { dll: PathBuf, name: String },
     /// Several builds behind the omniloader, switchable in the overlay.
     Omniloader { builds: Vec<OmniBuildInput> },
+}
+
+impl Fsr4Source {
+    /// What upstream calls this build, for those that are one upscaler DLL of their own.
+    /// An INT8 build named like AMD's driver file is not: OptiScaler loads that by name.
+    fn build_name(&self) -> Option<&str> {
+        match self {
+            Self::FasterShaders { name, .. } => Some(name),
+            Self::Int8Community { dll, version } => {
+                let file = dll.file_name()?.to_string_lossy().into_owned();
+                amd_driver_files::api_of(&file)
+                    .is_none()
+                    .then_some(version.as_str())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Takes our custom upscaler out of an installed game, when another source takes its
+/// place without a reinstall.
+pub(crate) fn retire_custom_upscaler(ctx: &mut Ctx) -> Result<(), InstallError> {
+    let Some(name) = ctx.manifest.custom_upscaler.take() else {
+        return Ok(());
+    };
+    let ours: Vec<String> = ctx
+        .manifest
+        .files_created
+        .iter()
+        .map(|r| r.relative_path.clone())
+        .filter(|r| custom_upscaler::is_inside(r, &ctx.library, &name))
+        .collect();
+    for rel in ours {
+        let path = join_safe(ctx.game_dir, &rel)?;
+        if is_real_file(&path) {
+            if ctx.own.keep_copy(&rel, &path) {
+                ctx.keep(&rel, &path)?;
+            }
+            ctx.txn.remove(&path)?;
+        }
+        forget(ctx.manifest, &rel);
+    }
+    ctx.touch_ini()?;
+    custom_upscaler::forget_in_ini(ctx.game_dir, &name, true)
+        .map_err(|e| InstallError::io(&ctx.game_dir.join(INI_FILE_NAME), e))?;
+    remove_emptied_folders(ctx.game_dir, ctx.manifest);
+    Ok(())
 }
 
 /// The ini keys the Manager owns. Applied last, so they win over whatever a backend set.
@@ -687,7 +736,7 @@ fn preflight(game: &Game, plan: &InstallPlan) -> Result<Prepared, InstallError> 
                 ));
             }
         }
-        Fsr4Source::FasterShaders { dll } => {
+        Fsr4Source::FasterShaders { dll, .. } => {
             if !dll.is_file() {
                 return Err(InstallError::msg("The faster FSR 4 build is missing."));
             }
@@ -886,6 +935,12 @@ impl Installer {
         let own = Ownership::new(&caches);
 
         let mut manifest = self.start_manifest(&game_dir, plan, prior.as_ref());
+        // Each install says anew where its FSR 4 comes from.
+        manifest.includes_extras = false;
+        manifest.extras_version = None;
+        manifest.includes_custom_fsr_sdk = false;
+        manifest.custom_fsr_sdk_version = None;
+        let previous_custom = prior.as_ref().and_then(|p| p.custom_upscaler.clone());
         // Old backups of OptiScaler's own files are not carried forward. Only the manifest
         // changes now: the copies go once the update has committed.
         let files_dir = self.store.files_dir(&store_key);
@@ -930,6 +985,7 @@ impl Installer {
                 &mut prep,
                 preserved,
                 prior.is_some(),
+                previous_custom.as_deref(),
                 progress,
             );
             let retired = installed.and_then(|()| match &prior {
@@ -939,6 +995,13 @@ impl Installer {
                         files: previous_release_files(prior),
                     };
                     let retired = retire_previous_release(&mut ctx, prior, &previous)?;
+                    if let Some(old) = prior.custom_upscaler.as_deref()
+                        && ctx.manifest.custom_upscaler.as_deref() != Some(old)
+                    {
+                        ctx.touch_ini()?;
+                        custom_upscaler::forget_in_ini(ctx.game_dir, old, false)
+                            .map_err(|e| InstallError::io(&ctx.game_dir.join(INI_FILE_NAME), e))?;
+                    }
                     if prior.includes_nukem_fg && !ctx.manifest.includes_nukem_fg {
                         reset_nukem_keys(&mut ctx)?;
                     }
@@ -1020,6 +1083,16 @@ impl Installer {
         }
 
         game.is_optiscaler_installed = true;
+        if !matches!(plan.fsr4, Fsr4Source::Int8Community { .. }) {
+            game.fsr4_extra_version = None;
+        }
+        if !matches!(plan.fsr4, Fsr4Source::CustomDlls { .. }) {
+            game.custom_fsr_sdk_version = None;
+        }
+        game.fsr4_shader_build = match &plan.fsr4 {
+            Fsr4Source::FasterShaders { name, .. } => Some(name.clone()),
+            _ => None,
+        };
         if let Some(v) = plan.optiscaler_version.as_deref().filter(|v| !v.is_empty()) {
             game.optiscaler_version = Some(v.to_string());
         }
@@ -1115,6 +1188,7 @@ impl Installer {
         prep: &mut Prepared,
         preserved: Option<OptiScalerProfile>,
         is_update: bool,
+        previous_custom: Option<&str>,
         progress: &mut dyn FnMut(&InstallStep),
     ) -> Result<(), InstallError> {
         let game_dir = ctx.game_dir.to_path_buf();
@@ -1243,12 +1317,27 @@ impl Installer {
         }
 
         // The FSR 4 source.
+        // Where the release loads custom upscalers, the build goes there under its own
+        // name, beside OptiScaler's upscaler and not over it.
+        let custom = plan
+            .fsr4
+            .build_name()
+            .filter(|_| custom_upscaler::supported(&plan.release_dir))
+            .map(|label| {
+                custom_upscaler::free_name(
+                    &library_directory_in(&game_dir, &ctx.library),
+                    custom_upscaler::name_for(label),
+                    previous_custom,
+                )
+            });
+        ctx.manifest.custom_upscaler = custom.clone();
         ctx.checkpoint();
         let backend_name = addons::place_backend(
             ctx,
             game,
             &plan.fsr4,
             &prep.omni,
+            custom.as_deref(),
             &mut |m| steps.say(m.trim_end_matches('\u{2026}')),
             &mut prep.notes,
         )?;
@@ -1275,6 +1364,19 @@ impl Installer {
         ctx.touch_ini()?;
         apply_forced_ini_keys(&game_dir, &plan.ini, plan.spoof)
             .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+        let dx12_driver = plan
+            .driver_files
+            .iter()
+            .any(|f| f.api == amd_driver_files::AmdDriverApi::Dx12);
+        if dx12_driver || !matches!(plan.fsr4, Fsr4Source::OptiScalerOwn) {
+            custom_upscaler::select(&game_dir, &plan.ini.selection, custom.as_deref())
+                .map_err(|e| InstallError::io(&game_dir.join(INI_FILE_NAME), e))?;
+        }
+        if custom.is_none() && plan.fsr4.build_name().is_some() && !plan.driver_files.is_empty() {
+            prep.notes.push(
+                "On this OptiScaler version your AMD driver file may take precedence over the FSR 4 build you chose.".into(),
+            );
+        }
         Ok(())
     }
 }
@@ -1450,6 +1552,13 @@ fn retire_previous_release(
         moved_library && under.is_some_and(is_library_add_on)
     };
 
+    let old_custom = |rel: &str| {
+        prior
+            .custom_upscaler
+            .as_deref()
+            .is_some_and(|name| custom_upscaler::is_inside(rel, &previous.library, name))
+    };
+
     let mut tracked: Vec<String> = Vec::new();
     for r in ctx
         .manifest
@@ -1460,7 +1569,7 @@ fn retire_previous_release(
         let rel = &r.relative_path;
         if !tracked.iter().any(|t| same_rel(t, rel))
             && !ctx.placed.iter().any(|p| same_rel(p, rel))
-            && (was_release(rel) || unread(rel))
+            && (was_release(rel) || unread(rel) || old_custom(rel))
         {
             tracked.push(rel.clone());
         }

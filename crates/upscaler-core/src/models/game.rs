@@ -141,6 +141,9 @@ pub struct Game {
     pub anti_cheat: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fsr4_extra_version: Option<String>,
+    /// The community shader override build installed here, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fsr4_shader_build: Option<String>,
     /// Label of the user-imported custom amdxcffx64.dll installed here, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_fsr4_dll_version: Option<String>,

@@ -309,6 +309,11 @@ pub struct InstallPreviewRequest<'a> {
     pub legacy_fsr4_update_key: bool,
     /// The keys that turn Nukem's on for the release being installed.
     pub nukem_keys: &'a [IniKeyChange],
+    /// An FSR 4 build was picked (a source other than OptiScaler's own, or a DirectX 12
+    /// driver file), so "auto" means that build.
+    pub fsr_build: bool,
+    /// The custom upscaler name the build is installed under, on releases that load them.
+    pub custom_upscaler: Option<&'a str>,
     /// Which faster FSR 4 build (for the faster-shaders backend).
     pub faster_kind: FasterFsr4Kind,
     /// For the omniloader: the builds it hosts, already described by the caller.
@@ -370,6 +375,16 @@ pub fn build_install_preview(req: &InstallPreviewRequest<'_>) -> InstallPreview 
         ));
     }
 
+    // A build under its own name sits beside OptiScaler's upscaler, not over it.
+    if let Some(name) = req.custom_upscaler {
+        let dll = fsr4_shader_overrides::DLL_NAME;
+        preview.files.retain(|f| !f.starts_with(dll));
+        preview.files.push(dll.to_string());
+        preview.files.push(format!(
+            "custom/{name}/ffx/{dll}  (the FSR 4 build you chose)"
+        ));
+    }
+
     // The omniloader takes the upscaler's name; the builds it loads are listed by the
     // caller, which is the one that knows where each comes from.
     if req.backend == Fsr4Backend::Omniloader
@@ -425,6 +440,34 @@ pub fn build_install_preview(req: &InstallPreviewRequest<'_>) -> InstallPreview 
                 index.to_string()
             },
         ));
+    }
+
+    // The build runs: see `install::custom_upscaler::select`.
+    if req.fsr_build {
+        let runs = req.selection.is_auto() || req.selection.is_fidelity_fx();
+        if let Some(name) = req.custom_upscaler {
+            if runs {
+                for key in keys
+                    .iter_mut()
+                    .filter(|k| k.key == "Dx12Upscaler" || k.key == "Dx11Upscaler")
+                {
+                    key.value = name.to_string();
+                }
+            }
+            keys.push(IniKeyChange::new(name, "UpscalerIndex", "0"));
+        } else if runs {
+            let fsr = UpscalerSelection::newest_fsr();
+            for (key, api) in [
+                ("Dx12Upscaler", UpscalerApi::Dx12),
+                ("Dx11Upscaler", UpscalerApi::Dx11),
+            ] {
+                if let Some(entry) = keys.iter_mut().find(|k| k.key == key) {
+                    entry.value = describe_code(&fsr, api);
+                }
+            }
+            keys.retain(|k| k.key != "UpscalerIndex");
+            keys.push(IniKeyChange::new("FSR", "UpscalerIndex", "0"));
+        }
     }
 
     keys.extend(req.fsr4_keys.iter().cloned());
@@ -868,5 +911,36 @@ mod tests {
             ..req(Fsr4Backend::Default)
         });
         assert!(p.files.contains(&extra[0]));
+    }
+
+    #[test]
+    fn a_picked_build_is_previewed_as_the_install_writes_it() {
+        let of = |selection, custom| {
+            build_install_preview(&InstallPreviewRequest {
+                selection,
+                fsr_build: true,
+                custom_upscaler: custom,
+                ..req(Fsr4Backend::FasterShaders)
+            })
+        };
+        let nightly = of(UpscalerSelection::auto(), Some("build"));
+        assert_eq!(value_of(&nightly, "Upscalers", "Dx12Upscaler"), "build");
+        assert_eq!(value_of(&nightly, "Upscalers", "Dx11Upscaler"), "build");
+        assert_eq!(value_of(&nightly, "Upscalers", "VulkanUpscaler"), "auto");
+        assert_eq!(value_of(&nightly, "build", "UpscalerIndex"), "0");
+        assert!(
+            nightly
+                .files
+                .iter()
+                .any(|f| f.starts_with("custom/build/ffx/"))
+        );
+
+        let older = of(UpscalerSelection::auto(), None);
+        assert_ne!(value_of(&older, "Upscalers", "Dx12Upscaler"), "auto");
+        assert_eq!(value_of(&older, "Upscalers", "VulkanUpscaler"), "auto");
+        assert_eq!(value_of(&older, "FSR", "UpscalerIndex"), "0");
+
+        let xess = of(UpscalerSelection::new("xess", None), Some("build"));
+        assert!(value_of(&xess, "Upscalers", "Dx12Upscaler").starts_with("xess"));
     }
 }

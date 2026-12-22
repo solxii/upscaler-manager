@@ -12,10 +12,12 @@
 use super::types::*;
 use super::{CancelToken, Result, Session, SessionError};
 use crate::components::fsr4::{self, Fsr4IniSchema};
+use crate::components::fsr4_shader_overrides as faster;
 use crate::components::registry::{self, DEFAULT_INJECTION_DLL, InstallPreviewRequest};
 use crate::components::upscaler_choice::{self, UpscalerSelection};
 use crate::components::{SpoofMethod, amd_driver_files};
 use crate::ini;
+use crate::install::custom_upscaler;
 use crate::install::ini_select::nukem_frame_generation_keys;
 use crate::install::{DriverFileInput, ForcedIni, Fsr4Source, InstallPlan};
 use crate::manage::AmdDriverFile;
@@ -213,6 +215,11 @@ impl Session {
         let fsr4_keys = self.fsr4_ini_keys(request, &release_cache);
         let nukem_keys = nukem_frame_generation_keys(&release_cache);
         let spoof: SpoofMethod = request.spoof.into();
+        let custom = self.preview_custom_upscaler(request, &release_cache);
+        let fsr_build = request.backend != BackendKind::Default
+            || drivers
+                .iter()
+                .any(|f| f.api == amd_driver_files::AmdDriverApi::Dx12);
         let preview = registry::build_install_preview(&InstallPreviewRequest {
             backend: request.backend.into(),
             selection: Self::selection(request),
@@ -228,6 +235,8 @@ impl Session {
             nukem_keys: &nukem_keys,
             faster_kind: request.faster_kind.into(),
             omni_files: &omni_lines,
+            fsr_build,
+            custom_upscaler: custom.as_deref(),
             extra_files: &driver_lines,
         });
 
@@ -382,6 +391,49 @@ impl Session {
         })
     }
 
+    /// The custom upscaler name an install of `request` would give its FSR 4 build, or
+    /// `None` when the build goes over OptiScaler's upscaler or there is no build.
+    fn preview_custom_upscaler(
+        &self,
+        request: &InstallRequest,
+        release_dir: &Path,
+    ) -> Option<String> {
+        if !custom_upscaler::supported(release_dir) {
+            return None;
+        }
+        let label = match request.backend {
+            BackendKind::Faster => {
+                faster::overlay_label(self.gpu_generation(), request.faster_kind.into())
+            }
+            BackendKind::Int8 => {
+                let version = self.int8_version(request)?;
+                let driver_named = self
+                    .omni_source_if_cached(&format!("extras:{version}"))
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .is_some_and(|n| amd_driver_files::api_of(&n).is_some());
+                if driver_named {
+                    return None;
+                }
+                version
+            }
+            _ => return None,
+        };
+        Some(custom_upscaler::name_for(&label))
+    }
+
+    /// The INT8 build `request` means: the one it names, else the newest known.
+    fn int8_version(&self, request: &InstallRequest) -> Option<String> {
+        request
+            .int8_version
+            .clone()
+            .or_else(|| {
+                self.components()
+                    .latest_extras_version()
+                    .map(str::to_string)
+            })
+            .or_else(|| self.int8_releases().first().map(|(v, _)| v.clone()))
+    }
+
     /// Where the FSR 4 files come from, fetched and checked.
     fn prepare_fsr4_source(
         &self,
@@ -417,20 +469,11 @@ impl Session {
                 }
             }
             BackendKind::Int8 => {
-                let version = request
-                    .int8_version
-                    .clone()
-                    .or_else(|| {
-                        self.components()
-                            .latest_extras_version()
-                            .map(str::to_string)
-                    })
-                    .or_else(|| self.int8_releases().first().map(|(v, _)| v.clone()))
-                    .ok_or_else(|| {
-                        SessionError::msg(
-                            "Could not determine an INT8 community build version from source.",
-                        )
-                    })?;
+                let version = self.int8_version(request).ok_or_else(|| {
+                    SessionError::msg(
+                        "Could not determine an INT8 community build version from source.",
+                    )
+                })?;
                 let dll = self.download_extras(&version, progress, cancel)?;
                 if !dll.is_file() {
                     return Err(SessionError::msg(
@@ -440,6 +483,7 @@ impl Session {
                 Fsr4Source::Int8Community { dll, version }
             }
             BackendKind::Faster => Fsr4Source::FasterShaders {
+                name: faster::overlay_label(self.gpu_generation(), request.faster_kind.into()),
                 dll: self.prepare_faster(
                     release_dir,
                     request.faster_kind.into(),

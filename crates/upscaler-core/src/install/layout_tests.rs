@@ -25,6 +25,7 @@ FGInput=auto
 FGNvngxReplacement=auto
 ";
 
+const BUILD: &str = "4.1.2l-lossy-r2-cyboman";
 const UPSCALER: &str = "amd_fidelityfx_upscaler_dx12.dll";
 const LIBRARIES: &[&str] = &[
     UPSCALER,
@@ -166,7 +167,10 @@ impl Fx {
         let path = self.root.join("community").join(UPSCALER);
         put(&path, &community());
         let mut p = self.plan(version);
-        p.fsr4 = Fsr4Source::FasterShaders { dll: path };
+        p.fsr4 = Fsr4Source::FasterShaders {
+            dll: path,
+            name: BUILD.into(),
+        };
         p
     }
 
@@ -809,4 +813,228 @@ fn frame_generation_the_player_changed_survives_nukems_retirement() {
     fx.install(&mut game, &fx.plan("nightly"));
     assert_eq!(frame_gen(&fx, "FGInput").as_deref(), Some("fsrfg"));
     assert_eq!(frame_gen(&fx, "Enabled").as_deref(), Some("true"));
+}
+
+// -- The FSR 4 build the player picked ------------------------------------------------
+
+const CUSTOM_INI: &str = "[Upscalers]
+; fsr22 | xess_12 | ffx_12 | dlss, or the name of a custom upscaler
+Dx11Upscaler=auto
+; xess | fsr21 | fsr22 | ffx | dlss
+; or the name of a custom upscaler: a folder in the 'custom' folder
+Dx12Upscaler=auto
+VulkanUpscaler=auto
+[FSR]
+UpscalerIndex=auto
+";
+
+/// The nightly the way it documents custom upscalers; 0.9.5 stays as it was.
+fn with_custom_upscalers() -> Fx {
+    let fx = Fx::new();
+    put(
+        &release_dir("nightly").join("OptiScaler.ini"),
+        CUSTOM_INI.as_bytes(),
+    );
+    fx
+}
+
+fn custom_dll(name: &str) -> String {
+    format!("OptiScaler/custom/{name}/ffx/{UPSCALER}")
+}
+
+fn ini(fx: &Fx, section: &str, key: &str) -> Option<String> {
+    crate::ini::read_ini_value(&fx.game_dir, section, key)
+}
+
+/// What the player's INT8 choice hands the installer.
+fn int8(fx: &Fx, file: &str, tag: &str) -> Fsr4Source {
+    let dll = fx.root.join("extras").join(tag).join(file);
+    put(&dll, &community());
+    Fsr4Source::Int8Community {
+        dll,
+        version: tag.into(),
+    }
+}
+
+#[test]
+fn the_build_runs_under_its_own_name_where_custom_upscalers_load() {
+    let fx = with_custom_upscalers();
+    let mut game = fx.game();
+    for (source, name) in [
+        (fx.community_plan("nightly").fsr4, BUILD),
+        (int8(&fx, UPSCALER, "4.1.1-int8"), "4.1.1-int8"),
+    ] {
+        let mut plan = fx.plan("nightly");
+        plan.fsr4 = source;
+        fx.install(&mut game, &plan);
+        assert_eq!(fx.read(&custom_dll(name)), Some(community()), "{name}");
+        // OptiScaler's own upscaler stays.
+        assert_eq!(
+            fx.read(&format!("OptiScaler/{UPSCALER}")),
+            Some(lib("nightly", UPSCALER))
+        );
+        for key in ["Dx12Upscaler", "Dx11Upscaler"] {
+            assert_eq!(ini(&fx, "Upscalers", key).as_deref(), Some(name), "{key}");
+        }
+        assert_eq!(ini(&fx, "Upscalers", "VulkanUpscaler"), None);
+        assert_eq!(ini(&fx, name, "UpscalerIndex").as_deref(), Some("0"));
+        assert!(fx.installer.verify(&game).is_empty());
+    }
+    // The second source retired the first, files and settings.
+    assert!(!fx.exists(&format!("OptiScaler/custom/{BUILD}")));
+    assert_eq!(ini(&fx, BUILD, "UpscalerIndex"), None);
+    assert_eq!(game.fsr4_shader_build, None);
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe"]);
+}
+
+#[test]
+fn an_explicit_upscaler_is_kept_and_auto_or_fsr_mean_the_build() {
+    use crate::components::upscaler_choice::UpscalerSelection;
+    for (choice, custom, regular) in [
+        ("auto", BUILD, "fsr31"),
+        ("ffx", BUILD, "fsr31"),
+        ("xess", "xess", "xess"),
+    ] {
+        for version in ["nightly", "0.9.5"] {
+            let fx = with_custom_upscalers();
+            // The older release, as it spells the FidelityFX codes.
+            put(
+                &release_dir("0.9.5").join("OptiScaler.ini"),
+                INI.replace("ffx", "fsr31").as_bytes(),
+            );
+            let mut plan = fx.community_plan(version);
+            plan.ini.selection = UpscalerSelection::new(choice, None);
+            let mut game = fx.game();
+            fx.install(&mut game, &plan);
+            let expected = match (version, choice) {
+                ("nightly", _) => custom,
+                (_, _) => regular,
+            };
+            assert_eq!(
+                ini(&fx, "Upscalers", "Dx12Upscaler").as_deref(),
+                Some(expected),
+                "{version} {choice}"
+            );
+            if version == "0.9.5" {
+                let index = (choice != "xess").then_some("0");
+                assert_eq!(ini(&fx, "FSR", "UpscalerIndex").as_deref(), index);
+                assert_eq!(fx.read(UPSCALER), Some(community()));
+                assert!(!fx.exists("custom"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_saved_provider_index_is_put_back_to_the_build() {
+    for version in ["nightly", "0.9.5"] {
+        let fx = with_custom_upscalers();
+        let mut game = fx.game();
+        fx.install(&mut game, &fx.community_plan(version));
+        let section = if version == "nightly" { BUILD } else { "FSR" };
+        crate::ini::modify_optiscaler_ini_key(&fx.game_dir, section, "UpscalerIndex", "1").unwrap();
+        fx.install(&mut game, &fx.community_plan(version));
+        assert_eq!(
+            ini(&fx, section, "UpscalerIndex").as_deref(),
+            Some("0"),
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn switching_source_and_back_leaves_the_players_custom_folders_alone() {
+    let fx = with_custom_upscalers();
+    let mine = "OptiScaler/custom/mine/ffx/mine.dll";
+    let same_name = format!("OptiScaler/custom/{BUILD}/ffx/notes.txt");
+    put(&fx.game_dir.join(mine), b"the player's upscaler");
+    put(&fx.game_dir.join(&same_name), b"the player's folder");
+    let mut game = fx.game();
+    let ours = custom_dll(&format!("{BUILD}-2"));
+
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    assert!(fx.exists(&ours));
+    fx.install(&mut game, &fx.plan("nightly"));
+    assert!(!fx.exists(&ours));
+    assert_eq!(ini(&fx, "Upscalers", "Dx12Upscaler"), None);
+    assert_eq!(ini(&fx, &format!("{BUILD}-2"), "UpscalerIndex"), None);
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    assert!(fx.exists(&ours));
+    // A release without custom upscalers takes ours with it.
+    fx.install(&mut game, &fx.community_plan("0.9.5"));
+    assert!(!fx.exists(&ours));
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    fx.remove(&mut game);
+    assert_eq!(fx.names(), ["Game.exe", same_name.as_str(), mine]);
+}
+
+#[test]
+fn a_failed_update_to_a_custom_build_puts_everything_back() {
+    let fx = with_custom_upscalers();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    put(&fx.game_dir.join("OptiScaler/plugins"), b"in the way");
+    let before = tree(&fx.game_dir);
+    let asi = fx.root.join("OptiPatcher.asi");
+    put(&asi, b"asi");
+    let mut plan = fx.plan("nightly");
+    plan.fsr4 = int8(&fx, UPSCALER, "4.1.1-int8");
+    plan.spoof = SpoofMethod::OptiPatcher;
+    plan.optipatcher_asi = Some(asi);
+    fx.installer
+        .install(&mut game, &plan, &mut |_| {})
+        .unwrap_err();
+    assert_eq!(tree(&fx.game_dir), before);
+}
+
+/// A driver-named build is loaded by that name, so FidelityFX is what has to be selected,
+/// and a driver file chosen beside a build can outrank it where there are no custom ones.
+#[test]
+fn driver_files_select_fidelityfx_and_are_flagged_where_they_may_win() {
+    let fx = with_custom_upscalers();
+    let mut plan = fx.plan("nightly");
+    plan.fsr4 = int8(&fx, "amdxcffx64.dll", "4.0.2");
+    let mut game = fx.game();
+    fx.install(&mut game, &plan);
+    assert_eq!(
+        ini(&fx, "Upscalers", "Dx12Upscaler").as_deref(),
+        Some("ffx")
+    );
+    assert!(!fx.exists("OptiScaler/custom"));
+
+    let drv = fx.root.join("drv/amdxcffx64.dll");
+    put(&drv, b"chosen driver");
+    for version in ["nightly", "0.9.5"] {
+        let mut plan = fx.community_plan(version);
+        plan.driver_files = vec![DriverFileInput {
+            api: AmdDriverApi::Dx12,
+            version: "1".into(),
+            path: drv.clone(),
+        }];
+        let done = fx.installer.install(&mut game, &plan, &mut |_| {}).unwrap();
+        let warned = done.notes.iter().any(|n| n.contains("take precedence"));
+        assert_eq!(warned, version == "0.9.5", "{:?}", done.notes);
+    }
+}
+
+#[test]
+fn an_add_on_that_replaces_the_source_retires_the_custom_build() {
+    let fx = with_custom_upscalers();
+    let mut game = fx.game();
+    fx.install(&mut game, &fx.community_plan("nightly"));
+    let dll = fx.root.join("extras").join(UPSCALER);
+    put(&dll, &community());
+    fx.installer
+        .install_int8_community(&mut game, &dll, "4.1.1-int8")
+        .unwrap();
+    assert!(!fx.exists(&custom_dll(BUILD)));
+    assert_eq!(
+        ini(&fx, "Upscalers", "Dx12Upscaler").as_deref(),
+        Some("ffx")
+    );
+    assert_eq!(
+        fx.read(&format!("OptiScaler/{UPSCALER}")),
+        Some(community())
+    );
 }

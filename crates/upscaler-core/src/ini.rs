@@ -274,6 +274,40 @@ pub fn modify_optiscaler_ini_key(
     result
 }
 
+/// Removes `[section] key`, and the section's header when nothing else is set in it.
+pub fn remove_optiscaler_ini_key(game_dir: &Path, section: &str, key: &str) -> io::Result<()> {
+    let path = game_dir.join(INI_FILE_NAME);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut lines = read_lines(&path)?;
+    let header = format!("[{section}]");
+    let Some(start) = lines.iter().position(|l| eq_ic(l.trim(), &header)) else {
+        return Ok(());
+    };
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| l.trim_start().starts_with('['))
+        .map_or(lines.len(), |i| start + 1 + i);
+    let is_key = |line: &str| {
+        !is_comment(line.trim())
+            && line
+                .split_once('=')
+                .is_some_and(|(k, _)| eq_ic(k.trim(), key))
+    };
+    let Some(at) = (start + 1..end).find(|&i| is_key(&lines[i])) else {
+        return Ok(());
+    };
+    lines.remove(at);
+    if lines[start + 1..end - 1]
+        .iter()
+        .all(|l| l.trim().is_empty())
+    {
+        lines.drain(start..end - 1);
+    }
+    write_lines(&path, &lines)
+}
+
 /// The in-memory edit behind [`modify_optiscaler_ini_key`].
 pub fn set_key_in_lines(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
     let header = format!("[{section}]");

@@ -88,6 +88,16 @@ from hardware this app cannot see.
 exists in OptiScaler — zero references anywhere in its source. It is written only when
 the release being installed still documents the key in its own ini.
 
+## How a picked FSR 4 build is made the one that runs
+
+A community build reports FSR 4.1.1, so any newer provider sorts above it, and on some
+GPUs "auto" does not run FSR at all. Where the release's own ini documents custom
+upscalers, a build that is one upscaler DLL goes to
+`OptiScaler/custom/<name>/ffx/`, `Dx12Upscaler` and `Dx11Upscaler` name it, and only its
+providers are listed. On older releases it replaces OptiScaler's upscaler and FidelityFX
+is selected with index 0. A different upscaler picked by name is left selected, and
+Vulkan is never changed for a build.
+
 ## Why FSR 4 is not reachable by swapping, and what is
 
 FSR 4 lives in `amd_fidelityfx_upscaler_dx12.dll`. A single-file swap can only replace a
