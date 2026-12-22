@@ -68,6 +68,7 @@ pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App
     app.latest_beta = Some("0.9.6-pre1".into());
     app.latest_nightly = Some("nightly-20261218".into());
     app.device_known = true;
+    app.releases_known = true;
     app.rebuild_visible();
     (ui, app)
 }
@@ -284,6 +285,155 @@ fn a_batch_is_named_for_what_it_does() {
     assert_eq!(done_word(&["Updating", "Updating"]), "updated");
     assert_eq!(done_word(&["Reinstalling"]), "reinstalled");
     assert_eq!(done_word(&["Installing", "Updating"]), "done");
+}
+
+#[test]
+fn nothing_is_installed_before_this_computer_and_the_releases_are_read() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.releases_known = false;
+    assert_eq!(a.home_primary(0), "Reading versions...");
+    a.row_action(0, false);
+    a.open_game(0);
+    assert_eq!(a.page_primary(), "Reading versions...");
+    a.activate(ids::GAME_MAIN);
+    a.checked.insert(0);
+    a.open_bulk();
+    assert!(a.retry_of.is_empty() && a.bulk.is_none());
+    // Offline with checks off: the read still comes back, and Install works.
+    let (updates, versions) = read_releases(&a.session);
+    a.releases_ready(updates, versions);
+    assert_eq!(a.page_primary(), "Install");
+    a.activate(ids::GAME_MAIN);
+    assert!(!a.retry_of.is_empty());
+}
+
+#[test]
+fn an_open_page_is_filled_again_when_the_releases_arrive() {
+    let cfg = AppConfiguration {
+        recipes: vec![recipe("Early", Some("beta"))],
+        ..Default::default()
+    };
+    let (_ui, mut a) = app(vec![game("a", None)], cfg);
+    a.releases_known = false;
+    a.latest_beta = None;
+    a.open_game(0);
+    assert_eq!(a.page.follow, None);
+    let updates = ComponentUpdates {
+        latest_stable: Some("0.9.5".into()),
+        latest_beta: Some("0.9.6-pre1".into()),
+        ..a.session.component_updates()
+    };
+    a.releases_ready(updates, Vec::new());
+    a.activate(ids::GAME_MAIN);
+    assert_eq!(asked(&a, 0).as_deref(), Some("0.9.6-pre1"));
+}
+
+#[test]
+fn a_recipe_that_names_something_gone_is_said_not_replaced() {
+    let mut r = recipe("Mine", None);
+    r.fsr4_source = Some("driver:9.9".into());
+    let cfg = AppConfiguration {
+        recipes: vec![r],
+        ..Default::default()
+    };
+    let (_ui, mut a) = app(vec![game("a", None), game("b", None)], cfg);
+    a.row_action(0, false);
+    assert!(a.retry_of.is_empty());
+    assert!(a.screen == Screen::Game);
+    assert!(a.page_origin().contains("the AMD driver files 9.9"));
+    a.leave_screen();
+    a.checked = [0, 1].into();
+    a.open_bulk();
+    assert!(a.bulk_plan(a.bulk.as_ref().expect("the dialog")).is_empty());
+    assert!(a.bulk_data().summary.contains("Not on this computer"));
+}
+
+#[test]
+fn settings_are_written_in_order_and_before_the_window_closes() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    // Something slow is queued first: what follows must still be there at the close.
+    a.writer
+        .write(|_| std::thread::sleep(std::time::Duration::from_millis(300)));
+    for theme in ["light", "dark", "system", "light"] {
+        a.change(Change::Theme(theme));
+    }
+    a.change(Change::GameRecipe("test:a".into(), Some("Mine".into())));
+    assert!(a.request_close());
+    let saved = a.session.settings();
+    assert_eq!(saved.theme, "light");
+    assert_eq!(saved.game_recipes["test:a"], "Mine");
+}
+
+#[test]
+fn a_recipe_is_renamed_on_leaving_the_field_and_names_stay_apart() {
+    let mut cfg = AppConfiguration {
+        recipes: vec![recipe("Standard", None), recipe("Lean", None)],
+        ..Default::default()
+    };
+    cfg.game_recipes.insert("test:a".into(), "Standard".into());
+    let (_ui, mut a) = app(vec![game("a", None)], cfg);
+    let names = |a: &App| -> Vec<String> { a.recipes().into_iter().map(|r| r.name).collect() };
+    a.set_section(4);
+    a.click(ids::RCP + 1);
+    a.click(ids::RCP_NAME);
+    // Typing "Standard 2" passes through "Standard".
+    a.set_search("Standard");
+    a.set_search("Standard 2");
+    assert_eq!(names(&a), ["Standard", "Lean"]);
+    a.command(Command::Activate);
+    assert_eq!(names(&a), ["Standard", "Standard 2"]);
+    assert_eq!(a.cfg.game_recipes["test:a"], "Standard");
+    // A name another recipe has is refused.
+    a.click(ids::RCP_NAME);
+    a.set_search("standard");
+    a.click(ids::RCP);
+    assert_eq!(names(&a), ["Standard", "Standard 2"]);
+    assert!(a.toast.is_some());
+}
+
+#[test]
+fn a_game_that_does_not_start_says_what_to_do() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.launch_failed(
+        "test:a",
+        "a",
+        "No such file or directory (os error 2)".into(),
+    );
+    let r = &a.results["test:a"];
+    assert_eq!(
+        r.text,
+        "Couldn\u{2019}t start a. Start it from its launcher instead."
+    );
+    assert!(r.details.contains("os error 2"));
+}
+
+#[test]
+fn the_side_panel_and_the_list_describe_what_was_installed() {
+    let mut cfg = AppConfiguration::default();
+    cfg.last_installs.insert(
+        "test:a".into(),
+        InstallRecipe {
+            upscaler: Some("xess".into()),
+            fsr4_source: Some("extras:4.0.2".into()),
+            ..Default::default()
+        },
+    );
+    let (_ui, mut a) = app(vec![game("a", Some("0.9.4")), game("b", None)], cfg);
+    a.opts.sources.push(crate::page::Source {
+        label: "FSR 4.0.2".into(),
+        sub: String::new(),
+        group: "Extras".into(),
+        kind: crate::page::SourceKind::Extras("4.0.2".into()),
+    });
+    a.selected = 0;
+    let rows = a.side_rows();
+    assert_eq!(rows[0].1, "Installed 0.9.4");
+    assert_eq!(rows[1].1, a.opts.upscalers[a.effective_page(0).up].label);
+    assert_ne!(rows[1].1, "Whatever OptiScaler picks");
+    assert!(rows[2].1.contains("FSR 4.0.2"), "{}", rows[2].1);
+    assert!(a.fsr_from(0).contains("FSR 4.0.2"));
+    a.selected = 1;
+    assert_eq!(a.side_rows()[1].1, "Whatever OptiScaler picks");
 }
 
 #[test]
