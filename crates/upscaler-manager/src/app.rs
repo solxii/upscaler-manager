@@ -1782,7 +1782,7 @@ impl App {
                 });
                 rows.extend(self.choice_rows(p, 0));
                 if let Some(info) = &p.info {
-                    for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref())
+                    for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer)
                         .iter()
                         .enumerate()
                     {
@@ -2384,6 +2384,7 @@ impl App {
     /// Fills the open page again, keeping what was read about the game.
     fn replace_page(&mut self, mut page: Page, dirty: bool) {
         page.info = self.page.info.take();
+        page.newer = std::mem::take(&mut self.page.newer);
         page.doctor = self.page.doctor.take();
         page.dirty = dirty;
         page.seq = self.page.seq;
@@ -3494,13 +3495,20 @@ impl App {
         let seq = self.page.seq;
         let id = g.id.clone();
         let req = self.page.request(&g.id, self.page_version(), &self.opts);
+        let download = self.cfg.swap_repository_downloads;
         spawn(&self.session, move |s| {
             // Read again, so a game update (new anti-cheat included) shows.
             let _ = s.refresh_game(&id);
             let info = s.game_info(&id).ok();
             let doctor = s.doctor(&id).ok();
             let preview = s.install_preview(&req).ok();
-            post(move |a| a.page_loaded(seq, &id, info, doctor, preview));
+            let shown = id.clone();
+            post(move |a| a.page_loaded(seq, &shown, info, doctor, preview));
+            // Asked last: with archive downloads on it may go to the network.
+            let newer = s
+                .newer_builds(&id, download, &CancelToken::new())
+                .unwrap_or_default();
+            post(move |a| a.newer_loaded(&id, newer.into_iter().map(|n| n.file_name).collect()));
         });
     }
 
@@ -3540,6 +3548,26 @@ impl App {
         self.page.doctor = doctor;
         if seq == self.page.seq {
             self.page.preview = preview;
+        }
+        self.sync();
+    }
+
+    fn newer_loaded(&mut self, id: &str, newer: Vec<String>) {
+        if self.screen != Screen::Game
+            || !self.games.get(self.page.game).is_some_and(|g| g.id == id)
+        {
+            return;
+        }
+        self.page.newer = newer;
+        // An Update button that is gone leaves focus on its row's Undo, or the main button.
+        if (ids::SWAP..ids::SWAP + 100).contains(&self.focus) && !self.layout().contains(self.focus)
+        {
+            let undo = self.focus | 1;
+            self.focus = if self.layout().contains(undo) {
+                undo
+            } else {
+                ids::GAME_MAIN
+            };
         }
         self.sync();
     }
@@ -4492,7 +4520,7 @@ impl App {
         let Some(info) = self.page.info.as_ref() else {
             return;
         };
-        let rows = swap_rows(info, self.opts.fsr4_build.as_deref());
+        let rows = swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer);
         let Some(row) = rows.get((k / 2) as usize) else {
             return;
         };
@@ -5369,7 +5397,7 @@ impl App {
         let Some(info) = &self.page.info else {
             return Vec::new();
         };
-        swap_rows(info, self.opts.fsr4_build.as_deref())
+        swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer)
             .into_iter()
             .enumerate()
             .map(|(i, r)| SwapItem {
@@ -5679,7 +5707,14 @@ impl App {
         };
         checks.truncate(10);
         let (files, files_note) = self.files_card();
-        let swaps = self.swap_items();
+        // The same rows keep the same controls: a rebuilt button is never told it has the
+        // focus, so the area would not scroll to it.
+        let new = self.swap_items();
+        let shown = self.ui.upgrade().map(|ui| ui.get_page().swaps);
+        let swaps = match shown {
+            Some(old) if old.iter().eq(new.iter().cloned()) => old,
+            _ => ModelRc::new(VecModel::from(new)),
+        };
         let (progress, progress_text) = self.op_state(&g.id);
         PageData {
             game: self.game_item(p.game, self.pos_of(p.game)),
@@ -5715,7 +5750,7 @@ impl App {
             progress_text: progress_text.into(),
             can_cancel: self.ops.get(&g.id).is_some_and(|o| o.cancellable),
             done_seq: self.done_seq_for(&g.id),
-            swaps: ModelRc::new(VecModel::from(swaps)),
+            swaps,
             swaps_note: if self.cfg.swap_repository_downloads {
                 "Swap a game's own DLL for a newer build. The game's file is backed up first and Undo puts it back.".into()
             } else {

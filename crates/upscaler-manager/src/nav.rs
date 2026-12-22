@@ -265,7 +265,10 @@ impl Layout {
                         if x > 0 {
                             rows[y][x - 1]
                         } else if r > 0 {
-                            self.enter_region(r - 1, y, false).unwrap_or(cur)
+                            // With no top bar (a game page) the side column is at the bottom:
+                            // its neighbour is the content's last row.
+                            let row = if self.top.is_empty() { usize::MAX } else { y };
+                            self.enter_region(r - 1, row, false).unwrap_or(cur)
                         } else {
                             cur
                         }
@@ -284,7 +287,10 @@ impl Layout {
                             let up = &rows[y - 1];
                             up[x.min(up.len() - 1)]
                         } else if self.top.is_empty() {
-                            cur
+                            // From the top of the side column: the content's last row.
+                            r.checked_sub(1)
+                                .and_then(|p| self.enter_region(p, usize::MAX, false))
+                                .unwrap_or(cur)
                         } else if self.top.contains(&self.top_hint) {
                             self.top_hint
                         } else {
@@ -354,6 +360,23 @@ mod tests {
             modal: None,
             start: None,
         }
+    }
+
+    #[test]
+    fn the_side_column_of_a_page_without_a_top_bar_reaches_the_content() {
+        // A game page: the content's rows, then the main button and its menu at the bottom.
+        let l = Layout {
+            regions: vec![
+                vec![vec![1], vec![2], vec![3, 4]],
+                vec![vec![100, 101], vec![102]],
+            ],
+            ..Layout::default()
+        };
+        assert_eq!(l.step(100, Dir::Up), 4);
+        assert_eq!(l.step(100, Dir::Left), 4);
+        assert_eq!(l.step(102, Dir::Left), 4);
+        assert_eq!(l.step(1, Dir::Right), 100);
+        assert_eq!(l.step(1, Dir::Up), 1);
     }
 
     #[test]

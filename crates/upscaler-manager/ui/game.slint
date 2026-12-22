@@ -150,6 +150,7 @@ export component GamePage inherits Rectangle {
                 width: parent.width - 2 * root.margin - parent.side-w - 32px;
                 height: parent.height - 34px;
                 group: 4;
+                end-slack: 3 * (Theme.row-h + Theme.space-2);
                 content-height: setup.y + setup.preferred-height + 8px;
                 interactive: false;
                 accessible-role: list;

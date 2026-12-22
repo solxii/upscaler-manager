@@ -381,7 +381,8 @@ export component ListView inherits Rectangle {
                                         x: 0;
                                         width: parent.width - mor.width;
                                         height: parent.height;
-                                        ring-gap: 0px;
+                                        // Drawn inside: the split button clips what is outside its parts.
+                                        ring-gap: -self.ring-width;
                                         background: self.hovered ? Theme.surface-2 : transparent;
                                         at := Text {
                                             text: g.action;
@@ -399,7 +400,7 @@ export component ListView inherits Rectangle {
                                         x: parent.width - self.width;
                                         width: 28px;
                                         height: parent.height;
-                                        ring-gap: 0px;
+                                        ring-gap: -self.ring-width;
                                         accessible-expandable: true;
                                         accessible-expanded: root.menu-open && root.menu-row == i;
                                         background: self.hovered ? Theme.surface-2 : transparent;
