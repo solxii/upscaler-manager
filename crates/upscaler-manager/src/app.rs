@@ -396,6 +396,8 @@ fn remove_body(record: Option<usize>) -> String {
     }
 }
 
+const BATCH_RUNNING: &str = "A batch is still running.";
+
 /// The first install in a game with anti-cheat each run asks once.
 fn needs_anyway_confirm(anti_cheat: bool, asked: &HashSet<String>, id: &str) -> bool {
     anti_cheat && !asked.contains(id)
@@ -870,10 +872,12 @@ impl App {
         let latest = i.latest_version.clone().unwrap_or_default();
         self.update_line = if i.update_available && i.latest_is_testing {
             format!(
-                "Testing build {latest} is available (not recommended). It is only installed when you press Update."
+                "Testing build {latest} is available (not recommended). It is only installed when you press Update to {latest}."
             )
         } else if i.update_available {
-            format!("Version {latest} is ready. It is only installed when you press Update now.")
+            format!(
+                "Version {latest} is ready. It is only installed when you press Update to {latest}."
+            )
         } else {
             "You are up to date.".into()
         };
@@ -3452,6 +3456,9 @@ impl App {
     /// A batch of updates, one game after another on one worker thread. The toolbar shows
     /// which game is being done; one toast tells how it went, with a list behind it.
     fn update_games(&mut self, list: Vec<(usize, InstallRequest, InstallRecipe)>) {
+        if self.bulk_run.is_some() {
+            return self.say(BATCH_RUNNING.into());
+        }
         let list: Vec<BulkGameJob> = list
             .into_iter()
             .filter(|(g, _, _)| {
@@ -3468,7 +3475,7 @@ impl App {
             })
             .collect();
         if list.is_empty() {
-            return self.say("Nothing to install or update.".into());
+            return self.say("Nothing to install, update or reinstall.".into());
         }
         for job in &list {
             self.busy.insert(job.id.clone(), job.verb.to_lowercase());
@@ -3489,7 +3496,7 @@ impl App {
         self.sync();
         spawn(&self.session, move |s| {
             let mut rows: Vec<(String, bool, String)> = Vec::new();
-            let mut all_updates = true;
+            let mut done_as: Vec<&str> = Vec::new();
             for (n, job) in list.iter().enumerate() {
                 let BulkGameJob {
                     id,
@@ -3502,7 +3509,7 @@ impl App {
                     break;
                 }
                 let token = ctl.next_game();
-                all_updates &= *verb == "Updating";
+                done_as.push(verb);
                 post({
                     let (verb, name) = (verb.to_string(), name.clone());
                     move |a| a.bulk_started(n + 1, total, verb, name)
@@ -3557,7 +3564,9 @@ impl App {
             }
             // Games after the last one done were not touched.
             let left: Vec<String> = list.iter().skip(rows.len()).map(|g| g.id.clone()).collect();
-            post(move |a| a.bulk_finished(rows, all_updates, left, total));
+            done_as.truncate(rows.len());
+            let word = done_word(&done_as);
+            post(move |a| a.bulk_finished(rows, word, left, total));
         });
     }
 
@@ -3653,7 +3662,7 @@ impl App {
     fn bulk_finished(
         &mut self,
         rows: Vec<(String, bool, String)>,
-        all_updates: bool,
+        word: &str,
         untouched: Vec<String>,
         total: usize,
     ) {
@@ -3673,7 +3682,6 @@ impl App {
             self.show_toast(kind, text, many);
             return self.sync_focus_after_change();
         }
-        let word = if all_updates { "updated" } else { "installed" };
         let (kind, text) = match (ok, failed) {
             (_, 0) => (1, format!("{ok} {word}")),
             (0, _) => (3, format!("{failed} failed")),
@@ -3725,26 +3733,39 @@ impl App {
             .collect()
     }
 
-    /// What installing into game `gi` will be: (word, tag tone).
-    fn bulk_kind(&self, gi: usize) -> (&'static str, i32) {
-        if self.games[gi].installed.is_none() {
-            ("Install", 0)
-        } else if self.status_of(gi) == Status::Update {
-            ("Update", 2)
-        } else {
-            ("Reinstall", 0)
+    /// What installing `req` into game `gi` is: (word, tag tone).
+    fn bulk_kind(&self, gi: usize, req: &InstallRequest) -> (&'static str, i32) {
+        match self.install_verb(gi, req) {
+            "Updating" => ("Update", 2),
+            "Reinstalling" => ("Reinstall", 0),
+            _ => ("Install", 0),
         }
     }
 
-    /// What will happen, in words: "Install", "Update", "Install or reinstall".
-    fn bulk_verbs(&self, picked: &[usize]) -> String {
-        let has = |k: &str| picked.iter().any(|&g| self.bulk_kind(g).0 == k);
+    /// What will happen to the games of `plan`, in words: "Install", "Update or reinstall".
+    fn bulk_verbs(&self, plan: &[(usize, InstallRequest, InstallRecipe)]) -> String {
+        let has = |k: &str| {
+            plan.iter()
+                .any(|(g, req, _)| self.bulk_kind(*g, req).0 == k)
+        };
         verbs_for(has("Install"), has("Update"), has("Reinstall"))
     }
 
-    /// "Install 2", "Update 3", "Reinstall 1".
+    /// The list button: "Install 2", "Update 3", "Reinstall 1".
     fn bulk_label(&self, picked: &[usize]) -> String {
-        label_for(&self.bulk_verbs(picked), picked.len())
+        let plan: Vec<_> = picked
+            .iter()
+            .filter(|&&g| !self.games[g].anti_cheat)
+            .filter_map(|&g| {
+                let (req, keep) = self.planned(g, &self.effective_page(g))?;
+                Some((g, req, keep))
+            })
+            .collect();
+        if plan.is_empty() && !picked.is_empty() {
+            // Only games a batch leaves out; the dialog says why.
+            return "Review selection".into();
+        }
+        label_for(&self.bulk_verbs(&plan), plan.len())
     }
 
     /// The choices of recipe `i`, as a page for the confirmation's custom setup.
@@ -3756,6 +3777,9 @@ impl App {
         let games = self.picked_games();
         if games.is_empty() || self.bulk.is_some() {
             return;
+        }
+        if self.bulk_run.is_some() {
+            return self.say(BATCH_RUNNING.into());
         }
         let page = self.bulk_page(self.default_recipe());
         self.bulk = Some(BulkState {
@@ -3827,26 +3851,35 @@ impl App {
         self.sync();
     }
 
-    /// What the open batch would install, game by game.
+    /// What the open batch would install, game by game. Games with anti-cheat are left out:
+    /// installing into one risks a ban, which is asked about one game at a time.
     fn bulk_plan(&self, b: &BulkState) -> Vec<(usize, InstallRequest, InstallRecipe)> {
         b.games
             .iter()
+            .filter(|&&g| !self.games[g].anti_cheat)
             .filter_map(|&g| {
-                let page = match b.recipe {
-                    _ if b.custom => b.page.clone(),
-                    Some(i) => self.page_for_recipe(g, i),
-                    None => self.effective_page(g),
-                };
-                let (req, keep) = self.planned(g, &page)?;
+                let (req, keep) = self.planned(g, &self.batch_page(b, g))?;
                 Some((g, req, keep))
             })
             .collect()
     }
 
+    fn batch_page(&self, b: &BulkState, g: usize) -> Page {
+        match b.recipe {
+            _ if b.custom => b.page.clone(),
+            Some(i) => self.page_for_recipe(g, i),
+            None => self.effective_page(g),
+        }
+    }
+
     fn confirm_bulk(&mut self) {
-        let Some(b) = self.bulk.take() else { return };
+        let Some(b) = &self.bulk else { return };
+        let plan = self.bulk_plan(b);
+        if plan.is_empty() {
+            return;
+        }
         self.focus = b.back_to;
-        let plan = self.bulk_plan(&b);
+        self.bulk = None;
         self.update_games(plan);
         self.sync_focus_after_change();
     }
@@ -3857,19 +3890,27 @@ impl App {
         };
         let list = self.recipes();
         let name = |i: usize| list.get(i).map_or("Standard", |r| r.name.as_str());
-        let n = b.games.len();
-        let verbs = self.bulk_verbs(&b.games);
+        let plan = self.bulk_plan(b);
+        let n = plan.len();
+        let verbs = self.bulk_verbs(&plan);
+        let (left_out, taken): (Vec<usize>, Vec<usize>) =
+            b.games.iter().partition(|&&g| self.games[g].anti_cheat);
         let games: Vec<BulkGame> = b
             .games
             .iter()
             .map(|&g| {
-                let (kind, tone) = self.bulk_kind(g);
+                let out = self.games[g].anti_cheat;
+                let (kind, tone) = match plan.iter().find(|p| p.0 == g) {
+                    Some((_, req, _)) => self.bulk_kind(g, req),
+                    None => ("Left out", 0),
+                };
                 let warn = match self.status_of(g) {
-                    Status::AntiCheat => "Anti-cheat found",
+                    _ if out => "Anti-cheat found",
                     Status::NoUpscaler => "No upscaler found",
                     _ => "",
                 };
                 let recipe = match b.recipe {
+                    _ if out => String::new(),
                     None if self.record_differs(g) => "As last installed".to_string(),
                     None => name(self.game_recipe(g)).to_string(),
                     Some(_) => String::new(),
@@ -3887,7 +3928,7 @@ impl App {
         let setup = match b.recipe {
             None => {
                 let (kept, by_recipe): (Vec<usize>, Vec<usize>) =
-                    b.games.iter().partition(|&&g| self.record_differs(g));
+                    taken.iter().partition(|&&g| self.record_differs(g));
                 let groups = recipe_groups(by_recipe.iter().map(|&g| self.game_recipe(g)));
                 let mut parts: Vec<String> = groups
                     .iter()
@@ -3903,15 +3944,36 @@ impl App {
             }
             Some(i) => format!("The recipe {}", name(i)),
         };
+        let mut summary = if n == 0 {
+            String::new()
+        } else {
+            "Games are done one after another. Files OptiScaler replaces are backed up first."
+                .to_string()
+        };
+        if !left_out.is_empty() {
+            let names: Vec<&str> = left_out
+                .iter()
+                .map(|&g| self.games[g].name.as_str())
+                .collect();
+            let text = format!(
+                " Left out because of anti-cheat: {}. To install into {}, open its page.",
+                names.join(", "),
+                if names.len() == 1 {
+                    "it"
+                } else {
+                    "one of them"
+                },
+            );
+            summary.push_str(if n == 0 { text.trim_start() } else { &text });
+        }
+        let games_word = if n == 1 { "game" } else { "games" };
         BulkData {
-            title: format!(
-                "{verbs} OptiScaler on {n} game{}",
-                if n == 1 { "" } else { "s" }
-            )
-            .into(),
-            summary:
-                "Games are done one after another. Files OptiScaler replaces are backed up first."
-                    .into(),
+            title: if n == 0 {
+                "Nothing to install from this selection".into()
+            } else {
+                format!("{verbs} OptiScaler on {n} {games_word}").into()
+            },
+            summary: summary.into(),
             games: ModelRc::new(VecModel::from(games)),
             setup: setup.into(),
             picker_open: b.picker,
@@ -3935,17 +3997,18 @@ impl App {
             custom: b.custom,
             custom_value: if b.custom { "On" } else { "Off" }.into(),
             custom_note: format!(
-                "These choices start from {} and apply to every game above.",
-                name(base)
+                "These choices start from {} and apply to every game above{}.",
+                name(base),
+                if left_out.is_empty() {
+                    ""
+                } else {
+                    " that is not left out"
+                }
             )
             .into(),
             choices: self.choice_data(&b.page, None, b.page.version(None, None), None),
-            go: if n == 1 {
-                "Install".to_string()
-            } else {
-                format!("Install on {n} games")
-            }
-            .into(),
+            go: go_label(&verbs, n).into(),
+            go_enabled: n > 0,
         }
     }
 
@@ -5638,7 +5701,8 @@ impl App {
                         format!("Finishing {}, then stopping", b.name)
                     }
                 } else {
-                    format!("{} {} of {} games: {}", b.verb, b.n, b.total, b.name)
+                    let games = if b.total == 1 { "game" } else { "games" };
+                    format!("{} {} of {} {games}: {}", b.verb, b.n, b.total, b.name)
                 };
                 // The bar is the finished games plus how far this one is.
                 let done = (b.n - 1) as f64 + b.pct.map_or(0.0, |p| p / 100.0);
@@ -5870,7 +5934,7 @@ impl App {
             format!("Clear selection ({})", picked.len()).into()
         });
         ui.set_update_label(self.bulk_label(&picked).into());
-        ui.set_update_enabled(!picked.is_empty());
+        ui.set_update_enabled(!picked.is_empty() && self.bulk_run.is_none());
         ui.set_bulk_open(self.bulk.is_some());
         ui.set_confirm_open(self.confirm.is_some());
         if self.confirm.is_some() {
@@ -6282,6 +6346,29 @@ fn label_for(verbs: &str, n: usize) -> String {
     match verbs.split(" or ").next().unwrap_or("") {
         "" => "Tick games to install".into(),
         v => format!("{v} {n}"),
+    }
+}
+
+/// The dialog's button: "Install on 3 games", "Update 2 games", "Reinstall".
+fn go_label(verbs: &str, n: usize) -> String {
+    match (verbs, n) {
+        (_, 0) => "Install".into(),
+        (v, 1) => v.into(),
+        ("Update", n) => format!("Update {n} games"),
+        (v, n) => format!("{v} on {n} games"),
+    }
+}
+
+/// What a finished batch did, from the verb of each game done: "updated", "installed",
+/// "reinstalled", or "done" for a mix.
+fn done_word(verbs: &[&str]) -> &'static str {
+    match verbs.first() {
+        Some(&first) if verbs.iter().all(|v| *v == first) => match first {
+            "Updating" => "updated",
+            "Reinstalling" => "reinstalled",
+            _ => "installed",
+        },
+        _ => "done",
     }
 }
 

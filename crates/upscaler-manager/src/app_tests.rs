@@ -219,6 +219,74 @@ fn update_and_reinstall_keep_what_was_installed() {
 }
 
 #[test]
+fn a_batch_is_not_started_while_one_runs() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    a.checked.insert(0);
+    a.open_bulk();
+    a.confirm_bulk();
+    assert!(a.bulk_run.is_some());
+    a.checked = [1].into();
+    a.open_bulk();
+    assert!(a.bulk.is_none(), "no second dialog");
+    let plan = vec![(1, a.planned(1, &a.effective_page(1)).expect("a plan"))];
+    a.update_games(plan.into_iter().map(|(g, (r, k))| (g, r, k)).collect());
+    assert!(!a.busy.contains_key("test:b"));
+}
+
+#[test]
+fn a_batch_leaves_anti_cheat_games_out() {
+    let mut cheat = game("hunt", None);
+    cheat.anti_cheat = true;
+    let (_ui, mut a) = app(
+        vec![game("a", Some("0.9.4")), cheat],
+        AppConfiguration::default(),
+    );
+    a.checked = [0, 1].into();
+    assert_eq!(a.bulk_label(&[0, 1]), "Update 1");
+    a.open_bulk();
+    let b = a.bulk.as_ref().expect("the dialog");
+    let plan = a.bulk_plan(b);
+    assert_eq!(plan.iter().map(|p| p.0).collect::<Vec<_>>(), [0]);
+    let data = a.bulk_data();
+    assert_eq!(data.go, "Update");
+    assert!(data.go_enabled);
+    assert_eq!(data.title, "Update OptiScaler on 1 game");
+    assert!(
+        data.summary
+            .contains("Left out because of anti-cheat: hunt")
+    );
+    a.close_bulk();
+    // Only anti-cheat games ticked: the dialog says why and installs nothing.
+    a.checked = [1].into();
+    assert_eq!(a.bulk_label(&[1]), "Review selection");
+    a.open_bulk();
+    assert!(!a.bulk_data().go_enabled);
+    a.confirm_bulk();
+    assert!(a.bulk_run.is_none() && a.busy.is_empty());
+    // The one-game route is still there.
+    a.close_bulk();
+    a.open_game(1);
+    a.activate(ids::GAME_MAIN);
+    assert!(a.confirm.is_some());
+}
+
+#[test]
+fn a_batch_is_named_for_what_it_does() {
+    assert_eq!(go_label("Update", 2), "Update 2 games");
+    assert_eq!(go_label("Reinstall", 2), "Reinstall on 2 games");
+    assert_eq!(
+        go_label("Install or update", 3),
+        "Install or update on 3 games"
+    );
+    assert_eq!(done_word(&["Updating", "Updating"]), "updated");
+    assert_eq!(done_word(&["Reinstalling"]), "reinstalled");
+    assert_eq!(done_word(&["Installing", "Updating"]), "done");
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;
