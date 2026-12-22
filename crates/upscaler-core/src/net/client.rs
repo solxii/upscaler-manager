@@ -16,7 +16,8 @@ use crate::log;
 use crate::models::NetworkConfig;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// The User-Agent every request carries.
 pub fn user_agent() -> String {
@@ -61,6 +62,26 @@ impl Default for RetryPolicy {
     }
 }
 
+impl RetryPolicy {
+    /// For lists the app asks for on its own, which someone may be waiting on: GitHub's
+    /// releases and the archive's index. Short, so an address that accepts and never
+    /// answers is given up on within seconds. File downloads do not use it.
+    pub fn listing() -> Self {
+        Self {
+            max_retries: 1,
+            backoff: vec![Duration::from_secs(1)],
+            attempt_timeout: Duration::from_secs(8),
+        }
+    }
+}
+
+/// A whole answer to a listing request.
+pub(crate) struct Listing {
+    pub status: u16,
+    pub headers: ureq::http::HeaderMap,
+    pub body: String,
+}
+
 /// The response type handed back to callers.
 pub type Response = ureq::http::Response<ureq::Body>;
 
@@ -73,6 +94,7 @@ pub struct HttpClient {
     /// timeout themselves (see `download`).
     large: ureq::Agent,
     retry: RetryPolicy,
+    listing: RetryPolicy,
     /// Hosts that may be sent the GitHub token.
     token: Option<(String, Vec<String>)>,
 }
@@ -173,14 +195,21 @@ impl HttpClient {
             api: build_agent(config, false),
             large: build_agent(config, true),
             retry: RetryPolicy::default(),
+            listing: RetryPolicy::listing(),
             token,
         }
     }
 
-    /// Replaces the retry policy (tests use zero back-off).
+    /// Replaces the retry policy, listings included (tests use zero back-off).
     pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
+        self.listing = retry.clone();
         self.retry = retry;
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn listing_policy(&self) -> &RetryPolicy {
+        &self.listing
     }
 
     /// Sends `token` as a bearer token to the listed hosts only.
@@ -275,6 +304,93 @@ impl HttpClient {
                     .or(self.retry.backoff.last())
                     .copied()
                     .unwrap_or_default();
+                sleep_cancellable(wait, cancel)?;
+            }
+        }
+        Err(NetError::Transport(last))
+    }
+
+    /// GET of a list, whole, under the listing policy and never past `deadline`. Each
+    /// attempt runs on its own thread, so a cancel is seen at once even while the server
+    /// is silent; the abandoned request ends by its own timeout. Error statuses are
+    /// returned, not raised.
+    pub(crate) fn get_listing(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        cancel: &CancelToken,
+        deadline: Option<Instant>,
+    ) -> Result<Listing> {
+        let mut last = "it took too long".to_string();
+        for attempt in 0..=self.listing.max_retries {
+            if cancel.is_cancelled() {
+                return Err(NetError::Cancelled);
+            }
+            let mut limit = self.listing.attempt_timeout;
+            if let Some(deadline) = deadline {
+                limit = limit.min(deadline.saturating_duration_since(Instant::now()));
+            }
+            if limit.is_zero() {
+                break;
+            }
+            let mut all: Vec<(&str, String)> =
+                headers.iter().map(|(k, v)| (*k, v.to_string())).collect();
+            self.authorise(url, &mut all);
+            let mut req = self
+                .api
+                .get(url)
+                .config()
+                .timeout_global(Some(limit))
+                .build();
+            for (k, v) in &all {
+                req = req.header(*k, v.as_str());
+            }
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let answer = req.call().map_err(|e| e.to_string()).and_then(|mut resp| {
+                    let status = resp.status().as_u16();
+                    let body = match read_text(&mut resp) {
+                        Ok(body) => body,
+                        // An error page that cannot be read still has its status.
+                        Err(_) if !(200..300).contains(&status) => String::new(),
+                        Err(e) => return Err(e.to_string()),
+                    };
+                    Ok(Listing {
+                        status,
+                        headers: resp.headers().clone(),
+                        body,
+                    })
+                });
+                let _ = tx.send(answer);
+            });
+            let answer = loop {
+                if cancel.is_cancelled() {
+                    return Err(NetError::Cancelled);
+                }
+                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok(answer) => break answer,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        break Err("the request stopped".to_string());
+                    }
+                }
+            };
+            match answer {
+                Ok(listing) => return Ok(listing),
+                Err(e) => {
+                    log!(
+                        "[HTTP] Attempt {}/{} failed for {url}: {e}",
+                        attempt + 1,
+                        self.listing.max_retries + 1
+                    );
+                    last = e;
+                }
+            }
+            if attempt < self.listing.max_retries {
+                let mut wait = self.listing.backoff.first().copied().unwrap_or_default();
+                if let Some(deadline) = deadline {
+                    wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+                }
                 sleep_cancellable(wait, cancel)?;
             }
         }

@@ -88,7 +88,8 @@ fn find_ci<'a, T>(
 }
 
 /// Merges newly fetched OptiScaler entries into the cache: adds versions not already
-/// present, updates the flags and a missing URL of known ones, never removes.
+/// present, updates the flags and a missing URL of known ones, never removes. A channel
+/// with no new entry (its list failed) keeps its "latest" mark.
 pub fn merge_into_releases_cache(
     cache: &mut OptiScalerReleasesCache,
     new_entries: Vec<OptiScalerReleaseEntry>,
@@ -98,10 +99,13 @@ pub fn merge_into_releases_cache(
         .iter()
         .map(|r| r.version.to_lowercase())
         .collect();
+    let stable = new_entries.iter().any(|e| !e.is_beta && !e.is_nightly);
+    let beta = new_entries.iter().any(|e| e.is_beta);
+    let nightly = new_entries.iter().any(|e| e.is_nightly);
     for existing in &mut cache.releases {
-        existing.is_latest_stable = false;
-        existing.is_latest_beta = false;
-        existing.is_latest_nightly = false;
+        existing.is_latest_stable &= !stable;
+        existing.is_latest_beta &= !beta;
+        existing.is_latest_nightly &= !nightly;
     }
     for entry in new_entries {
         if known.insert(entry.version.to_lowercase()) {

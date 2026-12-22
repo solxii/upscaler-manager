@@ -213,6 +213,10 @@ impl ComponentManager {
             let text = match self.github.get_text(&path, cancel) {
                 Ok(t) => t,
                 Err(NetError::Cancelled) => return Err(NetError::Cancelled.into()),
+                Err(e @ NetError::Transport(_)) => {
+                    log!("[{label}] GitHub did not answer: {e}");
+                    break;
+                }
                 Err(e) => {
                     log!("[{label}] API lookup attempt failed: {e}");
                     continue;
@@ -731,7 +735,18 @@ impl ComponentManager {
             overrides::REPO_OWNER,
             overrides::REPO_NAME
         );
-        match self.github.get_text(&path, cancel) {
+        let kept = || {
+            fs::read_to_string(&file)
+                .map(|t| parse_releases(&t))
+                .unwrap_or_default()
+        };
+        if !force && self.recently_unreachable() {
+            return kept();
+        }
+        let github = self.github.for_one_check(self.check_limit);
+        let answer = github.get_text(&path, cancel);
+        self.note_reachability(&github);
+        match answer {
             Ok(text) => {
                 let _ = fs::create_dir_all(&self.root);
                 let _ = fs::write(&file, &text);
@@ -740,9 +755,7 @@ impl ComponentManager {
             Err(e) => {
                 log!("[Fsr4Overrides] Could not list releases: {e}");
                 // Serve what was kept rather than offering nothing.
-                fs::read_to_string(&file)
-                    .map(|t| parse_releases(&t))
-                    .unwrap_or_default()
+                kept()
             }
         }
     }
