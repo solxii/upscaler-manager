@@ -503,6 +503,23 @@ impl Ctx<'_> {
                 self.kept.push(relative.to_string());
             }
         }
+        // An old record says nothing of what the install left here, so an unknown file
+        // may be one a game update wrote since.
+        if existed
+            && !leftover
+            && !came_back
+            && (prior_backed_up || prior_created)
+            && self
+                .record_of(relative)
+                .is_none_or(|r| r.post_install_sha256.is_none())
+            && !ownership::changes_by_design(relative)
+            && !self.swapped.installed_at(self.game_dir, relative, &dest)
+            && !ownership::same_contents(&dest, src)
+            && self.own.keep_copy(relative, &dest)
+        {
+            self.keep(relative, &dest)?;
+            self.kept.push(relative.to_string());
+        }
         let backup_in_store = !leftover
             && !dropped
             && join_safe(&store.files_dir(self.store_key), relative)
@@ -526,7 +543,7 @@ impl Ctx<'_> {
                     // A copy no record claims. Where the game's file differs from it, that
                     // file is the newer one and is what removal must bring back.
                     crate::log!("[{tag}] A backup of {relative} was already stored");
-                    self.store_newer(relative)?;
+                    pre_hash = self.store_newer(relative)?;
                     if !contains_ic(&self.manifest.backed_up_files, relative) {
                         self.manifest.backed_up_files.push(relative.to_string());
                     }
@@ -583,12 +600,20 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// Makes the file now in the game the stored original, keeping the one it replaces.
-    fn store_newer(&mut self, relative: &str) -> Result<(), InstallError> {
+    /// Settles which of the game's file and an unclaimed stored copy is the original, and
+    /// keeps the other. The game's file, unless OptiScaler is visibly in the folder: then
+    /// it is as likely OptiScaler's, and the stored copy stays. Returns the hash of the
+    /// copy the store holds.
+    fn store_newer(&mut self, relative: &str) -> Result<Option<String>, InstallError> {
         let dest = join_safe(self.game_dir, relative)?;
         let stored = join_safe(&self.installer.store().files_dir(self.store_key), relative)?;
         if ownership::same_contents(&dest, &stored) {
-            return Ok(());
+            return Ok(hash::sha256(&stored));
+        }
+        if self.witnessed {
+            self.keep(relative, &dest)?;
+            self.kept.push(relative.to_string());
+            return Ok(hash::sha256(&stored));
         }
         self.keep_stored_original(relative)?;
         self.installer.store().backup_file_replacing(
@@ -597,7 +622,7 @@ impl Ctx<'_> {
             relative,
             None,
         )?;
-        Ok(())
+        Ok(hash::sha256(&stored))
     }
 
     /// Lists the folders that creating `dir` would make.

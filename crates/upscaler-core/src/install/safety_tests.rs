@@ -1006,3 +1006,115 @@ fn a_record_that_cannot_be_saved_stops_the_write() {
     }
     eprintln!("install: {ops} operations failed one at a time");
 }
+
+// ── Review: ownership calls with little to go on ────────────────────────────
+
+/// Whether these bytes are still somewhere: in the game, in its leftovers or in the store.
+fn still_there(w: &World, bytes: &[u8]) -> bool {
+    let mut found = false;
+    for root in [w.root.clone(), crate::paths::root()] {
+        crate::components::walk::for_each_file(&root, false, |p| {
+            found |= fs::read(p).is_ok_and(|b| b == bytes);
+            true
+        });
+    }
+    found
+}
+
+/// An old record has no hashes. What a game update then wrote over a file it lists must
+/// not be lost to installing again.
+#[test]
+fn updating_an_old_record_keeps_what_the_game_wrote_since() {
+    let w = World::new();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS");
+    let store = w.store();
+    store
+        .backup_file(&w.game_dir, &w.game_dir, "libxess.dll", None)
+        .unwrap();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS-PATCHED");
+    let old = crate::models::InstallationManifest {
+        operation_status: "committed".into(),
+        injection_method: "dxgi.dll".into(),
+        installed_game_directory: Some(w.game_dir.to_string_lossy().into_owned()),
+        installed_files: vec!["libxess.dll".into()],
+        backed_up_files: vec!["libxess.dll".into()],
+        ..Default::default()
+    };
+    store.save_manifest(&w.game_dir, &old).unwrap();
+    w.install().unwrap();
+    assert!(still_there(&w, b"GAME-XESS-PATCHED"));
+}
+
+/// The record is gone, the stored original is not, and OptiScaler is visibly in the
+/// folder: the file there is not to replace the original in the store.
+#[test]
+fn a_lost_record_does_not_turn_optiscalers_file_into_the_original() {
+    let w = World::new();
+    put(&w.game_dir.join("dxgi.dll"), b"GAME-DXGI");
+    w.store()
+        .backup_file(&w.game_dir, &w.game_dir, "dxgi.dll", None)
+        .unwrap();
+    put(&w.game_dir.join("dxgi.dll"), b"OPTI-OF-AN-UNKNOWN-RELEASE");
+    put(&w.game_dir.join("OptiScaler.ini"), INI.as_bytes());
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(read(&w, "dxgi.dll"), "GAME-DXGI");
+    assert!(still_there(&w, b"OPTI-OF-AN-UNKNOWN-RELEASE"));
+}
+
+/// A second swap stopped anywhere, then a game update, then a third swap: the game's
+/// newer file is never the one that gets lost.
+#[test]
+fn a_swap_over_an_unfinished_one_loses_nothing_the_game_wrote() {
+    for at in 0.. {
+        let w = World::new();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+        w.swap("nvngx_dlss.dll", b"BUILD-1");
+        let finished = fault::crash_at(at, || w.swap("nvngx_dlss.dll", b"BUILD-2")).is_some();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+        w.swap("nvngx_dlss.dll", b"BUILD-3");
+        assert!(still_there(&w, b"GAME-PATCHED"), "stopped at {at}");
+        if finished {
+            break;
+        }
+    }
+}
+
+#[test]
+fn undoing_an_unfinished_swap_keeps_a_file_it_cannot_vouch_for() {
+    for at in 0.. {
+        let w = World::new();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+        w.swap("nvngx_dlss.dll", b"BUILD-1");
+        let finished = fault::crash_at(at, || w.swap("nvngx_dlss.dll", b"BUILD-2")).is_some();
+        put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+        let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+        let undone = w.swaps().revert(&w.game(), &record, false).is_ok();
+        assert!(
+            still_there(&w, b"GAME-PATCHED"),
+            "stopped at {at}, {undone}"
+        );
+        if finished {
+            break;
+        }
+    }
+}
+
+/// The new original was stored but the record not yet saved; the game's files were then
+/// checked and the first original came back. Undo must not put the newer one over it.
+#[test]
+fn undo_leaves_a_file_that_is_already_the_recorded_original() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD-1");
+    let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+    let stored = w
+        .store()
+        .files_dir(&w.game_dir)
+        .join(&record.copies[0].backup_relative);
+    put(&stored, b"GAME-PATCHED");
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS");
+    assert!(still_there(&w, b"GAME-PATCHED"));
+}

@@ -3286,6 +3286,13 @@ impl App {
                         r.moved_aside.join(", ")
                     ));
                 }
+                if !r.kept_newer.is_empty() {
+                    details.push_str(&format!(
+                        " Changed since the install, by a game update or a file check, and left \
+                         as they are: {}.",
+                        r.kept_newer.join(", ")
+                    ));
+                }
                 if let Some(advice) = &r.advice {
                     details.push_str(&format!(" {advice}"));
                     if !r.uncertain.is_empty() {

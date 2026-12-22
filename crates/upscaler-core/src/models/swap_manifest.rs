@@ -26,6 +26,10 @@ pub struct SwappedCopy {
     /// Hash of the file as installed here, checked before reverting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed_sha256: Option<String>,
+    /// While a write is under way or after one stopped: the builds this app may have left
+    /// here. Anything else there is not this app's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pending_sha256: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -41,6 +45,7 @@ impl Default for SwappedCopy {
         Self {
             directory: String::new(),
             installed_sha256: None,
+            pending_sha256: Vec::new(),
             original_version: None,
             original_sha256: None,
             existed_before: true,
@@ -112,6 +117,7 @@ impl SwappedFile {
         let copy = SwappedCopy {
             directory: self.installed_in_directory.clone(),
             installed_sha256: self.installed_sha256.clone(),
+            pending_sha256: Vec::new(),
             original_version: self.original_version.clone(),
             original_sha256: self.original_sha256.clone(),
             existed_before: self.existed_before,
