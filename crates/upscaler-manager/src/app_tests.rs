@@ -349,6 +349,22 @@ fn a_recipe_that_names_something_gone_is_said_not_replaced() {
 }
 
 #[test]
+fn settings_are_written_in_order_and_before_the_window_closes() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    // Something slow is queued first: what follows must still be there at the close.
+    a.writer
+        .write(|_| std::thread::sleep(std::time::Duration::from_millis(300)));
+    for theme in ["light", "dark", "system", "light"] {
+        a.change(Change::Theme(theme));
+    }
+    a.change(Change::GameRecipe("test:a".into(), Some("Mine".into())));
+    assert!(a.request_close());
+    let saved = a.session.settings();
+    assert_eq!(saved.theme, "light");
+    assert_eq!(saved.game_recipes["test:a"], "Mine");
+}
+
+#[test]
 fn a_clicked_text_field_takes_the_keyboard() {
     use slint::platform::WindowEvent;
     use std::cell::RefCell;

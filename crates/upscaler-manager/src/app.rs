@@ -30,6 +30,7 @@ use crate::pad::PadGate;
 use crate::page::{CHANNELS, Options, Page, SwapAction, swap_rows};
 use crate::plan::{self, Releases};
 use crate::worker::{post, spawn};
+use crate::writer::Writer;
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
     ConfirmData, DeviceInfo, DoctorRow, Filters, GameItem, LabelValue, MenuItem, Motion, Nav,
@@ -433,6 +434,8 @@ enum MenuKind {
 pub struct App {
     ui: slint::Weak<AppWindow>,
     session: Arc<Session>,
+    /// Settings are written through this, in order.
+    writer: Writer,
     games: Vec<Game>,
     covers: HashMap<String, slint::Image>,
     versions: Vec<VersionEntry>,
@@ -555,12 +558,14 @@ impl App {
 
     fn with_session(ui: &AppWindow, session: Session) -> Self {
         let session = Arc::new(session);
+        let writer = Writer::new(&session);
         let cfg = session.settings();
         let opts = Options::basic(None);
         let page = Page::new(0, &opts);
         let mut app = App {
             ui: ui.as_weak(),
             session,
+            writer,
             games: Vec::new(),
             covers: HashMap::new(),
             versions: Vec::new(),
@@ -727,13 +732,18 @@ impl App {
             }
             return post(move |a| a.app_update_checked(Some(info), asked));
         }
-        spawn(&self.session, move |s| {
-            if let Some(ch) = first {
-                s.update_settings(|c| ch.apply(c));
-            }
+        let check = move |s: &Session| {
             let info = s.app_update_check();
             post(move |a| a.app_update_checked(Some(info), asked));
-        });
+        };
+        match first {
+            // Read back only once it is written, after the writes queued before it.
+            Some(ch) => self.writer.write(move |s| {
+                s.update_settings(|c| ch.apply(c));
+                spawn(s, check);
+            }),
+            None => spawn(&self.session, check),
+        }
     }
 
     fn start_scan(&mut self) {
@@ -4709,9 +4719,14 @@ impl App {
     /// Applies a settings change to the app's copy now and to config.json in the background.
     fn change(&mut self, ch: Change) {
         ch.apply(&mut self.cfg);
-        spawn(&self.session, move |s| {
+        self.writer.write(move |s| {
             s.update_settings(|c| ch.apply(c));
         });
+    }
+
+    /// Everything changed so far is on disk when this returns.
+    pub fn finish_writes(&self) {
+        self.writer.flush();
     }
 
     fn activate_settings(&mut self, id: Id) {
@@ -4750,9 +4765,9 @@ impl App {
                         // A build source switch changes what the FSR 4 lists offer: write
                         // it, then read the lists again, in that order.
                         ch.apply(&mut self.cfg);
-                        spawn(&self.session, move |s| {
+                        self.writer.write(move |s| {
                             s.update_settings(|c| ch.apply(c));
-                            read_device_and_options(s);
+                            spawn(s, read_device_and_options);
                         });
                     } else {
                         self.change(ch);
@@ -5146,7 +5161,10 @@ impl App {
         }
         self.updating = true;
         self.update_line = "Updating. The app reopens by itself when it is done...".into();
-        spawn(&self.session, |s| {
+        let writer = self.writer.clone();
+        spawn(&self.session, move |s| {
+            // The update replaces this program: what was changed has to be on disk first.
+            writer.flush();
             let result = s.app_update_apply(
                 &crate::selfupdate::Host,
                 &mut |p: &Progress| {
@@ -5171,6 +5189,7 @@ impl App {
     /// closes at once.
     pub fn request_close(&mut self) -> bool {
         if self.closing || !self.working() {
+            self.finish_writes();
             return true;
         }
         self.closing = true;
@@ -5190,6 +5209,7 @@ impl App {
 
     fn close_if_done(&mut self) {
         if self.closing && !self.working() {
+            self.finish_writes();
             let _ = slint::quit_event_loop();
         }
     }
