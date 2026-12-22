@@ -46,6 +46,10 @@ pub struct UninstallReport {
     /// Libraries under a shared name whose owner is in real doubt: the game's own or
     /// OptiScaler's. Only the store that sold the game can say.
     pub uncertain: Vec<String>,
+    /// Files that are no longer what was installed and are not OptiScaler's: a game update
+    /// or a file check wrote them. They are newer than anything stored, so they were left
+    /// as they are; a stored original of one is in `moved_to`.
+    pub kept_newer: Vec<String>,
     /// There is real reason to doubt that the game folder holds the game's own files and
     /// only those. `uncertain` may be empty: a file that is gone cannot be listed.
     pub check_files: bool,
@@ -80,6 +84,15 @@ impl UninstallReport {
         if !self.uncertain.iter().any(|r| same_rel(r, rel)) {
             crate::log!("[Uninstall] May be the game's own or OptiScaler's: {rel}");
             self.uncertain.push(rel.to_string());
+        }
+    }
+
+    fn note_newer(&mut self, rel: &str) {
+        crate::log!(
+            "[Uninstall] '{rel}' has changed since the install and is not OptiScaler's: left it as it is."
+        );
+        if !self.kept_newer.iter().any(|r| same_rel(r, rel)) {
+            self.kept_newer.push(rel.to_string());
         }
     }
 
@@ -296,6 +309,21 @@ fn try_restore(
         return false;
     }
     copy_atomic(&src, &dst).is_ok() && hash::same_contents(&src, &dst)
+}
+
+/// Whether the file at `rel` is byte for byte what was there before the install.
+fn is_original_in_place(m: &InstallationManifest, game_dir: &Path, rel: &str) -> bool {
+    let before = m
+        .files_overwritten
+        .iter()
+        .find(|r| same_rel(&r.relative_path, rel))
+        .and_then(|r| r.pre_install_sha256.as_deref());
+    before.is_some_and(|h| {
+        join_safe(game_dir, rel)
+            .ok()
+            .and_then(hash::sha256)
+            .is_some_and(|now| now.eq_ignore_ascii_case(h))
+    })
 }
 
 fn in_backed_up(m: &InstallationManifest, rel: &str) -> bool {
@@ -710,7 +738,15 @@ impl Installer {
         if let Some(m) = &manifest {
             // Originals dropped by healing count: the game's own copy of one may be gone.
             seen = m.optiscaler_was_present || !m.dropped_originals.is_empty();
-            self.revert_with_manifest(&own, key, game_dir, legacy_backup_dir, m, &mut report);
+            self.revert_with_manifest(
+                &own,
+                &held,
+                key,
+                game_dir,
+                legacy_backup_dir,
+                m,
+                &mut report,
+            );
             if report.failed.is_empty() {
                 match swapped::forget_swaps_on_top(&self.store, key, game_dir, m) {
                     Ok(()) => held = SwapHeld::load(&self.store, key),
@@ -755,9 +791,11 @@ impl Installer {
         Ok(report)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn revert_with_manifest(
         &self,
         own: &Ownership,
+        held: &SwapHeld,
         key: &Path,
         game_dir: &Path,
         legacy_backup_dir: &Path,
@@ -787,16 +825,20 @@ impl Installer {
             if fs::symlink_metadata(&p).is_err() {
                 continue;
             }
-            let post = m
+            let record = m
                 .files_created
                 .iter()
-                .find(|r| same_rel(&r.relative_path, rel))
-                .and_then(|r| r.post_install_sha256.as_deref());
-            let unchanged = post
-                .is_some_and(|h| hash::sha256(&p).is_some_and(|now| now.eq_ignore_ascii_case(h)));
-            // Settings and logs change by design.
-            let lower = rel.to_lowercase();
-            let changes = lower.ends_with(".ini") || lower.ends_with(".log");
+                .find(|r| same_rel(&r.relative_path, rel));
+            let post = record.and_then(|r| r.post_install_sha256.as_deref());
+            let unchanged = record.is_some_and(|r| {
+                hash::sha256(&p).is_some_and(|now| {
+                    r.post_install_sha256
+                        .iter()
+                        .chain(&r.replaced_sha256)
+                        .any(|h| now.eq_ignore_ascii_case(h))
+                })
+            }) || held.installed_at(game_dir, rel, &p);
+            let changes = ownership::changes_by_design(rel);
             let mut keep = false;
             if m.dropped_originals.iter().any(|d| same_rel(d, rel)) {
                 // It was once listed as the game's, and the game may have it back since.
@@ -809,6 +851,14 @@ impl Installer {
                 }
             } else if in_own_folder(rel) && post.is_some() && !unchanged && !changes {
                 keep = !own.recognised(rel, &p);
+            } else if !unchanged
+                && record.is_some_and(|r| ownership::is_newer_game_file(own, r, &p))
+            {
+                report.note_newer(rel);
+                continue;
+            } else if post.is_none() && !changes {
+                // An old record with no hashes cannot say whose this is now.
+                keep = ownership::is_real_file(&p) && own.keep_copy(rel, &p);
             }
             take_out(game_dir, rel, keep, report);
         }
@@ -826,6 +876,9 @@ impl Installer {
                 .collect()
         };
         for (rel, backup_rel) in restores {
+            if self.leave_as_it_is(own, held, key, game_dir, legacy_backup_dir, m, &rel, report) {
+                continue;
+            }
             match self
                 .store
                 .restore_file(key, game_dir, &rel, backup_rel.as_deref())
@@ -834,7 +887,7 @@ impl Installer {
                 Ok(false) => {
                     if try_restore(game_dir, legacy_backup_dir, &rel, backup_rel.as_deref()) {
                         report.note_restored(&rel);
-                    } else {
+                    } else if !is_original_in_place(m, game_dir, &rel) {
                         crate::log!("[Uninstall] The backup holds no original of '{rel}'.");
                         report.missing_backups.push(rel);
                     }
@@ -867,10 +920,9 @@ impl Installer {
             if !p.is_dir() {
                 continue;
             }
-            let ours = known.eq_ignore_ascii_case("D3D12_Optiscaler")
-                || (known.eq_ignore_ascii_case("Licenses")
-                    && contains_ic(&m.installed_directories, known));
-            let result = if ours {
+            // Only the folder nobody else uses goes with what is in it: a game update may
+            // have put files of its own in any other.
+            let result = if known.eq_ignore_ascii_case("D3D12_Optiscaler") {
                 fsutil::remove_dir_all(&p)
             } else {
                 fsutil::remove_dir(&p)
@@ -879,6 +931,76 @@ impl Installer {
                 crate::log!("[Uninstall] Removed known OptiScaler directory: {known}");
             }
         }
+    }
+
+    /// Before the original of `rel` goes back over what is in the game: true when that
+    /// file must stay. A newer game file stays, with the stored original copied to the
+    /// leftovers folder. One an old record cannot vouch for is copied there first, and
+    /// the restore goes on.
+    #[allow(clippy::too_many_arguments)]
+    fn leave_as_it_is(
+        &self,
+        own: &Ownership,
+        held: &SwapHeld,
+        key: &Path,
+        game_dir: &Path,
+        legacy_backup_dir: &Path,
+        m: &InstallationManifest,
+        rel: &str,
+        report: &mut UninstallReport,
+    ) -> bool {
+        let record = m
+            .files_overwritten
+            .iter()
+            .find(|r| same_rel(&r.relative_path, rel));
+        let Ok(path) = join_safe(game_dir, rel) else {
+            return false;
+        };
+        if !ownership::is_real_file(&path) || held.installed_at(game_dir, rel, &path) {
+            return false;
+        }
+        let stored_name = record
+            .and_then(|r| r.backup_relative_path.clone())
+            .filter(|b| !b.trim().is_empty())
+            .unwrap_or_else(|| rel.to_string());
+        let stored = [self.store.files_dir(key), legacy_backup_dir.to_path_buf()]
+            .iter()
+            .filter_map(|d| join_safe(d, &stored_name).ok())
+            .find(|p| p.is_file());
+        // Already the original: putting it back again changes nothing.
+        if stored
+            .as_ref()
+            .is_some_and(|s| ownership::same_contents(s, &path))
+        {
+            return false;
+        }
+        let newer = record.is_some_and(|r| ownership::is_newer_game_file(own, r, &path));
+        let unvouched = record.is_none_or(|r| r.post_install_sha256.is_none())
+            && !ownership::changes_by_design(rel)
+            && own.keep_copy(rel, &path);
+        // What is copied aside: the older original, or the file about to be replaced.
+        let aside = if newer {
+            stored.as_deref()
+        } else if unvouched && stored.is_some() {
+            Some(path.as_path())
+        } else {
+            None
+        };
+        if newer {
+            report.note_newer(rel);
+        }
+        if let Some(copy) = aside {
+            match ownership::save_aside(game_dir, rel, copy) {
+                Ok(_) => report.note_moved(game_dir, rel),
+                Err(e) => {
+                    report
+                        .failed
+                        .push(format!("{rel}: could not keep a copy: {e}"));
+                    return true;
+                }
+            }
+        }
+        newer
     }
 
     /// Installs from before manifests: only names that are unambiguously OptiScaler's are

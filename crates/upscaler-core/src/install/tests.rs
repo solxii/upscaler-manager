@@ -261,9 +261,9 @@ fn a_reinstall_keeps_the_original_backups_and_the_players_settings() {
 }
 
 #[test]
-fn an_existing_backup_is_never_replaced_by_a_stand_in() {
-    // A backup already in the store (AlreadyBackedUp) is the original; the file sitting in
-    // the game now is not, and must not take its place.
+fn a_backup_no_record_claims_is_kept_beside_the_file_the_game_has_now() {
+    // Nothing says when the stored copy was made. Removal brings back what was there before
+    // the install, and the older copy is not lost.
     let fx = Fx::new();
     let store = fx.installer.store();
     put(&fx.game_dir.join("dxgi.dll"), b"ORIGINAL");
@@ -276,16 +276,23 @@ fn an_existing_backup_is_never_replaced_by_a_stand_in() {
     fx.install(&mut game, &fx.plan()).unwrap();
     assert_eq!(
         fs::read(store.files_dir(&fx.game_dir).join("dxgi.dll")).unwrap(),
-        b"ORIGINAL"
+        b"SOME-OTHER-STATE"
     );
     assert!(
         fx.manifest()
             .backed_up_files
             .contains(&"dxgi.dll".to_string())
     );
-
     fx.installer.uninstall(&mut game).unwrap();
-    assert_eq!(fs::read(fx.game_dir.join("dxgi.dll")).unwrap(), b"ORIGINAL");
+    assert_eq!(
+        fs::read(fx.game_dir.join("dxgi.dll")).unwrap(),
+        b"SOME-OTHER-STATE"
+    );
+    let kept = fs::read_dir(super::ownership::leftovers_dir(&fx.game_dir))
+        .unwrap()
+        .flatten()
+        .any(|e| fs::read(e.path()).is_ok_and(|b| b == b"ORIGINAL"));
+    assert!(kept, "the older copy is in the leftovers folder");
 }
 
 #[test]
@@ -442,14 +449,16 @@ fn reverting_an_install_the_csharp_app_made() {
   "InstalledDirectories": ["Licenses"],
   "FilesCreated": [
     {{"RelativePath": "OptiScaler.ini", "ExistedBefore": false, "PostInstallSha256": "AB"}},
-    {{"RelativePath": "Licenses\\OptiScaler.txt", "ExistedBefore": false, "PostInstallSha256": "CD"}}
+    {{"RelativePath": "Licenses\\OptiScaler.txt", "ExistedBefore": false, "PostInstallSha256": "{license}"}}
   ],
   "FilesOverwritten": [
-    {{"RelativePath": "dxgi.dll", "BackupRelativePath": "dxgi.dll", "ExistedBefore": true, "PreInstallSha256": "EF", "PostInstallSha256": "01"}}
+    {{"RelativePath": "dxgi.dll", "BackupRelativePath": "dxgi.dll", "ExistedBefore": true, "PreInstallSha256": "EF", "PostInstallSha256": "{installed}"}}
   ],
   "PreInstallKeyFiles": [{{"RelativePath": "dxgi.dll", "Existed": true, "Sha256": "EF"}}]
 }}"#,
-        dir = serde_json::to_string(fx.game_dir.to_str().unwrap()).unwrap()
+        dir = serde_json::to_string(fx.game_dir.to_str().unwrap()).unwrap(),
+        installed = crate::hash::sha256(&fx.game_dir.join("dxgi.dll")).unwrap(),
+        license = crate::hash::sha256(&fx.game_dir.join("Licenses/OptiScaler.txt")).unwrap(),
     );
     put(&store.manifest_path(&fx.game_dir), manifest.as_bytes());
 

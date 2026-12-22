@@ -10,7 +10,7 @@ use super::ini_select::{
 use super::layout::{self, CRITICAL_FILES};
 use super::ownership::{self, Ownership, file_name_of, in_own_folder, is_real_file, same_rel};
 use super::paths::{is_plain_file_name, is_within, join_safe, relative_to};
-use super::swapped::SwapHeld;
+use super::swapped::{self, SwapHeld};
 use super::txn::Txn;
 use super::{DriverFileInput, InstallError, Installer, OmniBuildInput};
 use crate::analyze;
@@ -423,14 +423,36 @@ impl Ctx<'_> {
             .dropped_originals
             .iter()
             .any(|d| same_rel(d, relative));
-        // A file that was OptiScaler's "original" has since been replaced by something
-        // else, such as the game's own file after a file check: that one is an original.
-        let came_back = dropped && existed && self.replaced_by_another(relative, &dest);
+        // A file the game has put there since the record was made is its original now:
+        // one that was OptiScaler's "original" and has been replaced, say by a file check,
+        // or one a game update wrote over what was installed.
+        let newer = existed
+            && !self.swapped.installed_at(self.game_dir, relative, &dest)
+            && self.record_of(relative).is_some_and(|r| {
+                ownership::is_newer_game_file(self.own, r, &dest)
+                    && !ownership::same_contents(&dest, src)
+            });
+        // A file in OptiScaler's own folders is never the game's; an unknown one there is
+        // kept for the player.
+        if newer && in_own_folder(relative) {
+            self.keep(relative, &dest)?;
+        }
+        let came_back = existed
+            && ((newer && !in_own_folder(relative))
+                || (dropped && self.replaced_by_another(relative, &dest)));
         if came_back {
             crate::log!("[{tag}] {relative} is no longer ours; backing it up");
+            // What was stored is older than what is there now.
+            self.keep_stored_original(relative)?;
             self.manifest
                 .files_created
                 .retain(|r| !same_rel(&r.relative_path, relative));
+            self.manifest
+                .files_overwritten
+                .retain(|r| !same_rel(&r.relative_path, relative));
+            self.manifest
+                .backed_up_files
+                .retain(|r| !same_rel(r, relative));
             self.manifest
                 .dropped_originals
                 .retain(|d| !same_rel(d, relative));
@@ -487,8 +509,10 @@ impl Ctx<'_> {
                     self.manifest.backed_up_files.push(relative.to_string());
                 }
                 BackupOutcome::AlreadyBackedUp => {
-                    // The store keeps the first copy, the original; this file stands in for it.
-                    crate::log!("[{tag}] A backup of {relative} was already stored; kept it");
+                    // A copy no record claims. Where the game's file differs from it, that
+                    // file is the newer one and is what removal must bring back.
+                    crate::log!("[{tag}] A backup of {relative} was already stored");
+                    self.store_newer(relative)?;
                     if !contains_ic(&self.manifest.backed_up_files, relative) {
                         self.manifest.backed_up_files.push(relative.to_string());
                     }
@@ -524,6 +548,41 @@ impl Ctx<'_> {
         self.save()?;
         self.txn.copy_in(src, &dest)?;
         self.placed.push(relative.to_string());
+        Ok(())
+    }
+
+    fn record_of(&self, relative: &str) -> Option<&ManifestFileRecord> {
+        let m = &*self.manifest;
+        m.files_overwritten
+            .iter()
+            .chain(&m.files_created)
+            .find(|r| same_rel(&r.relative_path, relative))
+    }
+
+    /// Copies the stored original of `relative`, about to be replaced in the store, to the
+    /// leftovers folder.
+    fn keep_stored_original(&mut self, relative: &str) -> Result<(), InstallError> {
+        let stored = join_safe(&self.installer.store().files_dir(self.store_key), relative)?;
+        if stored.is_file() {
+            self.keep(relative, &stored)?;
+        }
+        Ok(())
+    }
+
+    /// Makes the file now in the game the stored original, keeping the one it replaces.
+    fn store_newer(&mut self, relative: &str) -> Result<(), InstallError> {
+        let dest = join_safe(self.game_dir, relative)?;
+        let stored = join_safe(&self.installer.store().files_dir(self.store_key), relative)?;
+        if ownership::same_contents(&dest, &stored) {
+            return Ok(());
+        }
+        self.keep_stored_original(relative)?;
+        self.installer.store().backup_file_replacing(
+            self.store_key,
+            self.game_dir,
+            relative,
+            None,
+        )?;
         Ok(())
     }
 
@@ -1023,6 +1082,7 @@ impl Installer {
 
         let release: Vec<String> = prep.files.iter().map(|f| f.rel.clone()).collect();
         let mut kept;
+        let placed;
         let result = {
             let mut ctx = Ctx {
                 installer: self,
@@ -1069,6 +1129,7 @@ impl Installer {
                 None => Ok(Vec::new()),
             });
             kept = std::mem::take(&mut ctx.kept);
+            placed = std::mem::take(&mut ctx.placed);
             retired
         };
 
@@ -1123,6 +1184,17 @@ impl Installer {
             });
         }
         txn.commit();
+        if let Some(mut replaced) = prior.clone() {
+            let was_replaced =
+                |r: &ManifestFileRecord| placed.iter().any(|p| same_rel(p, &r.relative_path));
+            replaced.files_created.retain(was_replaced);
+            replaced.files_overwritten.retain(was_replaced);
+            if let Err(e) =
+                swapped::forget_swaps_on_top(&self.store, &store_key, &game_dir, &replaced)
+            {
+                crate::log!("[Install] Could not tidy the swap record: {e}");
+            }
+        }
         kept.extend(ownership::purge_dropped(&own, &game_dir, &files_dir, &manifest, true).kept);
         if !kept.is_empty() {
             prep.notes.push(format!(
@@ -1477,9 +1549,13 @@ fn set_aside_unchosen_driver_files(
             .iter()
             .any(|r| same_rel(&r.relative_path, &rel));
         if !ours && !recorded && !in_own_folder(&rel) {
-            ctx.installer
-                .store()
-                .backup_file(ctx.store_key, ctx.game_dir, &rel, None)?;
+            let outcome =
+                ctx.installer
+                    .store()
+                    .backup_file(ctx.store_key, ctx.game_dir, &rel, None)?;
+            if outcome == BackupOutcome::AlreadyBackedUp {
+                ctx.store_newer(&rel)?;
+            }
             ctx.manifest.backed_up_files.push(rel.clone());
             ctx.manifest.files_overwritten.push(ManifestFileRecord {
                 relative_path: rel.clone(),

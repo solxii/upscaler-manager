@@ -732,12 +732,20 @@ impl DllSwapService {
         // ── Phase 1: back up every copy we have not already backed up ───────
         let mut created: Vec<String> = Vec::new();
         for copy in &slot.copies {
-            if existing
+            if let Some(known) = existing
                 .copies
-                .iter()
-                .any(|c| c.directory.eq_ignore_ascii_case(&copy.directory))
+                .iter_mut()
+                .find(|c| c.directory.eq_ignore_ascii_case(&copy.directory))
             {
-                continue; // already ours; its original is already stored
+                // Its original is stored already, unless the game has written this file
+                // since: then that is what Undo must bring back.
+                if !held_by_optiscaler(&copy.directory)
+                    && let Err(e) = self.refresh_original(game, known, copy, &slot.file_name)
+                {
+                    self.drop_created(install, &created);
+                    return Err(e);
+                }
+                continue;
             }
             if held_by_optiscaler(&copy.directory) {
                 continue;
@@ -945,6 +953,53 @@ impl DllSwapService {
                 hash::sha256(path_of(&copy.directory, file_name)).is_some_and(|now| now == h)
             })
             || self.installed_over(game, copy, file_name)
+    }
+
+    /// Where the file at a copy this app swapped is neither its build nor the stored
+    /// original, a game update has replaced it: it becomes the original, and the older one
+    /// is copied to the leftovers folder.
+    fn refresh_original(
+        &self,
+        game: &Game,
+        record: &mut SwappedCopy,
+        copy: &SwapCopy,
+        file_name: &str,
+    ) -> Result<(), SwapError> {
+        let target = path_of(&record.directory, file_name);
+        let Some(now) = hash::sha256(&target) else {
+            return Ok(());
+        };
+        if still_ours(record, file_name) || record.original_sha256.as_ref() == Some(&now) {
+            return Ok(());
+        }
+        let install = Path::new(&game.install_path);
+        let stored = self.store.files_dir(install).join(&record.backup_relative);
+        let failed = |e: String| {
+            SwapError::Failed(format!(
+                "Could not back up the {file_name} the game now has in {}: {e}. Nothing was \
+                 changed.",
+                record.directory
+            ))
+        };
+        if record.existed_before && stored.is_file() {
+            swapped::keep_aside(install, file_name, &stored).map_err(|e| failed(e.to_string()))?;
+        }
+        self.store
+            .backup_file_replacing(
+                install,
+                Path::new(&record.directory),
+                file_name,
+                Some(&record.backup_relative),
+            )
+            .map_err(|e| failed(e.to_string()))?;
+        record.original_sha256 = Some(now);
+        record.original_version = copy.version.clone();
+        record.existed_before = true;
+        crate::log!(
+            "[Swap] The game has replaced {file_name} in {}; that file is its original now.",
+            record.directory
+        );
+        Ok(())
     }
 
     fn drop_created(&self, install: &Path, created: &[String]) {

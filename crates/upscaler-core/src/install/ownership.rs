@@ -106,6 +106,46 @@ fn is_unambiguous(rel: &str) -> bool {
     UNAMBIGUOUS_NAMES.iter().any(|u| u.eq_ignore_ascii_case(n))
 }
 
+/// Settings and logs change by design.
+pub(crate) fn changes_by_design(rel: &str) -> bool {
+    let lower = rel.to_lowercase();
+    lower.ends_with(".ini") || lower.ends_with(".log")
+}
+
+/// Whether the file at `path` is something the install's records do not account for: not
+/// what was written there (`record.post`, or a step of an unfinished operation), not the
+/// original, and not OptiScaler's. A game update or a file check put it there, so it is
+/// newer than anything stored and nothing goes over it.
+///
+/// `false` where the record cannot tell: no hash of what was written, except for a driver
+/// file the install took out of the way, where anything present is new.
+pub(crate) fn is_newer_game_file(
+    own: &Ownership,
+    record: &ManifestFileRecord,
+    path: &Path,
+) -> bool {
+    let rel = &record.relative_path;
+    if !is_real_file(path) || changes_by_design(rel) {
+        return false;
+    }
+    let set_aside = record.existed_before
+        && record.post_install_sha256.is_none()
+        && crate::components::amd_driver_files::api_of(file_name_of(rel)).is_some();
+    if record.post_install_sha256.is_none() && !set_aside {
+        return false;
+    }
+    let Some(now) = hash::sha256(path) else {
+        return false;
+    };
+    let known = record
+        .post_install_sha256
+        .iter()
+        .chain(&record.replaced_sha256)
+        .chain(&record.pre_install_sha256)
+        .any(|h| h.eq_ignore_ascii_case(&now));
+    !known && !own.certain(rel, path, true)
+}
+
 /// A regular file, not a link to one.
 pub(crate) fn is_real_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())

@@ -472,6 +472,86 @@ fn a_swap_is_found_after_removal_under_another_spelling_of_the_folder() {
     assert_eq!(tree(&w.game_dir), before);
 }
 
+// ── Files the game has replaced since ───────────────────────────────────────
+
+fn kept_in_leftovers(w: &World, name: &str, bytes: &str) -> bool {
+    let dir = super::ownership::leftovers_dir(&w.game_dir);
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        e.file_name().to_string_lossy().starts_with(name)
+            && fs::read_to_string(e.path()).is_ok_and(|t| t == bytes)
+    })
+}
+
+/// A game update over a replaced file, and one that brings a file where the install had
+/// added one: Remove leaves both, says so, and keeps the older original.
+#[test]
+fn removal_keeps_what_a_game_update_wrote() {
+    let w = with_originals();
+    fs::remove_file(w.game_dir.join("amd_fidelityfx_dx12.dll")).unwrap();
+    w.install().unwrap();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS-patched");
+    put(&w.game_dir.join("amd_fidelityfx_dx12.dll"), b"GAME-FFX-new");
+    put(&w.game_dir.join("Licenses/game.txt"), b"the game's");
+    let report = w.remove();
+    assert_eq!(read(&w, "libxess.dll"), "GAME-XESS-patched");
+    assert_eq!(read(&w, "amd_fidelityfx_dx12.dll"), "GAME-FFX-new");
+    assert_eq!(read(&w, "Licenses/game.txt"), "the game's");
+    assert_eq!(read(&w, "dxgi.dll"), "GAME-DXGI");
+    let mut kept = report.kept_newer.clone();
+    kept.sort();
+    assert_eq!(kept, ["amd_fidelityfx_dx12.dll", "libxess.dll"]);
+    assert!(kept_in_leftovers(&w, "libxess.dll", "GAME-XESS"));
+}
+
+#[test]
+fn an_update_stores_what_a_game_update_wrote() {
+    let w = with_originals();
+    fs::remove_file(w.game_dir.join("amd_fidelityfx_dx12.dll")).unwrap();
+    w.install().unwrap();
+    put(&w.game_dir.join("libxess.dll"), b"GAME-XESS-patched");
+    put(&w.game_dir.join("amd_fidelityfx_dx12.dll"), b"GAME-FFX-new");
+    let patched = {
+        put(&w.release.join("OptiScaler.dll"), b"OPTI-v2");
+        w.install().unwrap();
+        w.remove();
+        tree(&w.game_dir)
+    };
+    assert_eq!(read(&w, "libxess.dll"), "GAME-XESS-patched");
+    assert_eq!(read(&w, "amd_fidelityfx_dx12.dll"), "GAME-FFX-new");
+    assert!(kept_in_leftovers(&w, "libxess.dll", "GAME-XESS"));
+    // And once more from there.
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(tree(&w.game_dir), patched);
+}
+
+/// A stored copy no record claims is older than a game file that differs from it.
+#[test]
+fn an_unclaimed_stored_copy_gives_way_to_the_games_file() {
+    let w = with_originals();
+    let before = tree(&w.game_dir);
+    put(
+        &w.store().files_dir(&w.game_dir).join("libxess.dll"),
+        b"STALE",
+    );
+    w.install().unwrap();
+    w.remove();
+    assert_eq!(tree(&w.game_dir), before);
+    assert!(kept_in_leftovers(&w, "libxess.dll", "STALE"));
+}
+
+#[test]
+fn swapping_again_after_a_game_update_undoes_to_the_updated_file() {
+    let w = with_originals();
+    w.swap("nvngx_dlss.dll", b"NEW-DLSS");
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS-patched");
+    w.swap("nvngx_dlss.dll", b"NEWER-DLSS");
+    assert_eq!(read(&w, "nvngx_dlss.dll"), "NEWER-DLSS");
+    w.undo("nvngx_dlss.dll");
+    assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS-patched");
+    assert!(kept_in_leftovers(&w, "nvngx_dlss.dll", "GAME-DLSS"));
+}
+
 // ── Read-only files ─────────────────────────────────────────────────────────
 
 fn with_read_only_originals() -> World {

@@ -84,6 +84,16 @@ impl SwapHeld {
         self.0.iter().filter(move |h| Some(&h.path) == key.as_ref())
     }
 
+    /// Whether the file at `path` is the build a swap wrote at `rel`.
+    pub(crate) fn installed_at(&self, game_dir: &Path, rel: &str, path: &Path) -> bool {
+        let mut at = self.at(game_dir, rel).peekable();
+        if at.peek().is_none() {
+            return false;
+        }
+        let now = hash::sha256(path);
+        at.any(|h| eq_hash(h.installed.as_deref(), now.as_deref()))
+    }
+
     pub(crate) fn covers(&self, game_dir: &Path, rel: &str) -> bool {
         self.at(game_dir, rel).next().is_some()
     }
@@ -257,4 +267,9 @@ pub(crate) fn forget_swaps_on_top(
         crate::swap::dll::try_delete_stored_backup(store, store_key, &stored);
     }
     Ok(())
+}
+
+/// Copies a stored original that is about to be replaced to the game's leftovers folder.
+pub(crate) fn keep_aside(game_dir: &Path, file_name: &str, stored: &Path) -> std::io::Result<()> {
+    super::ownership::save_aside(game_dir, file_name, stored).map(|_| ())
 }
