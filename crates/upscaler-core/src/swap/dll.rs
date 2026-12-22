@@ -1014,6 +1014,30 @@ impl DllSwapService {
         Ok(())
     }
 
+    /// Copies the stored originals of `copies` to the leftovers folder, ahead of the
+    /// record that points to them being dropped.
+    fn set_originals_aside(
+        &self,
+        install: &Path,
+        file_name: &str,
+        copies: &[SwappedCopy],
+    ) -> Result<(), SwapError> {
+        for copy in copies {
+            let stored = self.store.files_dir(install).join(&copy.backup_relative);
+            if !copy.existed_before || !stored.is_file() {
+                continue;
+            }
+            let name = swapped::aside_name(install, &path_of(&copy.directory, file_name));
+            let at = swapped::keep_aside(install, &name, &stored).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the original {file_name}: {e}. The record is kept."
+                ))
+            })?;
+            crate::log!("[Swap] The original {name} is at {}", at.display());
+        }
+        Ok(())
+    }
+
     fn drop_created(&self, install: &Path, created: &[String]) {
         for relative in created {
             try_delete_stored_backup(&self.store, install, relative);
@@ -1217,6 +1241,9 @@ impl DllSwapService {
             return Ok(Vec::new());
         }
 
+        let install = Path::new(&game.install_path);
+        self.set_originals_aside(install, &swapped.file_name, &replaced)?;
+
         if !ours.is_empty() {
             // A record naming only the copies still ours, so the tested revert path does
             // the restoring and drops exactly those stored originals. The hashes were
@@ -1274,6 +1301,16 @@ impl DllSwapService {
             .collect();
         if stale.is_empty() {
             return Ok(0);
+        }
+        let install = Path::new(&game.install_path);
+        let gone: Vec<SwappedFile> = manifest
+            .files
+            .iter()
+            .filter(|f| is_stale(f))
+            .cloned()
+            .collect();
+        for file in &gone {
+            self.set_originals_aside(install, &file.file_name, &file.copies)?;
         }
         for name in &stale {
             crate::log!(

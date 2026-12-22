@@ -623,6 +623,7 @@ impl Fsr4SwapService {
             .partition(|f| self.can_put_back(game, f));
 
         let install = Path::new(&game.install_path);
+        self.set_originals_aside(game, &replaced)?;
         let failures = self.put_back(game, &ours)?;
         if !failures.is_empty() {
             analyze::invalidate_cache_for_path(install);
@@ -632,8 +633,8 @@ impl Fsr4SwapService {
             )));
         }
 
-        // The originals of the files left alone are kept: they may be the only copy of
-        // that build, and the Storage page can remove them as spent backups.
+        // The originals of the files left alone stay in the store too: the Storage page can
+        // remove them as spent backups.
         if self.forget(game) {
             self.drop_backups(game, &ours);
         }
@@ -651,12 +652,16 @@ impl Fsr4SwapService {
     }
 
     /// Drops the record when none of its files is in the game any more. The stored
-    /// originals stay.
+    /// originals are copied to the leftovers folder first, where they can be found.
     pub fn forget_stale(&self, game: &Game) -> bool {
         let Some(manifest) = self.current(game) else {
             return false;
         };
         if manifest.files.iter().any(|f| target_of(f).is_file()) {
+            return false;
+        }
+        if let Err(e) = self.set_originals_aside(game, &manifest.files) {
+            crate::log!("[Fsr4] {e}");
             return false;
         }
         self.forget(game);
@@ -665,6 +670,26 @@ impl Fsr4SwapService {
             game.name
         );
         true
+    }
+
+    /// Copies the stored originals of `files` to the leftovers folder, ahead of the record
+    /// that points to them being dropped.
+    fn set_originals_aside(&self, game: &Game, files: &[Fsr4SwapFile]) -> Result<(), SwapError> {
+        let install = Path::new(&game.install_path);
+        for file in files {
+            let stored = self.store().files_dir(install).join(&file.backup_relative);
+            if !file.existed_before || !stored.is_file() {
+                continue;
+            }
+            let name = swapped::aside_name(install, &target_of(file));
+            let at = swapped::keep_aside(install, &name, &stored).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the original {name}: {e}. The record is kept."
+                ))
+            })?;
+            crate::log!("[Fsr4] The original {name} is at {}", at.display());
+        }
+        Ok(())
     }
 
     fn installed_over(&self, game: &Game, file: &Fsr4SwapFile) -> bool {

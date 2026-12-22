@@ -1118,3 +1118,48 @@ fn undo_leaves_a_file_that_is_already_the_recorded_original() {
     assert_eq!(read(&w, "nvngx_dlss.dll"), "GAME-DLSS");
     assert!(still_there(&w, b"GAME-PATCHED"));
 }
+
+// ── Records dropped with originals behind them ──────────────────────────────
+
+/// Whether the leftovers folder of the game holds these bytes.
+fn in_leftovers(w: &World, bytes: &[u8]) -> bool {
+    let mut found = false;
+    let dir = super::ownership::leftovers_dir(&w.game_dir);
+    crate::components::walk::for_each_file(&dir, false, |p| {
+        found |= fs::read(p).is_ok_and(|b| b == bytes);
+        true
+    });
+    found
+}
+
+#[test]
+fn a_swap_whose_file_is_gone_leaves_its_original_where_it_can_be_found() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD");
+    fs::remove_file(w.game_dir.join("nvngx_dlss.dll")).unwrap();
+    assert_eq!(w.swaps().forget_stale_swaps(&w.game()).unwrap(), 1);
+    assert!(in_leftovers(&w, b"GAME-DLSS"));
+}
+
+#[test]
+fn an_fsr4_setup_whose_files_are_gone_leaves_its_originals_where_they_can_be_found() {
+    let w = World::new();
+    put(&w.game_dir.join("amd_fidelityfx_dx12.dll"), b"GAME-FFX");
+    w.fsr4_apply().unwrap();
+    fs::remove_file(w.game_dir.join("amd_fidelityfx_dx12.dll")).unwrap();
+    fs::remove_file(w.game_dir.join("amd_fidelityfx_framegeneration_dx12.dll")).unwrap();
+    assert!(w.fsr4().forget_stale(&w.game()));
+    assert!(in_leftovers(&w, b"GAME-FFX"));
+}
+
+#[test]
+fn forgetting_a_patched_swap_leaves_its_original_where_it_can_be_found() {
+    let w = World::new();
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-DLSS");
+    w.swap("nvngx_dlss.dll", b"BUILD");
+    put(&w.game_dir.join("nvngx_dlss.dll"), b"GAME-PATCHED");
+    let record = w.slot("nvngx_dlss.dll", &[""]).swapped.unwrap();
+    w.swaps().revert_what_remains(&w.game(), &record).unwrap();
+    assert!(in_leftovers(&w, b"GAME-DLSS"));
+}

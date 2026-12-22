@@ -270,6 +270,20 @@ pub(crate) fn forget_swaps_on_top(
 }
 
 /// Copies a stored original that is about to be replaced to the game's leftovers folder.
-pub(crate) fn keep_aside(game_dir: &Path, file_name: &str, stored: &Path) -> std::io::Result<()> {
-    super::ownership::save_aside(game_dir, file_name, stored).map(|_| ())
+pub(crate) fn keep_aside(
+    game_dir: &Path,
+    file_name: &str,
+    stored: &Path,
+) -> std::io::Result<PathBuf> {
+    super::ownership::save_aside(game_dir, file_name, stored)
+}
+
+/// The name a game file is kept aside under: where it is in the game, else its own name.
+pub(crate) fn aside_name(game_dir: &Path, file: &Path) -> String {
+    super::paths::relative_to(game_dir, file).unwrap_or_else(|| {
+        file.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    })
 }
