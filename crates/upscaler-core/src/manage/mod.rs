@@ -85,9 +85,7 @@ pub mod releases;
 pub mod service;
 
 pub use amd_driver_library::{AmdDriverFile, AmdDriverImport, AmdDriverLibrary};
-pub use config_load::{
-    default_template_candidates, load_configuration, load_default_configuration,
-};
+pub use config_load::{load_configuration, load_default_configuration};
 pub use custom_dlls::{
     CUSTOM_FSR_SDK_DLL_NAME, CUSTOM_FSR4_DLL_NAME, CustomDllStore, FSR_SDK_DLL_NAMES, FsrSdkScan,
 };

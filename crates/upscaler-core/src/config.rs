@@ -1,13 +1,13 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 //! Load/save for config.json plus the pure config rules of
 //! Services/ComponentManagementService.cs (`LoadConfiguration`, `SaveConfiguration`,
-//! `MissesARepository`, `NightliesNeverListed`, `MergeReposFromTemplate`).
+//! `NightliesNeverListed`) and the built-in download sources.
 //!
 //! The file is the one the C# app writes: PascalCase names, null properties omitted,
 //! unknown properties ignored on load, missing ones defaulted, UTF-8 BOM tolerated.
 
 use crate::log;
-use crate::models::{AppConfiguration, json};
+use crate::models::{AppConfiguration, RepositoryConfig, ScanExclusion, json};
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -50,51 +50,70 @@ pub fn save(path: &Path, config: &AppConfiguration) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// True when any download source is blank, as in a config saved by a version that
-/// predates it (the nightlies were added in 0.35.0).
-pub fn misses_a_repository(config: &AppConfiguration) -> bool {
-    [
-        &config.opti_scaler,
-        &config.opti_scaler_betas,
-        &config.opti_scaler_nightly,
-        &config.opti_scaler_extras,
-        &config.fakenvapi,
-        &config.nukem_fg,
-        &config.opti_patcher,
-    ]
-    .iter()
-    .any(|r| r.is_blank())
-}
-
 /// True when the nightly repository is set but no nightly has ever been listed.
 pub fn nightlies_never_listed(config: &AppConfiguration, nightlies_listed: usize) -> bool {
     nightlies_listed == 0 && !config.opti_scaler_nightly.is_blank()
 }
 
-/// Copies the repositories (and, when the target has none, the scan exclusions) of the
-/// install-dir `template` config into `target`. User preferences already in `target`
-/// are left untouched. A repository is taken when the template's owner is non-empty.
-pub fn merge_repos_from_template(target: &mut AppConfiguration, template: &AppConfiguration) {
-    macro_rules! take {
-        ($($field:ident),+) => {$(
-            if !template.$field.repo_owner.is_empty() {
-                target.$field = template.$field.clone();
-            }
-        )+};
+/// The download sources built into the app. A release ships no config.json, so these are
+/// what a new install has. (The app's own repository is `AppRepository::current`.)
+pub const DEFAULT_OPTISCALER: (&str, &str) = ("optiscaler", "OptiScaler");
+pub const DEFAULT_OPTISCALER_BETAS: (&str, &str) = ("Agustinm28", "OptiScaler-Betas");
+pub const DEFAULT_OPTISCALER_NIGHTLY: (&str, &str) = ("optiscaler", "OptiScaler-nightly");
+pub const DEFAULT_OPTISCALER_EXTRAS: (&str, &str) = ("Agustinm28", "OptiScaler-Extras");
+pub const DEFAULT_FAKENVAPI: (&str, &str) = ("optiscaler", "fakenvapi");
+pub const DEFAULT_NUKEM_FG: (&str, &str) = ("Nukem9", "dlssg-to-fsr3");
+pub const DEFAULT_OPTIPATCHER: (&str, &str) = ("optiscaler", "OptiPatcher");
+
+/// Launcher entries that are not games, as (name, part of the install path).
+const DEFAULT_EXCLUSIONS: &[(&str, &str)] = &[
+    ("Wallpaper Engine", "wallpaper_engine"),
+    ("Steamworks Common Redistributables", "Steamworks Shared"),
+    ("GameSave", "GameSave"),
+    ("SteamVR", "SteamVR"),
+    ("Steam Linux Runtime", "SteamLinuxRuntime"),
+    ("Proton", "Proton "),
+    ("", "SteamLinuxRuntime"),
+    ("", "common/Proton "),
+    ("", "Proton Hotfix"),
+    ("", "Proton EasyAntiCheat Runtime"),
+    ("", "Proton BattlEye Runtime"),
+];
+
+/// Gives every blank download source its built-in value; one that is set is kept. A config
+/// with no source at all has never had the built-in settings, so its empty scan exclusion
+/// list gets the built-in one too. Returns whether anything changed.
+pub fn fill_default_sources(config: &mut AppConfiguration) -> bool {
+    let mut changed = false;
+    let mut all_blank = true;
+    for (repo, (owner, name)) in [
+        (&mut config.opti_scaler, DEFAULT_OPTISCALER),
+        (&mut config.opti_scaler_betas, DEFAULT_OPTISCALER_BETAS),
+        (&mut config.opti_scaler_nightly, DEFAULT_OPTISCALER_NIGHTLY),
+        (&mut config.opti_scaler_extras, DEFAULT_OPTISCALER_EXTRAS),
+        (&mut config.fakenvapi, DEFAULT_FAKENVAPI),
+        (&mut config.nukem_fg, DEFAULT_NUKEM_FG),
+        (&mut config.opti_patcher, DEFAULT_OPTIPATCHER),
+    ] {
+        if repo.is_blank() {
+            *repo = RepositoryConfig::new(owner, name);
+            changed = true;
+        } else {
+            all_blank = false;
+        }
     }
-    take!(
-        app,
-        opti_scaler,
-        opti_scaler_betas,
-        opti_scaler_nightly,
-        opti_scaler_extras,
-        fakenvapi,
-        nukem_fg,
-        opti_patcher
-    );
-    if target.scan_exclusions.is_empty() && !template.scan_exclusions.is_empty() {
-        target.scan_exclusions = template.scan_exclusions.clone();
+    if all_blank && config.scan_exclusions.is_empty() {
+        config.scan_exclusions = DEFAULT_EXCLUSIONS
+            .iter()
+            .map(|(name, segment)| ScanExclusion {
+                name: name.to_string(),
+                path_segment: segment.to_string(),
+                path_regex: None,
+            })
+            .collect();
+        changed = true;
     }
+    changed
 }
 
 #[cfg(test)]
@@ -114,14 +133,6 @@ mod tests {
             opti_patcher: RepositoryConfig::new("optiscaler", "OptiPatcher"),
             ..AppConfiguration::default()
         }
-    }
-
-    #[test]
-    fn a_config_from_before_the_nightlies_is_refilled() {
-        let mut saved = full();
-        saved.opti_scaler_nightly = RepositoryConfig::default();
-        assert!(misses_a_repository(&saved));
-        assert!(!misses_a_repository(&full()));
     }
 
     #[test]
@@ -320,30 +331,5 @@ mod tests {
         assert_eq!(back.language, "fr");
         assert_eq!(back.window_left, 5.0);
         assert!(back.window_top.is_nan());
-    }
-
-    #[test]
-    fn merging_from_the_template_fills_repos_and_keeps_preferences() {
-        let mut target = AppConfiguration {
-            language: "es".into(),
-            ..AppConfiguration::default()
-        };
-        let mut template = full();
-        template.scan_exclusions = vec![ScanExclusion {
-            name: "Proton".into(),
-            ..ScanExclusion::default()
-        }];
-        template.language = "xx".into();
-
-        merge_repos_from_template(&mut target, &template);
-
-        assert_eq!(target.language, "es");
-        assert_eq!(target.opti_scaler.repo_name, "OptiScaler");
-        assert_eq!(target.scan_exclusions.len(), 1);
-        assert!(target.app.is_blank()); // the template had no App repo
-
-        target.scan_exclusions[0].name = "Mine".into();
-        merge_repos_from_template(&mut target, &template);
-        assert_eq!(target.scan_exclusions[0].name, "Mine");
     }
 }
