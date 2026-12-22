@@ -346,6 +346,16 @@ pub fn build_install_preview(req: &InstallPreviewRequest<'_>) -> InstallPreview 
     // safe answer if it ever did.
     let mut preview = build_preview(&ids, req.injection_dll).unwrap_or_default();
 
+    // OptiScaler.dll is installed under the injection name only, never beside it.
+    if !req
+        .injection_dll
+        .is_some_and(|n| n.eq_ignore_ascii_case("OptiScaler.dll"))
+    {
+        preview
+            .files
+            .retain(|f| !f.eq_ignore_ascii_case("OptiScaler.dll"));
+    }
+
     // The custom backend writes ONLY the user's DLLs, overlaid on OptiScaler's installed
     // files: known names swap the bundled file in place, unknown names are added. Replace
     // the component's potential-swap list with the actual overlay, honestly annotated.
@@ -911,6 +921,22 @@ mod tests {
             ..req(Fsr4Backend::Default)
         });
         assert!(p.files.contains(&extra[0]));
+    }
+
+    #[test]
+    fn the_main_dll_is_previewed_once_under_the_name_it_is_installed_as() {
+        let of = |injection_dll| {
+            build_install_preview(&InstallPreviewRequest {
+                injection_dll: Some(injection_dll),
+                ..req(Fsr4Backend::Default)
+            })
+            .files
+        };
+        let files = of("dxgi.dll");
+        assert!(files.iter().any(|f| f == "dxgi.dll"));
+        assert!(!files.iter().any(|f| f == "OptiScaler.dll"));
+        let files = of("OptiScaler.dll");
+        assert_eq!(files.iter().filter(|f| *f == "OptiScaler.dll").count(), 1);
     }
 
     #[test]
