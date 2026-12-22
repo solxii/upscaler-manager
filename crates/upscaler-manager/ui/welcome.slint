@@ -1,9 +1,24 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
-// Welcome: shown on the first launch, and again from Settings, About.
-import { Theme } from "theme.slint";
+// Welcome: a short setup shown on the first launch, and again from Settings, About.
+// Four steps: what the app does, how you play, the first recipe, a summary.
+import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
-import { Btn, DialogShell, DialogActions } from "widgets.slint";
+import { ChoiceItem, LabelValue } from "types.slint";
+import { Btn, DialogShell, MonoLabel, RevealFlick } from "widgets.slint";
 import { Switch } from "settings.slint";
+
+// What the steps show. Rust owns all of it.
+export global Setup {
+    in-out property <int> step;
+    in-out property <[ChoiceItem]> sizes;
+    in-out property <[ChoiceItem]> keys;
+    in-out property <[ChoiceItem]> versions;
+    in-out property <string> versions-note;
+    in-out property <[ChoiceItem]> upscalers;
+    in-out property <[LabelValue]> summary;
+    // About the menu key: waiting for one, or why one was refused.
+    in-out property <string> note;
+}
 
 component Para inherits Text {
     wrap: word-wrap;
@@ -12,52 +27,229 @@ component Para inherits Text {
     color: Theme.text-2;
 }
 
+component Hint inherits Text {
+    wrap: word-wrap;
+    font-family: Theme.sans;
+    font-size: Theme.text-m;
+    color: Theme.muted;
+}
+
+// One question's answers, `per` to a line, all the same width.
+component Picks inherits VerticalLayout {
+    in property <string> question;
+    in property <[ChoiceItem]> choices;
+    in property <int> per: 2;
+    in property <length> room;
+    spacing: Theme.space-2;
+    MonoLabel {
+        raw: root.question;
+    }
+    for row in ceil(root.choices.length / root.per): HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        for col in min(root.per, root.choices.length - row * root.per): Btn {
+            property <ChoiceItem> c: root.choices[row * root.per + col];
+            width: (root.room - (root.per - 1) * Theme.space-2) / root.per;
+            nav-id: self.c.id;
+            text: self.c.label;
+            group: 14;
+            on: self.c.on;
+            checkable: true;
+            checked: self.c.on;
+            label: root.question + ": " + self.c.label;
+            font: Theme.text-l;
+            border-color: self.lit ? Theme.focus : self.c.on ? Theme.chosen : Theme.border;
+        }
+    }
+}
+
 export component Welcome inherits DialogShell {
     in property <bool> pad-on;
-    title: "Welcome to Upscaler Manager";
-    card-width: 600px;
-    Para {
-        text: "It puts OptiScaler into your games, so they can use FSR 4, XeSS or DLSS in place of the upscaler they ship with. Every file it replaces is backed up, and removing OptiScaler from a game puts the originals back.";
+    private property <int> step: Setup.step;
+    // The width inside the card and its padding.
+    private property <length> room: min(self.card-width, root.width - 2 * Theme.space-4) - 2 * Theme.space-5;
+    title: self.step == 0 ? "Welcome to Upscaler Manager"
+        : self.step == 1 ? "How you play"
+        : self.step == 2 ? "Your first recipe"
+        : "Ready";
+    summary: (self.step + 1) + " of 4";
+    card-width: 640px;
+
+    // A new step fades in and starts at its top.
+    private property <float> r: 1;
+    private property <bool> snap;
+    animate r {
+        duration: root.snap ? 0ms : Motion.enter;
+        easing: cubic-bezier(0.2, 0, 0, 1);
     }
-    Para {
-        text: "To list and download OptiScaler releases and cover art it goes online. Settings, Network shows every connection it can make, and each one can be switched off.";
+    changed step => {
+        self.snap = true;
+        self.r = 0;
+        self.snap = false;
+        self.r = 1;
+        flick.content-y = 0px;
     }
-    Rectangle {
-        background: Theme.surface-2;
-        border-radius: Theme.radius;
-        height: row.preferred-height;
-        row := HorizontalLayout {
-            padding: 14px;
-            spacing: Theme.space-4;
-            VerticalLayout {
-                spacing: Theme.space-1;
-                horizontal-stretch: 1;
-                Text {
-                    text: "Move around with a controller";
-                    font-family: Theme.sans;
-                    font-size: Theme.text-xl;
-                    color: Theme.text;
+
+    flick := RevealFlick {
+        group: 14;
+        snap-ends: true;
+        interactive: true;
+        opacity: root.r;
+        // As tall as the step, or what the window leaves; then it scrolls.
+        height: min(body.preferred-height, root.height - Theme.s(110px) - 112px);
+        content-width: self.width;
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: flick.width;
+            height: self.preferred-height;
+            // Room for a focus line at the edges.
+            padding: 4px;
+            spacing: Theme.space-3;
+
+            if root.step == 0: VerticalLayout {
+                spacing: Theme.space-3;
+                Para {
+                    text: "It puts OptiScaler into your games, so they can use FSR 4, XeSS or DLSS in place of the upscaler they ship with. Every file it replaces is backed up, and removing OptiScaler from a game puts the originals back.";
                 }
-                Text {
-                    text: "Made for handhelds and the couch. Turn it off if the app should ignore your controllers. It stays in Settings, General either way.";
-                    wrap: word-wrap;
-                    font-family: Theme.sans;
-                    font-size: Theme.text-m;
-                    color: Theme.muted;
+                Para {
+                    text: "To list and download OptiScaler releases and cover art it goes online. Settings, Network shows every connection it can make, and each one can be switched off.";
+                }
+                Para {
+                    text: "A short setup asks how you play and what Install should write. It can be skipped.";
                 }
             }
-            Switch {
-                nav-id: Ids.welcome-pad;
-                on: root.pad-on;
-                label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
-                y: (parent.height - self.height) / 2;
+
+            if root.step == 1: VerticalLayout {
+                spacing: Theme.space-3;
+                Rectangle {
+                    background: Theme.surface-2;
+                    border-radius: Theme.radius;
+                    height: pad-row.preferred-height;
+                    pad-row := HorizontalLayout {
+                        padding: 12px;
+                        spacing: Theme.space-4;
+                        VerticalLayout {
+                            spacing: Theme.space-1;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: "Move around with a controller";
+                                font-family: Theme.sans;
+                                font-size: Theme.text-xl;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                            Hint {
+                                text: "Turn it off if the app should ignore your controllers.";
+                            }
+                        }
+                        Switch {
+                            nav-id: Ids.welcome-pad;
+                            group: 14;
+                            on: root.pad-on;
+                            label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+                Picks {
+                    question: "Text size";
+                    choices: Setup.sizes;
+                    per: 3;
+                    room: root.room - 8px;
+                }
+                Picks {
+                    question: "OptiScaler menu key";
+                    choices: Setup.keys;
+                    per: 3;
+                    room: root.room - 8px;
+                }
+                Hint {
+                    text: Setup.note != "" ? Setup.note : "It opens OptiScaler's menu inside a game, to change the upscaler while you play.";
+                    color: Setup.note != "" ? Theme.text : Theme.muted;
+                }
+            }
+
+            if root.step == 2: VerticalLayout {
+                spacing: Theme.space-3;
+                Para {
+                    text: "A recipe is what Install writes into a game. This one is used unless you pick another.";
+                }
+                Picks {
+                    question: "OptiScaler";
+                    choices: Setup.versions;
+                    room: root.room - 8px;
+                }
+                if Setup.versions-note != "": Hint {
+                    text: Setup.versions-note;
+                }
+                Picks {
+                    question: "Upscaler";
+                    choices: Setup.upscalers;
+                    room: root.room - 8px;
+                }
+                Hint {
+                    text: "You can change recipes at any time, under Recipes.";
+                }
+            }
+
+            if root.step == 3: VerticalLayout {
+                spacing: Theme.space-3;
+                VerticalLayout {
+                    spacing: Theme.space-2;
+                    for l in Setup.summary: HorizontalLayout {
+                        spacing: Theme.space-4;
+                        accessible-role: text;
+                        accessible-label: l.label + ": " + l.value;
+                        Text {
+                            text: l.label;
+                            width: (root.room - 24px) / 2;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-size: Theme.text-xl;
+                            color: Theme.muted;
+                        }
+                        Text {
+                            text: l.value;
+                            wrap: word-wrap;
+                            font-family: Theme.sans;
+                            font-weight: 600;
+                            font-size: Theme.text-xl;
+                            color: Theme.text;
+                        }
+                    }
+                }
+                Hint {
+                    text: "You can change these later in Settings and Recipes.";
+                }
             }
         }
     }
-    DialogActions {
+
+    HorizontalLayout {
+        padding-top: Theme.space-1;
+        spacing: Theme.space-2;
+        if root.step > 0: Btn {
+            nav-id: Ids.welcome-back;
+            text: "\u{2039} Back";
+            label: "Back";
+            kind: 2;
+            font: Theme.text-xl;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        if root.step < 3: Btn {
+            nav-id: Ids.welcome-skip;
+            text: "Skip";
+            label: "Skip the setup";
+            pad: 18px;
+            font: Theme.text-xl;
+        }
         Btn {
             nav-id: Ids.welcome-go;
-            text: "Get started";
+            text: root.step == 0 ? "Set up" : root.step == 3 ? "Go to my games" : "Next";
             kind: 1;
             pad: 22px;
             font: Theme.text-xl;

@@ -111,6 +111,14 @@ pub mod ids {
     pub const RCP_DUP: Id = 683;
     pub const WELCOME_PAD: Id = 710;
     pub const WELCOME_GO: Id = 711;
+    pub const WELCOME_BACK: Id = 712;
+    pub const WELCOME_SKIP: Id = 713;
+    /// The setup's choices: text size + 0..3, menu key + 0..6, version + 0..3,
+    /// upscaler + 0..6.
+    pub const WELCOME_SIZE: Id = 760;
+    pub const WELCOME_KEY: Id = 764;
+    pub const WELCOME_VERSION: Id = 772;
+    pub const WELCOME_UPSCALER: Id = 776;
     /// The install confirmation in the list view.
     pub const BULK_SETUP: Id = 720;
     pub const BULK_CUSTOM: Id = 721;
@@ -489,6 +497,8 @@ mod tests {
             ("RCP_DUP", ids::RCP_DUP),
             ("WELCOME_PAD", ids::WELCOME_PAD),
             ("WELCOME_GO", ids::WELCOME_GO),
+            ("WELCOME_BACK", ids::WELCOME_BACK),
+            ("WELCOME_SKIP", ids::WELCOME_SKIP),
             ("BULK_SETUP", ids::BULK_SETUP),
             ("BULK_CUSTOM", ids::BULK_CUSTOM),
             ("BULK_CANCEL", ids::BULK_CANCEL),

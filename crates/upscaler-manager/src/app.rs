@@ -529,6 +529,10 @@ pub struct App {
     key_capture: bool,
     /// The welcome screen is open.
     welcome: bool,
+    /// The step of the setup the welcome screen is on.
+    welcome_step: usize,
+    /// A line on that step about the menu key.
+    welcome_note: String,
     /// The recipe open in the Recipes section, and its choices as a page.
     recipe_sel: usize,
     rpage: Page,
@@ -633,6 +637,8 @@ impl App {
             latest_nightly: None,
             key_capture: false,
             welcome: false,
+            welcome_step: 0,
+            welcome_note: String::new(),
             recipe_sel: 0,
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,
@@ -1639,7 +1645,7 @@ impl App {
     fn screen_layout(&self) -> Layout {
         let mut l = Layout::default();
         if self.welcome {
-            l.modal = Some(vec![vec![ids::WELCOME_PAD], vec![ids::WELCOME_GO]]);
+            l.modal = Some(self.welcome_layout());
             return l;
         }
         if self.confirm.is_some() {
@@ -1858,16 +1864,16 @@ impl App {
         if self.key_capture {
             self.key_capture = false;
             match (text, vk_from_key(text)) {
-                ("\u{1b}", _) => self.toast(4, "OptiScaler menu key unchanged."),
+                ("\u{1b}", _) => self.menu_key_said(4, "OptiScaler menu key unchanged."),
                 (_, Some(vk)) => {
                     let name = vk_name(&vk);
                     self.change(Change::OverlayKey(Some(vk)));
-                    self.toast(
+                    self.menu_key_said(
                         1,
                         format!("The OptiScaler menu opens with {name} in games set up from now on."),
                     );
                 }
-                _ => self.toast(2, "That key cannot open the menu. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete."),
+                _ => self.menu_key_said(2, "That key cannot open the menu. Pick a letter, a number, F1 to F12, or Insert, Home, End, Page Up, Page Down, Delete."),
             }
             self.sync();
             return;
@@ -1895,7 +1901,7 @@ impl App {
                 }
                 if self.key_capture {
                     self.key_capture = false;
-                    self.toast(4, "OptiScaler menu key unchanged.");
+                    self.menu_key_said(4, "OptiScaler menu key unchanged.");
                 } else if self.cfg.gamepad_navigation {
                     self.ring = true;
                     self.command(command_from_pad(i.action));
@@ -1947,7 +1953,9 @@ impl App {
                 if self.editing && matches!(d, Dir::Left | Dir::Right) {
                     return;
                 }
-                let next = if self.in_settings() {
+                let next = if self.welcome {
+                    self.welcome_move(d)
+                } else if self.in_settings() {
                     self.settings_step(d)
                 } else {
                     self.layout().step(self.focus, d)
@@ -2079,7 +2087,7 @@ impl App {
 
     fn back(&mut self) {
         if self.welcome {
-            return self.close_welcome();
+            return self.welcome_back();
         }
         if self.confirm.is_some() {
             return self.close_confirm();
@@ -4190,33 +4198,9 @@ impl App {
 
     // ----- activation ------------------------------------------------------------------
 
-    fn open_welcome(&mut self) {
-        self.welcome = true;
-        self.welcome_return = self.focus;
-        self.focus = ids::WELCOME_GO;
-    }
-
-    fn close_welcome(&mut self) {
-        self.welcome = false;
-        self.focus = self.welcome_return;
-        if !self.cfg.welcome_shown {
-            self.change(Change::WelcomeShown);
-        }
-        self.flush_update_toast();
-        self.sync();
-    }
-
     fn activate(&mut self, id: Id) {
         if self.welcome {
-            match id {
-                ids::WELCOME_PAD => {
-                    self.change(Change::Pad(!self.cfg.gamepad_navigation));
-                    self.sync();
-                }
-                ids::WELCOME_GO => self.close_welcome(),
-                _ => {}
-            }
-            return;
+            return self.activate_welcome(id);
         }
         if self.confirm.is_some() {
             return self.activate_confirm(id);
@@ -6226,23 +6210,16 @@ impl App {
         );
         ui.set_pad_on(self.cfg.gamepad_navigation);
         ui.set_welcome(self.welcome);
-        let key_now = self.cfg.menu_shortcut_key.as_deref();
-        let key_on = OVERLAY_KEYS.iter().position(|k| match (k.1, key_now) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-            _ => false,
-        });
-        let other = match (self.key_capture, key_on, key_now) {
-            (true, _, _) => "Press a key...".to_string(),
-            (false, None, Some(k)) => format!("Other: {}", vk_name(k)),
-            _ => "Other key...".to_string(),
-        };
-        let mut key_labels: Vec<&str> = OVERLAY_KEYS.iter().map(|k| k.0).collect();
-        key_labels.push(&other);
+        // Left as it was while the dialog fades out.
+        if self.welcome {
+            self.sync_welcome(&ui);
+        }
+        let (keys, key_on) = self.menu_keys();
+        let key_labels: Vec<&str> = keys.iter().map(String::as_str).collect();
         rows!(
             get_overlay_keys,
             set_overlay_keys,
-            choices(ids::SET_KEY, &key_labels, key_on.unwrap_or(OTHER_KEY),)
+            choices(ids::SET_KEY, &key_labels, key_on)
         );
         let unused = self.unused_storage();
         let bytes: u64 = unused.iter().map(|e| e.bytes).sum();
@@ -6298,6 +6275,24 @@ impl App {
                 self.doctor_device_rows()
             );
         }
+    }
+
+    /// The menu key buttons' words and which of them is chosen.
+    fn menu_keys(&self) -> (Vec<String>, usize) {
+        let key_now = self.cfg.menu_shortcut_key.as_deref();
+        let key_on = OVERLAY_KEYS.iter().position(|k| match (k.1, key_now) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        });
+        let other = match (self.key_capture, key_on, key_now) {
+            (true, _, _) => "Press a key...".to_string(),
+            (false, None, Some(k)) => format!("Other: {}", vk_name(k)),
+            _ => "Other key...".to_string(),
+        };
+        let mut labels: Vec<String> = OVERLAY_KEYS.iter().map(|k| k.0.to_string()).collect();
+        labels.push(other);
+        (labels, key_on.unwrap_or(OTHER_KEY))
     }
 
     fn storage_items(&self) -> Vec<StorageItem> {
@@ -6965,6 +6960,13 @@ mod tests {
         );
     }
 }
+
+#[path = "wizard.rs"]
+mod wizard;
+
+#[cfg(test)]
+#[path = "wizard_tests.rs"]
+mod wizard_tests;
 
 #[path = "settings_nav.rs"]
 mod settings_nav;

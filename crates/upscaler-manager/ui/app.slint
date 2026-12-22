@@ -13,7 +13,7 @@ import { Grid } from "grid.slint";
 import { ListView } from "list.slint";
 import { GamePage } from "game.slint";
 import { SettingsPage } from "settings.slint";
-import { Welcome } from "welcome.slint";
+import { Welcome, Setup } from "welcome.slint";
 import { BulkDialog } from "bulk.slint";
 import { Toast, ResultsDialog } from "results.slint";
 import { ConfirmDialog } from "confirm.slint";
@@ -21,7 +21,7 @@ import { RecipesPage } from "recipes.slint";
 import { GameItem, TagItem, RecipeSel, MenuItem, LabelValue, PageData, DeviceInfo, ChoiceItem, NetItem, StorageItem, RecipesData, DoctorRow, BulkData, ConfirmData, ResultData, ToastData, ResultsData, SettingsTab } from "types.slint";
 
 export * from "types.slint";
-export { Theme, Motion, Nav, Pop, RecipePick, Filters }
+export { Theme, Motion, Nav, Pop, RecipePick, Filters, Setup }
 
 // One view of the library. Changing view cross-fades them where they stand, which reads
 // differently from a page change (those slide sideways). Every duration and curve is a Motion

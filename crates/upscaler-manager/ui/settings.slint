@@ -83,7 +83,7 @@ component Choice inherits HorizontalLayout {
         label: root.title + ": " + c.label;
         font: Theme.text-l;
         pad: 14px;
-        border-color: c.on ? Theme.chosen : Theme.border;
+        border-color: self.lit ? Theme.focus : c.on ? Theme.chosen : Theme.border;
     }
 }
 
@@ -255,7 +255,7 @@ export component SettingsPage inherits Rectangle {
                 accessible-item-selectable: true;
                 accessible-item-selected: t.on;
                 accessible-item-index: i;
-                border-color: t.on ? Theme.chosen : Theme.border;
+                border-color: self.lit ? Theme.focus : t.on ? Theme.chosen : Theme.border;
             }
         }
         if !root.narrow: VerticalLayout {
@@ -453,7 +453,7 @@ export component SettingsPage inherits Rectangle {
                                     label: "OptiScaler menu key: " + c.label;
                                     font: Theme.text-l;
                                     pad: 14px;
-                                    border-color: c.on ? Theme.chosen : Theme.border;
+                                    border-color: self.lit ? Theme.focus : c.on ? Theme.chosen : Theme.border;
                                 }
                             }
                         }
