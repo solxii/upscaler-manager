@@ -35,19 +35,27 @@ LEGACY_APP_NAME="OptiscalerManager"
 RELAUNCH=0
 INSTALL_DIR=""
 APP_BIN=""          # resolved once the payload is extracted
+MCP_ASIDE=""        # the old MCP server, while the new one is copied in
 COPY_STATE="none"   # none | started | done — lets cleanup warn on an interrupted copy
 
-# Echoes the name of the application executable inside a directory: the one file that
-# is executable and is not one of the things we ship beside it.
+APP_NAME="UpscalerManager"
+
+# Echoes the name of the application executable inside a directory: $APP_NAME when it
+# is there. Otherwise the first executable that is not something we ship beside it, so
+# that a future rename does not strand users.
 discover_app_binary() {
     dir="$1"
     [ -d "$dir" ] || return 0
+    if [ -f "$dir/$APP_NAME" ] && [ -x "$dir/$APP_NAME" ]; then
+        echo "$APP_NAME"
+        return 0
+    fi
     for f in "$dir"/*; do
         [ -f "$f" ] || continue
         [ -x "$f" ] || continue
         name=$(basename "$f")
         case "$name" in
-            update.sh|update.ps1|config.json|VERSION|*.json|*.so|*.dylib|*.dll) continue ;;
+            update.sh|update.ps1|upscaler-mcp|config.json|VERSION|*.json|*.so|*.dylib|*.dll) continue ;;
         esac
         echo "$name"
         return 0
@@ -66,6 +74,10 @@ app_to_launch() {
 # Runs from the EXIT trap: remove the temp dir (if any) then bring the app back
 # regardless of how the update went (so the in-app flow never strands the user).
 cleanup() {
+    # An MCP server set aside for an update that did not finish goes back.
+    if [ -n "${MCP_ASIDE:-}" ] && [ -f "$MCP_ASIDE" ]; then
+        mv -f "$MCP_ASIDE" "$INSTALL_DIR/upscaler-mcp" || true
+    fi
     [ -n "${TMP:-}" ] && rm -rf "$TMP"
     launch=$(app_to_launch)
     if [ "$RELAUNCH" -eq 1 ] && [ -n "$launch" ] && [ -x "$INSTALL_DIR/$launch" ]; then
@@ -84,6 +96,8 @@ main() {
 
     FORCE=0
     WAIT_PID=""
+    SIZE=""
+    DIGEST=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --force) FORCE=1 ;;
@@ -156,6 +170,8 @@ main() {
         URL=$(printf '%s' "$JSON" | tr ',{}' '\n' \
             | grep 'browser_download_url' | grep -- "-$RID\.zip" | head -n1 \
             | sed -E 's/.*(https:[^"]+).*/\1/')
+        SIZE=$(asset_field size "$RID")
+        DIGEST=$(asset_field digest "$RID")
         [ -n "$URL" ] || die "No asset for $RID in release $LATEST (expected an asset ending in -${RID}.zip)."
     fi
 
@@ -174,6 +190,7 @@ main() {
 
     echo "Downloading $URL"
     curl -fL --progress-bar -o "$TMP/pkg.zip" "$URL" || die "Download failed."
+    verify_download "$TMP/pkg.zip"
 
     echo "Extracting…"
     mkdir -p "$TMP/extract"
@@ -187,11 +204,20 @@ main() {
     [ -n "$APP_BIN" ] || APP_BIN="$OLD_BIN"
 
     echo "Installing to $INSTALL_DIR …"
+    # A running program cannot be written over on Linux, and an AI assistant may be
+    # running the MCP server: set it aside before anything is copied.
+    if [ -f "$TMP/extract/upscaler-mcp" ] && [ -f "$INSTALL_DIR/upscaler-mcp" ]; then
+        MCP_ASIDE="$INSTALL_DIR/.upscaler-mcp.$$.old"
+        mv -f "$INSTALL_DIR/upscaler-mcp" "$MCP_ASIDE" \
+            || die "Could not replace upscaler-mcp. Is the folder writable? Nothing was changed."
+    fi
     # Copy the new payload over the install dir. User data is elsewhere, so this
     # only replaces the program, its bundled config.json template and these scripts.
     COPY_STATE="started"
     cp -a "$TMP/extract/." "$INSTALL_DIR/" || die "Copy failed. Is the app closed and the folder writable?"
     COPY_STATE="done"
+    [ -n "$MCP_ASIDE" ] && rm -f "$MCP_ASIDE"
+    MCP_ASIDE=""
 
     if [ -n "$OLD_BIN" ] && [ -n "$APP_BIN" ] && [ "$OLD_BIN" != "$APP_BIN" ]; then
         echo "The application was renamed: $OLD_BIN -> $APP_BIN"
@@ -218,6 +244,44 @@ EOF
 }
 
 die() { echo "Error: $*" >&2; exit 1; }
+
+# Echoes the "size" or "digest" GitHub records for this platform's zip (nothing when
+# it records none). Reads $JSON.
+asset_field() {
+    printf '%s' "$JSON" | tr ',{}' '\n' | awk -v field="$1" -v suffix="-$2.zip\"" '
+        /"name"[[:space:]]*:/ { inside = index($0, suffix) > 0 }
+        inside && $0 ~ "\"" field "\"[[:space:]]*:" {
+            sub(/^[^:]*:[[:space:]]*/, "")
+            gsub(/["[:space:]]/, "")
+            if ($0 != "null") print
+            exit
+        }'
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        die "'sha256sum' or 'shasum' is needed to check the download. Nothing was changed."
+    fi
+}
+
+# Refuses a download that does not match what GitHub records for it.
+verify_download() {
+    if [ -n "${SIZE:-}" ]; then
+        actual=$(wc -c < "$1" | tr -d ' ')
+        [ "$actual" = "$SIZE" ] \
+            || die "The download is $actual bytes, GitHub lists $SIZE. Nothing was changed."
+    fi
+    case "${DIGEST:-}" in
+        sha256:*)
+            actual=$(sha256_of "$1")
+            [ "$actual" = "${DIGEST#sha256:}" ] \
+                || die "The download does not match the SHA-256 GitHub lists for it. Nothing was changed." ;;
+    esac
+}
 
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but not installed."; }
 

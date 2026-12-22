@@ -65,6 +65,17 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      # Windows PowerShell 5.1 is what the app starts to update itself. The first case
+      # needs the updater from v0.37.0, which updates the people on that release.
+      - name: Updater tests (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          git fetch --depth 1 origin tag v0.37.0
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test-update.ps1
+      - name: Updater tests (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh scripts/tests/test-update.sh
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check

@@ -137,7 +137,10 @@ jobs:
           mkdir -p "pkg"
           ext=""; [ "${{ runner.os }}" = "Windows" ] && ext=".exe"
           cp "target/${{ matrix.target }}/release/UpscalerManager$ext" pkg/
-          cp "target/${{ matrix.target }}/release/upscaler-mcp$ext" pkg/
+          # On Windows the MCP server goes in its own folder: the updater in releases up to
+          # 0.37.0 takes the first .exe beside the app for the app.
+          if [ "${{ runner.os }}" = "Windows" ]; then mkdir pkg/mcp; mcp=pkg/mcp; else mcp=pkg; fi
+          cp "target/${{ matrix.target }}/release/upscaler-mcp$ext" "$mcp/"
           if [ "${{ runner.os }}" = "Windows" ]; then cp scripts/update.ps1 pkg/; else cp scripts/update.sh pkg/; chmod +x pkg/*; fi
           cp LICENSE pkg/
           echo "$v" > pkg/VERSION

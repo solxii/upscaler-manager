@@ -5,7 +5,7 @@
     Updates the installed Upscaler Manager to the latest GitHub release, in
     place, WITHOUT touching your data: all settings, imported DLLs, .ini profiles,
     backups and the download cache live under %APPDATA%\UpscalerManager, not in
-    the install folder — so replacing the program here leaves them intact.
+    the install folder - so replacing the program here leaves them intact.
 
     Usage:
         powershell -ExecutionPolicy Bypass -File update.ps1 [-Force] [-Dir <install-dir>]
@@ -13,7 +13,7 @@
 
       -Force          reinstall even if already on the latest version
       -Dir <path>     install dir to update (default: the folder this script is in)
-      -WaitPid <pid>  wait (up to 60s) for that process to exit before updating —
+      -WaitPid <pid>  wait (up to 60s) for that process to exit before updating -
                       used by the app's in-app "Update now" button
       -Relaunch       start the app again when the updater finishes (on ANY outcome,
                       so a failed download still brings the app back)
@@ -32,22 +32,70 @@ param(
 $ErrorActionPreference = 'Stop'
 $Repo = 'solxii/upscaler-manager'
 
-# Fallback only. The executable is discovered from the payload rather than assumed, so
-# renaming the application does not strand users: the updater shipped with the *old*
-# release performs the renaming update, and a hardcoded name would relaunch the very
-# version it just replaced.
+$AppExeName = 'UpscalerManager.exe'
+# Fallback only, for a folder that holds no $AppExeName.
 $LegacyExeName = 'OptiscalerManager.exe'
 $script:ExeName = $LegacyExeName
 
-# The application executable in a folder: the one .exe that is not something we ship
-# beside it.
+# The application executable in a folder: $AppExeName when it is there. Otherwise the
+# first .exe that is not something we ship beside it, so that a future rename does not
+# strand users (the updater from the *old* release performs that update).
 function Find-AppExe([string]$Folder) {
     if (-not (Test-Path $Folder)) { return $null }
+    if (Test-Path (Join-Path $Folder $AppExeName) -PathType Leaf) { return $AppExeName }
     $candidate = Get-ChildItem -Path $Folder -Filter *.exe -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -notmatch '^(update|unins)' } |
+        Where-Object { $_.Name -notmatch '^(update|unins|upscaler-mcp)' } |
         Select-Object -First 1
     if ($candidate) { return $candidate.Name }
     return $null
+}
+
+# An AI assistant may be running the MCP server while we update. Windows does not let a
+# running .exe be overwritten but does let it be renamed, so it is set aside before
+# anything is copied. Returns the list of what was moved; throws, with the install
+# untouched, when a file cannot be moved.
+function Move-McpAside([string]$Folder) {
+    $moved = @()
+    $places = @(
+        (Join-Path $Folder 'upscaler-mcp.exe'),
+        (Join-Path (Join-Path $Folder 'mcp') 'upscaler-mcp.exe')
+    )
+    foreach ($path in $places) {
+        # Leftovers from an earlier update; one still in use stays for next time.
+        Remove-Item -Path "$path.*.old" -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path $path -PathType Leaf)) { continue }
+        $aside = "$path.$PID.old"
+        try {
+            Move-Item -Path $path -Destination $aside -Force -ErrorAction Stop
+        } catch {
+            Restore-Mcp $moved
+            throw "$path is in use and cannot be replaced. Close the AI assistant that uses it, then update again. Nothing was changed."
+        }
+        $moved += @{ Path = $path; Aside = $aside }
+    }
+    return , $moved
+}
+
+function Restore-Mcp($Moved) {
+    foreach ($m in $Moved) {
+        Move-Item -Path $m.Aside -Destination $m.Path -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Refuses a download that does not match what GitHub records for it.
+function Test-Download([string]$File, $Asset) {
+    if ($Asset.size) {
+        $size = (Get-Item $File).Length
+        if ($size -ne [long]$Asset.size) {
+            throw "The download is $size bytes, GitHub lists $($Asset.size). Nothing was changed."
+        }
+    }
+    if ($Asset.digest -like 'sha256:*') {
+        $hash = (Get-FileHash -Path $File -Algorithm SHA256).Hash
+        if ($hash -ne $Asset.digest.Substring(7)) {
+            throw 'The download does not match the SHA-256 GitHub lists for it. Nothing was changed.'
+        }
+    }
 }
 
 # Install dir = -Dir, else this script's folder. Resolved first so the relaunch
@@ -59,14 +107,14 @@ if (-not $Dir) { $Dir = Split-Path -Parent $PSCommandPath }
 function Invoke-Update {
     if (-not (Test-Path $Dir)) { throw "Install dir not found: $Dir" }
 
-    # In-app flow: the app spawns us and then quits — wait for it to be gone
+    # In-app flow: the app spawns us and then quits - wait for it to be gone
     # (its .exe is locked while running).
     if ($WaitPid -gt 0) {
         Write-Host "Waiting for the app (pid $WaitPid) to exit..."
         try {
             Wait-Process -Id $WaitPid -Timeout 60 -ErrorAction Stop
         } catch [Microsoft.PowerShell.Commands.ProcessCommandException] {
-            # Already gone — fine.
+            # Already gone - fine.
         } catch {
             throw "Process $WaitPid is still running after 60s; aborting update."
         }
@@ -103,7 +151,7 @@ function Invoke-Update {
     $asset = $release.assets | Where-Object { $_.name -like "*-$Rid.zip" } | Select-Object -First 1
     if (-not $asset) { throw "No asset for $Rid in release $latest (expected an asset ending in -$Rid.zip)." }
 
-    # If the app is (still) running, its .exe is locked. Interactive flow only —
+    # If the app is (still) running, its .exe is locked. Interactive flow only -
     # the in-app flow already waited above.
     $installedExe = Find-AppExe $Dir
     if ($installedExe) { $script:ExeName = $installedExe }
@@ -126,6 +174,8 @@ function Invoke-Update {
         Write-Host "Downloading $($asset.browser_download_url)"
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers @{ 'User-Agent' = 'OptiscalerManager-Updater' }
 
+        Test-Download $zip $asset
+
         Write-Host 'Extracting...'
         $extract = Join-Path $tmp 'extract'
         Expand-Archive -Path $zip -DestinationPath $extract -Force
@@ -141,7 +191,26 @@ function Invoke-Update {
         # Copy the new payload over the install dir. User data lives in the app-data
         # folder, so this only replaces the program itself, its bundled config.json
         # template and these scripts.
-        Copy-Item -Path (Join-Path $extract '*') -Destination $Dir -Recurse -Force
+        $movedMcp = @()
+        if ((Test-Path (Join-Path $extract 'upscaler-mcp.exe')) -or
+            (Test-Path (Join-Path (Join-Path $extract 'mcp') 'upscaler-mcp.exe'))) {
+            $movedMcp = Move-McpAside $Dir
+        }
+        try {
+            Copy-Item -Path (Join-Path $extract '*') -Destination $Dir -Recurse -Force
+        } catch {
+            Restore-Mcp $movedMcp
+            throw
+        }
+        foreach ($m in $movedMcp) {
+            Remove-Item -Path $m.Aside -Force -ErrorAction SilentlyContinue
+            if (Test-Path $m.Aside) {
+                Write-Host 'The MCP server is running; restart your AI assistant to use the new one.'
+            }
+            if (-not (Test-Path $m.Path)) {
+                Write-Host "The MCP server moved to $(Join-Path (Join-Path $Dir 'mcp') 'upscaler-mcp.exe'). Update the path in your AI assistant's settings."
+            }
+        }
 
         if ($oldExe -and $newExe -and ($oldExe -ne $newExe)) {
             Write-Host "The application was renamed: $oldExe -> $newExe"
