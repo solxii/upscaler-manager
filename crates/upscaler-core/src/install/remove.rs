@@ -8,9 +8,10 @@ use super::engine::{contains_ic, eq_ic, inside_game};
 use super::layout::{self, KNOWN_ARTIFACTS, KNOWN_DIRECTORIES};
 use super::ownership::{self, Ownership, file_name_of, in_own_folder, same_rel};
 use super::paths::{is_within, join_safe, same_path};
-use super::txn::{RollbackCounts, copy_atomic};
+use super::txn::RollbackCounts;
 use super::{InstallError, Installer};
 use crate::backup::MigrationOutcome;
+use crate::fsutil::{self, copy_atomic};
 use crate::hash;
 use crate::models::{Game, InstallationManifest, json};
 use serde::Serialize;
@@ -114,7 +115,7 @@ fn take_out(game_dir: &Path, rel: &str, keep: bool, report: &mut UninstallReport
         }
         report.note_moved(game_dir, rel);
     }
-    match fs::remove_file(&path) {
+    match fsutil::remove_file(&path) {
         Ok(()) if keep && kind.is_file() => {}
         Ok(()) => report.note_deleted(rel),
         Err(e) => report.failed.push(format!("{rel}: {e}")),
@@ -149,7 +150,7 @@ fn clear_own_folder(own: &Ownership, game_dir: &Path, rel: &str, report: &mut Un
             crate::log!("[Uninstall] Left the link '{inner}' alone");
         }
     }
-    if fs::remove_dir(&dir).is_ok() {
+    if fsutil::remove_dir(&dir).is_ok() {
         crate::log!("[Uninstall] Removed folder: {rel}");
     }
 }
@@ -248,7 +249,7 @@ fn find_legacy_manifest(root: &Path, depth: usize) -> Option<PathBuf> {
 }
 
 fn delete_file(path: &Path) -> bool {
-    path.is_file() && fs::remove_file(path).is_ok()
+    path.is_file() && fsutil::remove_file(path).is_ok()
 }
 
 /// Restores `relative` from `backup_dir` into `game_dir`; false when the backup has no such
@@ -272,7 +273,7 @@ fn try_restore(
         return false;
     }
     if let Some(dir) = dst.parent()
-        && fs::create_dir_all(dir).is_err()
+        && fsutil::create_dir_all(dir).is_err()
     {
         return false;
     }
@@ -812,7 +813,7 @@ impl Installer {
         }
         if legacy_backup_dir.is_dir()
             && report.failed.is_empty()
-            && let Err(e) = fs::remove_dir_all(&legacy_backup_dir)
+            && let Err(e) = fsutil::remove_dir_all(&legacy_backup_dir)
         {
             crate::log!("[Uninstall] Could not remove legacy backup directory: {e}");
         }
@@ -926,7 +927,7 @@ impl Installer {
             if let Ok(p) = join_safe(game_dir, d)
                 && p.is_dir()
             {
-                let _ = fs::remove_dir(&p); // fails when not empty, which is the point
+                let _ = fsutil::remove_dir(&p); // fails when not empty, which is the point
             }
         }
 
@@ -944,9 +945,9 @@ impl Installer {
                 || (known.eq_ignore_ascii_case("Licenses")
                     && contains_ic(&m.installed_directories, known));
             let result = if ours {
-                fs::remove_dir_all(&p)
+                fsutil::remove_dir_all(&p)
             } else {
-                fs::remove_dir(&p)
+                fsutil::remove_dir(&p)
             };
             if result.is_ok() {
                 crate::log!("[Uninstall] Removed known OptiScaler directory: {known}");
@@ -999,7 +1000,7 @@ impl Installer {
                 }
             }
             if report.failed.is_empty() {
-                let _ = fs::remove_dir_all(&inner);
+                let _ = fsutil::remove_dir_all(&inner);
             }
         }
         let backup_present = legacy_backup_dir.is_dir();
@@ -1031,7 +1032,7 @@ impl Installer {
         for (dir, witnessed) in dirs.iter().zip(witnessed) {
             sweep(own, dir, witnessed, report);
             clear_own_folders(own, dir, report);
-            let _ = fs::remove_dir(dir.join("Licenses")); // only when empty
+            let _ = fsutil::remove_dir(dir.join("Licenses")); // only when empty
         }
         seen
     }
@@ -1061,15 +1062,15 @@ impl Installer {
                 };
                 if p.is_dir() {
                     let _ = if known.eq_ignore_ascii_case("D3D12_Optiscaler") {
-                        fs::remove_dir_all(&p)
+                        fsutil::remove_dir_all(&p)
                     } else {
-                        fs::remove_dir(&p)
+                        fsutil::remove_dir(&p)
                     };
                 }
             }
             let backup = dir.join(LEGACY_BACKUP_FOLDER);
             if backup.is_dir() {
-                let _ = fs::remove_dir_all(&backup);
+                let _ = fsutil::remove_dir_all(&backup);
             }
             for extra in extra_files {
                 if let Ok(p) = join_safe(dir, extra)

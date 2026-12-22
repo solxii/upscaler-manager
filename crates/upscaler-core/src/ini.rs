@@ -134,6 +134,7 @@ fn write_lines(path: &Path, lines: &[String]) -> io::Result<()> {
         out.push_str(l);
         out.push_str(NEWLINE);
     }
+    crate::fsutil::fault::point()?;
     fs::write(path, out)
 }
 
@@ -262,6 +263,7 @@ pub fn modify_optiscaler_ini_key(
 ) -> io::Result<()> {
     let path = game_dir.join(INI_FILE_NAME);
     if !path.is_file() {
+        crate::fsutil::fault::point()?;
         return fs::write(&path, format!("[{section}]\n{key}={value}\n"));
     }
     let result = read_lines(&path).and_then(|mut lines| {

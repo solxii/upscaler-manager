@@ -18,6 +18,7 @@ use crate::components::fsr4_shader_overrides as faster;
 use crate::components::upscaler_choice::{self, UpscalerSelection};
 use crate::components::walk;
 use crate::components::{SpoofMethod, amd_driver_files, omniloader};
+use crate::fsutil;
 use crate::hash;
 use crate::ini::{INI_FILE_NAME, IniKeyChange, modify_optiscaler_ini_key, read_ini_value};
 use crate::models::{
@@ -1074,7 +1075,7 @@ impl Installer {
         // Originals put back by this update no longer need their stored copy.
         for stored in retired_backups {
             if let Ok(p) = join_safe(&files_dir, &stored) {
-                let _ = std::fs::remove_file(p);
+                let _ = fsutil::remove_file(p);
             }
         }
         remove_emptied_folders(&game_dir, &mut manifest);
@@ -1120,7 +1121,7 @@ impl Installer {
         if let Ok(entries) = std::fs::read_dir(self.store.backup_root(store_key)) {
             for e in entries.flatten() {
                 if e.file_name().to_string_lossy().starts_with(".txn-") {
-                    let _ = std::fs::remove_dir_all(e.path());
+                    let _ = fsutil::remove_dir_all(e.path());
                 }
             }
         }
@@ -1660,7 +1661,7 @@ fn remove_emptied_folders(game_dir: &Path, m: &mut InstallationManifest) {
     for d in dirs {
         if let Ok(p) = join_safe(game_dir, &d)
             && ownership::is_real_dir(&p)
-            && std::fs::remove_dir(&p).is_ok()
+            && fsutil::remove_dir(&p).is_ok()
         {
             m.installed_directories.retain(|x| *x != d);
         }

@@ -18,6 +18,7 @@
 //! failure midway leaves the old file (or nothing) rather than a torn one; relative
 //! paths that would escape the game folder or the store are refused.
 
+use crate::fsutil;
 use crate::hash;
 use crate::models::{InstallationManifest, json};
 use crate::paths;
@@ -26,13 +27,12 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 const MANIFEST_FILE_NAME: &str = "manifest.json";
 const FILES_DIR_NAME: &str = "files";
-const TEMP_SUFFIX: &str = ".um-tmp";
 
 /// Names that are unambiguously OptiScaler's; no game ships these.
 const UNAMBIGUOUS_RESIDUE_NAMES: &[&str] = &[
@@ -310,7 +310,7 @@ impl BackupStore {
     pub fn delete_backup(&self, game_dir: &Path) {
         let root = self.backup_root(game_dir);
         if root.is_dir()
-            && let Err(e) = fs::remove_dir_all(&root)
+            && let Err(e) = fsutil::remove_dir_all(&root)
         {
             crate::log!(
                 "[BackupStore] Could not delete backup root '{}': {e}",
@@ -474,58 +474,20 @@ fn safe_join(base: &Path, relative: &str) -> Result<PathBuf, BackupError> {
     Ok(out)
 }
 
-fn temp_path_for(dst: &Path) -> PathBuf {
-    let mut name = dst.file_name().unwrap_or_default().to_os_string();
-    name.push(TEMP_SUFFIX);
-    dst.with_file_name(name)
-}
-
-/// Flushes a file to disk. Opened for writing: Windows refuses to flush a read-only
-/// handle ("Access is denied").
-pub(crate) fn sync_file(path: &Path) -> std::io::Result<()> {
-    fs::OpenOptions::new().write(true).open(path)?.sync_all()
-}
-
-/// Copies to a temp file beside `dst`, then renames over it. On failure nothing is
-/// left behind and `dst` is as it was.
+/// Copies to a temp file beside `dst`, then renames over it, making `dst`'s folder first.
 fn copy_atomic(src: &Path, dst: &Path) -> Result<(), BackupError> {
     if let Some(dir) = dst.parent() {
-        fs::create_dir_all(dir).map_err(io_err(dir))?;
+        fsutil::create_dir_all(dir).map_err(io_err(dir))?;
     }
-    let tmp = temp_path_for(dst);
-    let result = fs::copy(src, &tmp)
-        .and_then(|_| crate::backup::sync_file(&tmp))
-        .and_then(|_| fs::rename(&tmp, dst));
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(BackupError::Io {
-            path: dst.to_path_buf(),
-            source: e,
-        });
-    }
-    Ok(())
+    fsutil::copy_atomic(src, dst).map_err(io_err(dst))
 }
 
 /// Writes bytes to a temp file beside `path` and renames it into place.
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), BackupError> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(io_err(dir))?;
+        fsutil::create_dir_all(dir).map_err(io_err(dir))?;
     }
-    let tmp = temp_path_for(path);
-    let result = fs::File::create(&tmp)
-        .and_then(|mut f| {
-            f.write_all(bytes)?;
-            f.sync_all()
-        })
-        .and_then(|_| fs::rename(&tmp, path));
-    if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
-        return Err(BackupError::Io {
-            path: path.to_path_buf(),
-            source: e,
-        });
-    }
-    Ok(())
+    fsutil::write_atomic(path, bytes).map_err(io_err(path))
 }
 
 fn build_cache_hash_set(cache_dirs: &[PathBuf]) -> HashSet<String> {

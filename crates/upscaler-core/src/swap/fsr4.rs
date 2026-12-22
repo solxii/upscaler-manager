@@ -15,7 +15,7 @@
 
 use super::dll::{
     DllSwapService, SwapError, SwapStanding, backup_relative_for, describe_write_failure,
-    ensure_inside, install_file, is_plain_file_name, refuse_while_running, running_process_in,
+    ensure_inside, is_plain_file_name, refuse_while_running, running_process_in,
     try_delete_stored_backup, utc_now_text,
 };
 use crate::analyze;
@@ -24,6 +24,7 @@ use crate::components::fidelityfx_files::{self, version_of};
 use crate::components::fidelityfx_layout::{self as layout, FidelityFxRole};
 use crate::components::fsr4_swap::{self, FidelityFxFile, Fsr4Plan, Fsr4Sources, Fsr4StepKind};
 use crate::components::{fidelityfx_version, omniloader};
+use crate::fsutil::{self, copy_atomic as install_file};
 use crate::hash;
 use crate::models::{Fsr4SwapFile, Fsr4SwapManifest, Game, json};
 use crate::pe;
@@ -248,7 +249,7 @@ impl Fsr4SwapService {
     fn forget(&self, game: &Game) {
         let path = self.path_for(game);
         if path.is_file()
-            && let Err(e) = fs::remove_file(&path)
+            && let Err(e) = fsutil::remove_file(&path)
         {
             crate::log!("[Fsr4] Could not remove the record {}: {e}", path.display());
         }
@@ -699,7 +700,7 @@ impl Fsr4SwapService {
                     )),
                 }
             } else if target.is_file() {
-                fs::remove_file(&target).map_err(|e| (e.to_string(), Some(e.kind())))
+                fsutil::remove_file(&target).map_err(|e| (e.to_string(), Some(e.kind())))
             } else {
                 Ok(())
             };

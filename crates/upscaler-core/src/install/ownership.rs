@@ -13,6 +13,7 @@
 
 use super::paths::join_safe;
 use crate::components::omniloader;
+use crate::fsutil;
 use crate::hash;
 use crate::models::{InstallationManifest, ManifestFileRecord};
 use std::cell::{OnceCell, RefCell};
@@ -392,7 +393,7 @@ pub(crate) fn purge_dropped(
                 }
             }
         }
-        if remove && let Err(e) = fs::remove_file(&stored) {
+        if remove && let Err(e) = fsutil::remove_file(&stored) {
             crate::log!("[Ownership] Could not drop the stored copy of '{rel}': {e}");
         }
     }
@@ -422,10 +423,9 @@ pub(crate) fn save_aside(game_dir: &Path, rel: &str, src: &Path) -> io::Result<P
         n += 1;
     }
     if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir)?;
+        fsutil::create_dir_all(dir)?;
     }
-    fs::copy(src, &dest)?;
-    crate::backup::sync_file(&dest)?;
+    fsutil::copy_atomic(src, &dest)?;
     if !hash::same_contents(src, &dest) {
         return Err(io::Error::other("the copy does not match"));
     }

@@ -8,12 +8,10 @@
 //! place, so a failure leaves the old file or nothing, never a torn one.
 
 use super::{InstallError, paths};
+use crate::fsutil::{self, copy_atomic};
 use std::collections::HashMap;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-const TEMP_SUFFIX: &str = ".um-tmp";
 
 enum Prior {
     Absent,
@@ -38,24 +36,6 @@ pub(crate) struct Txn {
     counter: usize,
 }
 
-fn temp_path_for(dst: &Path) -> PathBuf {
-    let mut name = dst.file_name().unwrap_or_default().to_os_string();
-    name.push(TEMP_SUFFIX);
-    dst.with_file_name(name)
-}
-
-/// Copies to a temp file beside `dst`, then renames over it.
-pub(crate) fn copy_atomic(src: &Path, dst: &Path) -> io::Result<()> {
-    let tmp = temp_path_for(dst);
-    let result = fs::copy(src, &tmp)
-        .and_then(|_| crate::backup::sync_file(&tmp))
-        .and_then(|_| fs::rename(&tmp, dst));
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 impl Txn {
     pub(crate) fn new(game_dir: &Path, stash: PathBuf) -> Self {
         Self {
@@ -75,10 +55,10 @@ impl Txn {
             return Ok(());
         }
         let prior = if path.is_file() {
-            fs::create_dir_all(&self.stash).map_err(|e| InstallError::io(&self.stash, e))?;
+            fsutil::create_dir_all(&self.stash).map_err(|e| InstallError::io(&self.stash, e))?;
             self.counter += 1;
             let kept = self.stash.join(format!("{}.bak", self.counter));
-            fs::copy(path, &kept).map_err(|e| InstallError::io(&kept, e))?;
+            copy_atomic(path, &kept).map_err(|e| InstallError::io(&kept, e))?;
             Prior::Stashed(kept)
         } else if path.exists() {
             return Err(InstallError::Message(format!(
@@ -107,7 +87,7 @@ impl Txn {
         }
         missing.reverse();
         for d in &missing {
-            fs::create_dir(d).map_err(|e| InstallError::io(d, e))?;
+            fsutil::create_dir(d).map_err(|e| InstallError::io(d, e))?;
             self.dirs.push(d.clone());
         }
         Ok(missing)
@@ -128,7 +108,7 @@ impl Txn {
     /// Deletes a file the journal can bring back.
     pub(crate) fn remove(&mut self, path: &Path) -> Result<(), InstallError> {
         self.touch(path)?;
-        match fs::remove_file(path) {
+        match fsutil::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(InstallError::io(path, e)),
             _ => Ok(()),
         }
@@ -146,7 +126,7 @@ impl Txn {
                         counts.failed += 1;
                     }
                 },
-                Some(Prior::Absent) if path.is_file() => match fs::remove_file(&path) {
+                Some(Prior::Absent) if path.is_file() => match fsutil::remove_file(&path) {
                     Ok(()) => counts.deleted += 1,
                     Err(e) => {
                         crate::log!("[Install] Could not delete '{}': {e}", path.display());
@@ -158,7 +138,7 @@ impl Txn {
             }
         }
         for dir in self.dirs.drain(..).rev() {
-            let _ = fs::remove_dir(&dir); // only when empty
+            let _ = fsutil::remove_dir(&dir); // only when empty
         }
         if counts.failed == 0 {
             self.finish();
@@ -172,14 +152,14 @@ impl Txn {
     }
 
     fn finish(&mut self) {
-        let _ = fs::remove_dir_all(&self.stash);
+        let _ = fsutil::remove_dir_all(&self.stash);
     }
 }
 
 impl Txn {
     /// A path for a scratch file that lives (and dies) with this journal.
     pub(crate) fn scratch(&self, name: &str) -> Result<PathBuf, InstallError> {
-        fs::create_dir_all(&self.stash).map_err(|e| InstallError::io(&self.stash, e))?;
+        fsutil::create_dir_all(&self.stash).map_err(|e| InstallError::io(&self.stash, e))?;
         Ok(self.stash.join(name))
     }
 }

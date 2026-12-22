@@ -63,6 +63,8 @@ mod ownership;
 mod paths;
 mod remove;
 #[cfg(test)]
+mod safety_tests;
+#[cfg(test)]
 mod tests;
 mod txn;
 

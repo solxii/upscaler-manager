@@ -19,6 +19,7 @@ use crate::backup::{self, BackupError, BackupOutcome, BackupStore};
 use crate::components::fidelityfx_files::version_of;
 use crate::components::fidelityfx_layout::{self as layout, FidelityFxRole};
 use crate::components::{fidelityfx_version, swappable};
+use crate::fsutil::{self, copy_atomic as install_file};
 use crate::hash;
 use crate::models::{
     DetectedComponent, Game, InstallationManifest, IsoDateTime, SwapManifest, SwappedCopy,
@@ -318,7 +319,7 @@ pub(crate) fn try_delete_stored_backup(
     }
     let result = (|| -> io::Result<()> {
         if stored.is_file() {
-            fs::remove_file(&stored)?;
+            fsutil::remove_file(&stored)?;
         }
         // Empty folders left behind go too, up to (not including) the files folder.
         let top = store.files_dir(install_path);
@@ -328,7 +329,7 @@ pub(crate) fn try_delete_stored_backup(
             {
                 break;
             }
-            fs::remove_dir(d)?;
+            fsutil::remove_dir(d)?;
             dir = d.parent();
         }
         Ok(())
@@ -401,21 +402,6 @@ pub(crate) fn describe_write_failure(
         );
     }
     error.to_string()
-}
-
-/// Copies `src` over `dst` through a temp file beside it, so a failure leaves `dst` as it
-/// was. Returns the hash of what was written.
-pub(crate) fn install_file(src: &Path, dst: &Path) -> io::Result<()> {
-    let mut name = dst.file_name().unwrap_or_default().to_os_string();
-    name.push(".um-tmp");
-    let tmp = dst.with_file_name(name);
-    let result = fs::copy(src, &tmp)
-        .and_then(|_| crate::backup::sync_file(&tmp))
-        .and_then(|_| fs::rename(&tmp, dst));
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
 }
 
 pub(crate) fn utc_now_text() -> String {
@@ -951,7 +937,7 @@ impl DllSwapService {
             } else if target.is_file() {
                 // There was no file here before the swap, so putting it back means
                 // removing ours.
-                fs::remove_file(&target).map_err(|e| (e.to_string(), Some(e.kind())))
+                fsutil::remove_file(&target).map_err(|e| (e.to_string(), Some(e.kind())))
             } else {
                 Ok(())
             };

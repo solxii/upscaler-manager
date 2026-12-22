@@ -12,6 +12,7 @@ pub mod components;
 pub mod config;
 pub mod desktop;
 pub mod exclusions;
+mod fsutil;
 pub mod gpu;
 pub mod hash;
 pub mod ini;
