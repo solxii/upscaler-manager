@@ -8,6 +8,39 @@ import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner } from "results.slint";
 import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine } from "widgets.slint";
 
+// The status badge on a strip cover. Where the words are wider than the cover (large text,
+// small window) they take two lines instead of spilling over the next one.
+component TileBadge inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <length> limit;
+    background: Theme.tag-bg(root.kind);
+    border-radius: Theme.radius;
+    width: min(one.preferred-width + 14px, root.limit);
+    height: lines.preferred-height;
+    one := Text {
+        visible: false;
+        text: root.text;
+        font-family: Theme.sans;
+        font-weight: 600;
+        font-size: Theme.text-xs;
+    }
+    lines := VerticalLayout {
+        width: root.width;
+        padding: 2px;
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            font-family: Theme.sans;
+            font-weight: 600;
+            font-size: Theme.text-xs;
+            color: Theme.tag-fg(root.kind);
+        }
+    }
+}
+
 export component Gallery inherits Rectangle {
     in property <[GameItem]> games;
     in property <GameItem> hero;
@@ -68,10 +101,29 @@ export component Gallery inherits Rectangle {
     // tile for its ring and shadow; `edge` the same at the sides.
     // The strip keeps a minimum height: it shrinks a little when the window is short or the
     // text is large, and the hero above it gives way first.
-    property <length> tile-h: min(Theme.s(176px), max(Theme.s(100px), root.height * 0.27));
+    property <length> tile-base: min(Theme.s(176px), max(Theme.s(100px), root.height * 0.27));
+    // When the hero does not fit above it (a banner in a short window, large text), the hero
+    // closes up and the strip's covers give up the rest, so nothing is ever drawn over
+    // anything else.
+    property <length> banner-h: Theme.s(84px);
+    property <length> strip-base: Theme.focus-pad + self.tile-base + Theme.s(18px) + 22px;
+    // What the hero's title, recipe row, buttons and banner need, with the gaps between.
+    pure function need(title: length, button: length, gap: length) -> length {
+        return title * 1.25 + Theme.s(44px) + button + 2 * gap
+            + (root.result.kind != 0 ? gap + root.banner-h : 0px)
+            + (root.busy ? Theme.s(48px) : 0px);
+    }
+    property <length> above: root.strip-base + Theme.control-m + 12px + Theme.space-3 + Theme.space-4;
+    // The store line above the title shows only when the hero is not closed up.
+    property <length> label-h: root.height - root.above - Theme.space-5 - Theme.space-3 - (root.result.kind != 0 ? Theme.s(124px) : 0px) - (root.busy ? Theme.s(24px) : 0px) >= Theme.s(180px) ? Theme.s(18px) + Theme.s(16px) : 0px;
+    property <bool> tight: root.label-h + root.need(root.title-wide, Theme.row-h, Theme.s(16px)) > root.height - root.above - Theme.space-5 - Theme.space-3;
+    // Closed up, the strip also gives back some of its own air above and below.
+    property <length> saved: Theme.space-4 + Theme.space-2;
+    property <length> short-by: root.tight ? max(0px, root.need(Theme.title-l, Theme.control-l, Theme.space-2) - (root.height - root.above + root.saved - 2 * Theme.space-3)) : 0px;
+    property <length> tile-h: max(Theme.s(96px), root.tile-base - root.short-by);
     property <length> tile-w: self.tile-h * 2 / 3;
     property <length> pitch: self.tile-w + 16px;
-    property <length> lead: Theme.focus-pad;
+    property <length> lead: root.tight ? Theme.space-4 : Theme.focus-pad;
     property <length> edge: 16px;
     // The chosen cover rises this much as it grows.
     property <length> lift-px: 6px;
@@ -82,14 +134,16 @@ export component Gallery inherits Rectangle {
     changed target-x => {
         strip.content-x = self.target-x;
     }
-    property <length> cover-h: clamp(root.height - (root.strip-h - 14px) - 150px, Theme.s(120px), Theme.s(620px));
+    property <length> cover-h: clamp(root.height - (root.strip-base - 14px) - 150px, Theme.s(120px), Theme.s(620px));
     // What the hero has left once the strip, the filter row and the paddings are placed, less
     // room for a result banner when one shows. The hero's details drop out in steps as it
     // shrinks: the recipe's second line, the tags, the runtime label (the recipe selector shrinks to one row). The
     // title and the buttons always stay; the title takes one line when it is tight, never more
     // than two.
     property <length> hero-room: root.height - (root.strip-h + Theme.control-m + 12px + Theme.space-3 + Theme.space-4) - (Theme.space-5 + Theme.space-3) - (root.result.kind != 0 ? Theme.s(124px) : 0px) - (root.busy ? Theme.s(24px) : 0px);
-    property <length> title-size: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
+    property <length> title-wide: min(Theme.s(56px), max(Theme.s(36px), root.width * 0.045));
+    property <length> title-size: root.tight ? Theme.title-l : root.title-wide;
+    property <length> button-h: root.tight ? Theme.control-l : Theme.row-h;
     property <int> title-lines: root.hero-room >= Theme.s(400px) ? 2 : 1;
 
     VerticalLayout {
@@ -103,7 +157,7 @@ export component Gallery inherits Rectangle {
         }
         if !root.empty: hero := HorizontalLayout {
             vertical-stretch: 1;
-            padding-top: Theme.space-5;
+            padding-top: root.tight ? Theme.space-3 : Theme.space-5;
             padding-left: Theme.space-7;
             padding-right: Theme.space-7;
             padding-bottom: Theme.space-3;
@@ -116,10 +170,10 @@ export component Gallery inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 alignment: center;
-                spacing: Theme.s(16px);
+                spacing: root.tight ? Theme.space-2 : Theme.s(16px);
                 x: (1 - root.settle) * -28px;
                 opacity: root.arrive;
-                if root.hero-room >= Theme.s(180px): HorizontalLayout {
+                if !root.tight && root.hero-room >= Theme.s(180px): HorizontalLayout {
                     spacing: Theme.space-2;
                     alignment: start;
                     MonoLabel {
@@ -165,13 +219,14 @@ export component Gallery inherits Rectangle {
                 }
                 Rectangle {
                     // Room under the buttons for the progress bar and its words while it runs.
-                    height: Theme.row-h + (root.busy ? Theme.s(48px) : 0px);
+                    height: root.button-h + (root.busy ? Theme.s(48px) : 0px);
                     HorizontalLayout {
                         y: 0;
-                        height: Theme.row-h;
+                        height: root.button-h;
                         spacing: Theme.space-3;
                         alignment: start;
                         SplitButton {
+                            height: root.button-h;
                             width: Theme.s(300px);
                             text: root.primary;
                             main-id: Ids.hero-main;
@@ -186,7 +241,7 @@ export component Gallery inherits Rectangle {
                             nav-id: Ids.hero-customise;
                             label: "Customise " + root.hero.name;
                             width: Theme.s(170px);
-                            height: Theme.row-h;
+                            height: root.button-h;
                             focus-scale: 1.03;
                             border-radius: Theme.radius;
                             border-width: 1px;
@@ -207,7 +262,7 @@ export component Gallery inherits Rectangle {
                     }
                     if root.busy: OpLine {
                         x: 0;
-                        y: Theme.row-h + 14px;
+                        y: root.button-h + 14px;
                         width: Theme.s(352px);
                         text: root.progress-text;
                         can-cancel: root.can-cancel;
@@ -222,6 +277,12 @@ export component Gallery inherits Rectangle {
                 }
                 if root.result.kind != 0: ResultBanner {
                     r: root.result;
+                    init => {
+                        root.banner-h = self.preferred-height;
+                    }
+                    changed preferred-height => {
+                        root.banner-h = self.preferred-height;
+                    }
                 }
               }
             }
@@ -241,7 +302,7 @@ export component Gallery inherits Rectangle {
                     font: Theme.title-l;
                     source: root.hero.cover;
                     has-source: root.hero.has-cover;
-                    pad: 22px;
+                    pad: min(22px, parent.width * 0.1);
                     transform-scale: 0.96 + 0.04 * root.settle;
                     accessible-role: image;
                     accessible-label: "Cover for " + root.hero.name;
@@ -257,7 +318,7 @@ export component Gallery inherits Rectangle {
                     font: Theme.title-l;
                     source: root.prev.cover;
                     has-source: root.prev.has-cover;
-                    pad: 22px;
+                    pad: min(22px, parent.width * 0.1);
                     opacity: 1 - root.arrive;
                     transform-scale: 0.96 + 0.04 * root.settle;
                 }
@@ -268,8 +329,8 @@ export component Gallery inherits Rectangle {
             vertical-stretch: 0;
             padding-left: Theme.space-7;
             padding-right: Theme.space-7;
-            padding-bottom: Theme.space-4;
-            spacing: Theme.space-3;
+            padding-bottom: root.tight ? Theme.space-2 : Theme.space-4;
+            spacing: root.tight ? Theme.space-1 : Theme.space-3;
             HorizontalLayout {
                 spacing: Theme.space-3;
                 Text {
@@ -344,12 +405,8 @@ export component Gallery inherits Rectangle {
                         width: root.tile-w;
                         height: root.strip-h;
                         // Tiles keep their slot and size. Only the chosen one grows (a transform,
-                        // so nothing is laid out again) and the others are a little dimmer.
-                        opacity: self.chosen ? 1.0 : 0.72;
-                        animate opacity {
-                            duration: Motion.micro;
-                            easing: cubic-bezier(0.2, 0, 0, 1);
-                        }
+                        // so nothing is laid out again) and the others' art is a little dimmer:
+                        // the art only, so badges and names stay readable.
                         init => {
                             if self.is-hero {
                                 root.cur = i;
@@ -396,6 +453,11 @@ export component Gallery inherits Rectangle {
                                 chosen: i == root.cur;
                                 hover: ti.hovered;
                                 down: ti.down;
+                                opacity: i == root.cur ? 1.0 : 0.72;
+                                animate opacity {
+                                    duration: Motion.micro;
+                                    easing: cubic-bezier(0.2, 0, 0, 1);
+                                }
                                 title: g.short;
                                 longest: g.short-longest;
                                 tint: g.bg;
@@ -408,11 +470,12 @@ export component Gallery inherits Rectangle {
                             Rectangle {
                                 x: 6px;
                                 y: g.has-cover ? parent.height - self.height - 11px : 6px;
-                                width: bd.preferred-width;
-                                height: bd.preferred-height;
-                                bd := Badge {
+                                width: bd.width;
+                                height: bd.height;
+                                bd := TileBadge {
                                     text: g.badge;
                                     kind: g.badge-kind;
+                                    limit: root.tile-w - 12px;
                                 }
                             }
                         }
