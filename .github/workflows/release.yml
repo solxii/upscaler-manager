@@ -165,6 +165,15 @@ jobs:
         env:
           UPSCALER_MANAGER_VERSION: ${{ needs.gate.outputs.version }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p upscaler-manager -p upscaler-mcp
+      - name: No Visual C++ runtime needed
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for exe in UpscalerManager upscaler-mcp; do
+            if grep -qai vcruntime140 "target/${{ matrix.target }}/release/$exe.exe"; then
+              echo "::error::$exe.exe needs the Visual C++ runtime."; exit 1
+            fi
+          done
       - name: Package
         shell: bash
         run: |

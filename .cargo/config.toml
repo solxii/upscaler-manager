@@ -1,0 +1,4 @@
+# The Windows exes carry the C runtime, so a clean Windows runs them without the
+# Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

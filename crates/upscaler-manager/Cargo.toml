@@ -36,3 +36,5 @@ screenshots = ["dep:png"]
 
 [build-dependencies]
 slint-build = "1.19"
+# The icon and version details of the Windows exe (windres or rc.exe).
+winresource = "0.1"

@@ -157,7 +157,7 @@ builds:
 
 ## Build and test
 
-You need Rust 1.90 or newer. On Linux you also need the development packages for
+You need Rust 1.95 or newer. On Linux you also need the development packages for
 fontconfig, xkbcommon, Wayland and udev.
 
 ```bash
