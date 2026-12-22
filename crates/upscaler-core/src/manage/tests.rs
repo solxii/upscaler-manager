@@ -705,6 +705,49 @@ fn optipatcher_is_cached_by_tag_except_rolling() {
     assert_eq!(f.mgr.downloaded_optipatcher_versions(), ["1.0", "rolling"]);
 }
 
+#[test]
+fn a_download_is_checked_against_the_digest_and_size_github_publishes() {
+    let url = Arc::new(std::sync::OnceLock::<String>::new());
+    let published = url.clone();
+    let server = TestServer::start(move |r| {
+        let release = |digest: String, size: usize| {
+            Reply::ok(format!(
+                r#"{{"assets":[{{"name":"OptiPatcher.asi","browser_download_url":"{}/dl","size":{size},"digest":"sha256:{digest}"}}]}}"#,
+                published.get().unwrap()
+            ))
+        };
+        match r.target.as_str() {
+            "/repos/o/patcher/releases/tags/vgood" => release(sha_of(b"asi"), 3),
+            "/repos/o/patcher/releases/tags/vchanged" => release(sha_of(b"other"), 3),
+            "/repos/o/patcher/releases/tags/vshort" => release(sha_of(b"asi"), 4),
+            "/dl" => Reply::ok("asi"),
+            _ => Reply::status(404),
+        }
+    });
+    url.set(server.url("")).unwrap();
+    let mut f = fx(&server, config());
+    let c = CancelToken::new();
+    // The address is already known from the list: the file is checked all the same.
+    f.mgr
+        .optipatcher_cache
+        .releases
+        .push(crate::models::OptiPatcherReleaseEntry {
+            version: "changed".into(),
+            download_url: Some(server.url("/dl")),
+            is_latest: false,
+        });
+    assert!(f.mgr.ensure_optipatcher("good", None, &c).is_ok());
+    for bad in ["changed", "short"] {
+        assert!(f.mgr.ensure_optipatcher(bad, None, &c).is_err(), "{bad}");
+        assert!(
+            !f.mgr
+                .optipatcher_cache_path(bad)
+                .join("OptiPatcher.asi")
+                .exists()
+        );
+    }
+}
+
 // -- FSR 4 shader overrides -------------------------------------------------------------------
 
 fn override_zip(version: &str) -> Vec<u8> {

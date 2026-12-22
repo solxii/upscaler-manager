@@ -26,6 +26,7 @@ use crate::components::fsr4_shader_overrides::{self as overrides, FasterFsr4Kind
 use crate::log;
 use crate::models::RepositoryConfig;
 use crate::net::download::{DownloadOptions, Transfer, download_to_file};
+use crate::net::github::Asset;
 use crate::net::github::package_url;
 use crate::net::{CancelToken, NetError, VersionUnavailable};
 use std::collections::HashSet;
@@ -80,6 +81,32 @@ pub(super) fn hold_for_test(version: &str) -> impl Drop {
     ActiveGuard::take(version).expect("not already held")
 }
 
+/// Where one download comes from, and what GitHub published about the file.
+struct Source {
+    url: String,
+    sha256: Option<String>,
+    size: Option<u64>,
+}
+
+impl Source {
+    /// An address alone: a source archive, or a list kept from earlier.
+    fn unchecked(url: &str) -> Self {
+        Self {
+            url: url.to_string(),
+            sha256: None,
+            size: None,
+        }
+    }
+
+    fn of(asset: &Asset) -> Self {
+        Self {
+            url: asset.browser_download_url.clone(),
+            sha256: asset.sha256(),
+            size: asset.size.filter(|n| *n > 0),
+        }
+    }
+}
+
 fn is_archive_asset(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
     l.ends_with(".zip") || l.ends_with(".7z")
@@ -104,14 +131,16 @@ fn sleep_cancellable(total: Duration, cancel: &CancelToken) -> Result<()> {
 }
 
 impl ComponentManager {
-    /// Streams `url` to `dest` with retries. Partial files are removed before each retry.
+    /// Streams `source` to `dest` with retries, checking it against what was published.
+    /// Partial files are removed before each retry.
     fn download(
         &self,
-        url: &str,
+        source: &Source,
         dest: &Path,
         mut progress: Progress<'_>,
         cancel: &CancelToken,
     ) -> Result<()> {
+        let url = source.url.as_str();
         let retries = self.download_backoff.len();
         let name = url.rsplit('/').next().unwrap_or(url).to_string();
         let mut attempt = 0;
@@ -133,6 +162,8 @@ impl ComponentManager {
                     DownloadOptions {
                         progress: Some(&mut adapter),
                         cancel: cancel.clone(),
+                        sha256: source.sha256.clone(),
+                        expected_size: source.size,
                         ..Default::default()
                     },
                 )
@@ -173,7 +204,7 @@ impl ComponentManager {
         wants: &dyn Fn(&str) -> bool,
         fall_back_to_zipball: bool,
         cancel: &CancelToken,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Source>> {
         for prefix in ["v", ""] {
             let path = format!(
                 "/repos/{}/{}/releases/tags/{prefix}{version}",
@@ -202,14 +233,40 @@ impl ComponentManager {
                     &asset.name
                 };
                 if wants(key) {
-                    return Ok(Some(asset.browser_download_url.clone()));
+                    return Ok(Some(Source::of(asset)));
                 }
             }
             if fall_back_to_zipball && let Some(z) = release.zipball_url.filter(|z| !z.is_empty()) {
-                return Ok(Some(z));
+                return Ok(Some(Source::unchecked(&z)));
             }
         }
         Ok(None)
+    }
+
+    /// The file to download: as GitHub describes it now, so that its digest and size can
+    /// be checked, else the address kept from the release list.
+    #[allow(clippy::too_many_arguments)]
+    fn release_source(
+        &self,
+        kept: Option<String>,
+        repo: &RepositoryConfig,
+        version: &str,
+        label: &str,
+        wants: &dyn Fn(&str) -> bool,
+        fall_back_to_zipball: bool,
+        cancel: &CancelToken,
+    ) -> Result<Option<Source>> {
+        let kept = kept.filter(|u| !u.is_empty());
+        // With a kept address the zipball is never the better choice.
+        let fresh = self.resolve_release_asset_url(
+            repo,
+            version,
+            label,
+            wants,
+            fall_back_to_zipball && kept.is_none(),
+            cancel,
+        )?;
+        Ok(fresh.or_else(|| kept.map(|u| Source::unchecked(&u))))
     }
 
     // -- OptiScaler -----------------------------------------------------------------------
@@ -349,7 +406,7 @@ impl ComponentManager {
         }
 
         // 3. The URL from the API answer.
-        let mut download_url: Option<String> = None;
+        let mut source: Option<Source> = None;
         if let Some((text, src)) = found {
             log!("[Download] Release found{src} for OptiScaler v{version}");
             if let Ok(release) = serde_json::from_str::<RawRelease>(&text)
@@ -369,20 +426,24 @@ impl ComponentManager {
                     entry.download_url = Some(url.to_string());
                     self.save_opti_cache();
                 }
-                download_url = Some(url.to_string());
+                source = release
+                    .assets
+                    .iter()
+                    .find(|a| a.browser_download_url == url)
+                    .map(Source::of);
             }
         }
 
         // 4. Fall back to the cached URL if the API did not yield one.
-        if download_url.is_none()
+        if source.is_none()
             && let Some(url) = cached_url.filter(|u| !u.is_empty())
         {
             log!("[Download] Using cached download URL for v{version}: {url}");
-            download_url = Some(url);
+            source = Some(Source::unchecked(&url));
         }
 
         // 5. Nothing to download from.
-        let Some(url) = download_url else {
+        let Some(source) = source else {
             let reason = if api_available {
                 "No downloadable asset found for the specified OptiScaler version."
             } else {
@@ -393,7 +454,7 @@ impl ComponentManager {
 
         let tmp = ScratchDir::new("OptiScaler_dl_")?;
         let archive = tmp.path().join(format!("OptiScaler_{version}.zip"));
-        self.download(&url, &archive, progress, cancel)?;
+        self.download(&source, &archive, progress, cancel)?;
 
         log!(
             "[Extract] Starting extraction of {} to {}",
@@ -468,18 +529,16 @@ impl ComponentManager {
             );
             return Ok(extract_dir);
         }
-        let url = match self.extras_url(version) {
-            Some(u) if !u.is_empty() => Some(u),
-            _ => self.resolve_release_asset_url(
-                &self.config.opti_scaler_extras,
-                version,
-                "ExtrasDownload",
-                &is_archive_asset,
-                false,
-                cancel,
-            )?,
-        };
-        let Some(url) = url else {
+        let source = self.release_source(
+            self.extras_url(version),
+            &self.config.opti_scaler_extras,
+            version,
+            "ExtrasDownload",
+            &is_archive_asset,
+            false,
+            cancel,
+        )?;
+        let Some(source) = source else {
             return Err(VersionUnavailable::new(
                 version,
                 "No downloadable asset found for this Extras version.",
@@ -489,8 +548,8 @@ impl ComponentManager {
         fs::create_dir_all(&extract_dir)?;
         let tmp = ScratchDir::new("Extras_dl_")?;
         let archive = tmp.path().join(format!("Extras_{version}.zip"));
-        log!("[ExtrasDownload] Downloading {url}");
-        self.download(&url, &archive, progress, cancel)?;
+        log!("[ExtrasDownload] Downloading {}", source.url);
+        self.download(&source, &archive, progress, cancel)?;
         log!("[ExtrasDownload] Extracting from {}", archive.display());
         extract_extras_release(&archive, &extract_dir, version)?;
 
@@ -564,18 +623,16 @@ impl ComponentManager {
             );
             return Ok(dir);
         }
-        let url = match cached_asset_url(&self.fakenvapi_cache.releases, version) {
-            Some(u) if !u.is_empty() => Some(u.to_string()),
-            _ => self.resolve_release_asset_url(
-                &self.config.fakenvapi,
-                version,
-                "FakenvapiDownload",
-                &is_archive_asset,
-                true,
-                cancel,
-            )?,
-        };
-        let Some(url) = url else {
+        let source = self.release_source(
+            cached_asset_url(&self.fakenvapi_cache.releases, version).map(str::to_string),
+            &self.config.fakenvapi,
+            version,
+            "FakenvapiDownload",
+            &is_archive_asset,
+            true,
+            cancel,
+        )?;
+        let Some(source) = source else {
             return Err(VersionUnavailable::new(
                 version,
                 "No downloadable asset found for Fakenvapi.",
@@ -584,8 +641,8 @@ impl ComponentManager {
         };
         let tmp = ScratchDir::new("Fakenvapi_dl_")?;
         let archive = tmp.path().join("Fakenvapi.zip");
-        log!("[FakenvapiDownload] Downloading {url}");
-        self.download(&url, &archive, progress, cancel)?;
+        log!("[FakenvapiDownload] Downloading {}", source.url);
+        self.download(&source, &archive, progress, cancel)?;
         let unpacking = self.unpacking_dir()?;
         extract_archive(&archive, unpacking.path())?;
         put_in_cache(unpacking.path(), &dir)?;
@@ -621,18 +678,16 @@ impl ComponentManager {
             );
             return Ok(asi);
         }
-        let url = match cached_asset_url(&self.optipatcher_cache.releases, version) {
-            Some(u) if !u.is_empty() => Some(u.to_string()),
-            _ => self.resolve_release_asset_url(
-                &self.config.opti_patcher,
-                version,
-                "OptiPatcherDownload",
-                &is_asi_asset,
-                false,
-                cancel,
-            )?,
-        };
-        let Some(url) = url else {
+        let source = self.release_source(
+            cached_asset_url(&self.optipatcher_cache.releases, version).map(str::to_string),
+            &self.config.opti_patcher,
+            version,
+            "OptiPatcherDownload",
+            &is_asi_asset,
+            false,
+            cancel,
+        )?;
+        let Some(source) = source else {
             return Err(VersionUnavailable::new(
                 version,
                 "No OptiPatcher.asi asset found for this version.",
@@ -640,8 +695,8 @@ impl ComponentManager {
             .into());
         };
         fs::create_dir_all(&dir)?;
-        log!("[OptiPatcherDownload] Downloading {url}");
-        self.download(&url, &asi, progress, cancel)?;
+        log!("[OptiPatcherDownload] Downloading {}", source.url);
+        self.download(&source, &asi, progress, cancel)?;
         if !asi.is_file() {
             return Err(ManageError::invalid(
                 "OptiPatcher.asi was not downloaded correctly.",
@@ -734,7 +789,7 @@ impl ComponentManager {
         let archive = dir.join(&asset.name);
         let run = || -> Result<()> {
             log!("[Fsr4Overrides] Downloading {}", asset.url);
-            self.download(&asset.url, &archive, progress, cancel)?;
+            self.download(&Source::unchecked(&asset.url), &archive, progress, cancel)?;
             if let Some(expected) = &asset.sha256 {
                 let actual = crate::hash::sha256(&archive).unwrap_or_default();
                 if !actual.eq_ignore_ascii_case(expected) {

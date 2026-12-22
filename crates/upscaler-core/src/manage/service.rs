@@ -15,6 +15,7 @@ use super::releases::{
 use crate::components::fsr4::int8_build;
 use crate::config;
 use crate::log;
+use crate::models::version_order::is_newer;
 use crate::models::{
     AppConfiguration, ComponentVersions, ExtrasReleaseEntry, ExtrasReleasesCache,
     FakenvapiReleasesCache, IsoDateTime, OptiPatcherReleasesCache, OptiScalerReleasesCache,
@@ -80,7 +81,7 @@ pub fn due_for_check(now: i64, last_check: Option<i64>, have_versions: bool, for
     }
 }
 
-/// True when `remote` is known and differs from `local` (or there is no `local`).
+/// True when `remote` is known and is a later build than `local` (or there is no `local`).
 pub fn is_update_available(local: Option<&str>, remote: Option<&str>) -> bool {
     match (
         local.filter(|l| !l.is_empty()),
@@ -88,7 +89,7 @@ pub fn is_update_available(local: Option<&str>, remote: Option<&str>) -> bool {
     ) {
         (_, None) => false,
         (None, Some(_)) => true,
-        (Some(l), Some(r)) => l != r,
+        (Some(l), Some(r)) => is_newer(Some(r), Some(l)),
     }
 }
 
@@ -984,5 +985,8 @@ mod pure_tests {
         assert!(is_update_available(None, Some("1")));
         assert!(is_update_available(Some("1"), Some("2")));
         assert!(!is_update_available(Some("2"), Some("2")));
+        // A different build is not an update when it is older.
+        assert!(!is_update_available(Some("2"), Some("1")));
+        assert!(!is_update_available(Some("0.9.1"), Some("0.9.0")));
     }
 }

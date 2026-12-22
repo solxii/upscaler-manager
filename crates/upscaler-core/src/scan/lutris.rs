@@ -89,7 +89,7 @@ fn read_db(root: &LutrisRoot) -> rusqlite::Result<Vec<Game>> {
     )?;
     let mut stmt = conn.prepare(
         "SELECT id, name, slug, runner, directory, configpath FROM games \
-         WHERE installed = 1 AND directory IS NOT NULL AND directory <> '' ORDER BY id",
+         WHERE installed = 1 ORDER BY id",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok((
@@ -105,14 +105,23 @@ fn read_db(root: &LutrisRoot) -> rusqlite::Result<Vec<Game>> {
     let mut games = Vec::new();
     for row in rows {
         let (id, name, slug, runner, directory, configpath) = row?;
-        let Some(directory) = directory.filter(|d| Path::new(d).is_dir()) else {
-            continue;
+        let yml = configpath.map(|c| root.games_config.join(format!("{c}.yml")));
+        let (directory, executable) = match directory.filter(|d| !d.is_empty()) {
+            Some(d) if Path::new(&d).is_dir() => {
+                let exe = yml
+                    .and_then(|y| exe_from_config(&y, &d))
+                    .unwrap_or_default();
+                (d, exe)
+            }
+            Some(_) => continue,
+            // Lutris often leaves the folder empty for a game added by hand.
+            None => match yml.and_then(|y| folder_of_exe(&y, root)) {
+                Some(found) => found,
+                None => continue,
+            },
         };
         let name = name.filter(|n| !n.is_empty()).or_else(|| slug.clone());
         let Some(name) = name else { continue };
-        let executable = configpath
-            .and_then(|c| exe_from_config(&root.games_config.join(format!("{c}.yml")), &directory))
-            .unwrap_or_default();
         games.push(Game {
             name,
             install_path: directory,
@@ -130,6 +139,22 @@ fn read_db(root: &LutrisRoot) -> rusqlite::Result<Vec<Game>> {
         });
     }
     Ok(games)
+}
+
+/// The game folder and executable of a game Lutris records no folder for. A program in a
+/// system folder, or in a folder that also holds Lutris itself (the home folder), is not
+/// taken: that folder is not the game's.
+fn folder_of_exe(yml: &Path, root: &LutrisRoot) -> Option<(String, String)> {
+    let executable = exe_from_config(yml, "")?;
+    let path = Path::new(&executable);
+    let folder = path.parent()?;
+    let system = ["/usr", "/bin", "/sbin"]
+        .iter()
+        .any(|s| folder.starts_with(s));
+    if !path.is_absolute() || !path.is_file() || system || root.db.starts_with(folder) {
+        return None;
+    }
+    Some((folder.to_string_lossy().into_owned(), executable))
 }
 
 /// The `exe:` under the top-level `game:` section of a Lutris yml, made absolute against
@@ -241,6 +266,44 @@ mod tests {
         assert_eq!(launch.runner.as_deref(), Some("wine"));
         assert!(launch.flatpak);
         assert_eq!(games[1].executable_path, "");
+    }
+
+    #[test]
+    fn a_game_without_a_folder_is_found_by_its_executable() {
+        let home = tempfile::tempdir().unwrap();
+        let game = home.path().join("Games/added");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("Game.exe"), "x").unwrap();
+        fs::write(home.path().join("loose.exe"), "x").unwrap();
+        let games_cfg = home.path().join(".config/lutris/games");
+        fs::create_dir_all(&games_cfg).unwrap();
+        let yml = |name: &str, exe: &Path| {
+            let text = format!("game:\n  exe: {}\n", exe.display());
+            fs::write(games_cfg.join(format!("{name}.yml")), text).unwrap();
+        };
+        yml("added", &game.join("Game.exe"));
+        yml("home", &home.path().join("loose.exe"));
+        yml("gone", &home.path().join("Games/gone/Game.exe"));
+        yml("relative", Path::new("Game.exe"));
+        make_db(
+            &home.path().join(".local/share/lutris/pga.db"),
+            &[
+                (1, "Added", "added", "wine", None, 1, "added"),
+                (2, "In home", "home", "wine", Some(""), 1, "home"),
+                (3, "Gone", "gone", "wine", None, 1, "gone"),
+                (4, "Relative", "relative", "wine", None, 1, "relative"),
+            ],
+        );
+
+        let games = LutrisScanner::detect(&UserDirs::with_home(home.path())).scan();
+
+        assert_eq!(games.len(), 1, "{games:?}");
+        assert_eq!(games[0].name, "Added");
+        assert_eq!(games[0].install_path, game.to_string_lossy());
+        assert_eq!(
+            games[0].executable_path,
+            game.join("Game.exe").to_string_lossy()
+        );
     }
 
     #[test]
