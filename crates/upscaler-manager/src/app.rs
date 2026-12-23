@@ -2422,8 +2422,20 @@ impl App {
         if self.section != 0 {
             return;
         }
+        let on_game = (ids::TILE..ids::TILE + 1000).contains(&self.focus)
+            || (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&self.focus);
         self.view = v;
         self.rebuild_visible();
+        // On to the same game in the new view, from it or from a control that left with the
+        // old one: a controller would otherwise start again from the search field.
+        if self.visible.contains(&self.selected) && (on_game || !self.layout().contains(self.focus))
+        {
+            let pos = self.pos_of(self.selected);
+            self.focus = match v {
+                View::List => self.row_id(pos, 1),
+                _ => self.tile_id(pos),
+            };
+        }
         self.sync_focus_after_change();
     }
 

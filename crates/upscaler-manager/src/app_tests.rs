@@ -618,6 +618,39 @@ fn recipes_has_no_view_to_change() {
 }
 
 #[test]
+fn changing_the_view_stays_on_the_same_game() {
+    // The list sorts what needs attention first, so positions differ between views.
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None), game("c", Some("0.9.0"))],
+        AppConfiguration::default(),
+    );
+    a.set_focus(a.tile_id(a.pos_of(1)));
+    for view in [
+        View::List,
+        View::Grid,
+        View::Gallery,
+        View::List,
+        View::Gallery,
+    ] {
+        a.set_view(view);
+        let pos = a.pos_of(1);
+        let want = match view {
+            View::List => a.row_id(pos, 1),
+            _ => a.tile_id(pos),
+        };
+        assert_eq!((a.focus, a.selected), (want, 1));
+    }
+    // The gallery's big button goes with the gallery: on to its game. A control both
+    // views have keeps the focus.
+    a.set_focus(ids::HERO_MAIN);
+    a.set_view(View::List);
+    assert_eq!(a.focus, a.row_id(a.pos_of(1), 1));
+    a.set_focus(ids::SEARCH);
+    a.set_view(View::Grid);
+    assert_eq!(a.focus, ids::SEARCH);
+}
+
+#[test]
 fn focus_survives_the_selector_leaving_and_the_way_back() {
     let (_ui, mut a) = app(
         vec![game("a", None), game("b", None), game("c", None)],
