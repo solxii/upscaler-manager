@@ -85,7 +85,15 @@ impl ProfileStore {
         for d in [&root, &store.built_in_dir, &store.custom_dir] {
             fs::create_dir_all(d).map_err(io_err(d))?;
         }
-        store.initialize_built_in_profiles()?;
+        if let Err(e) = store.initialize_built_in_profiles() {
+            // Another copy of the app starting for the first time may have just written the
+            // same file, through the same temporary name.
+            let default = OptiScalerProfile::create_default();
+            let file = format!("{}.json", sanitize_file_name(&default.name));
+            if !store.built_in_dir.join(file).is_file() {
+                return Err(e);
+            }
+        }
         Ok(store)
     }
 
@@ -473,6 +481,22 @@ mod tests {
             }
         }
         p
+    }
+
+    #[test]
+    fn several_first_starts_at_once_all_get_a_store() {
+        for _ in 0..40 {
+            let t = tempfile::tempdir().unwrap();
+            let gate = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        gate.wait();
+                        ProfileStore::with_root(t.path().join("Profiles")).unwrap();
+                    });
+                }
+            });
+        }
     }
 
     #[test]
