@@ -114,11 +114,11 @@ pub mod ids {
     pub const WELCOME_BACK: Id = 712;
     pub const WELCOME_SKIP: Id = 713;
     /// The setup's choices: text size + 0..3, menu key + 0..6, version + 0..3,
-    /// upscaler + 0..6.
-    pub const WELCOME_SIZE: Id = 760;
-    pub const WELCOME_KEY: Id = 764;
-    pub const WELCOME_VERSION: Id = 772;
-    pub const WELCOME_UPSCALER: Id = 776;
+    /// upscaler + 0..8.
+    pub const WELCOME_SIZE: Id = 540;
+    pub const WELCOME_KEY: Id = 544;
+    pub const WELCOME_VERSION: Id = 552;
+    pub const WELCOME_UPSCALER: Id = 556;
     /// The install confirmation in the list view.
     pub const BULK_SETUP: Id = 720;
     pub const BULK_CUSTOM: Id = 721;

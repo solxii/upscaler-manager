@@ -11,7 +11,7 @@ pub(super) const NETWORK: usize = 2;
 pub(super) const ABOUT: usize = 3;
 
 /// The sections in order: (name, what is in it).
-const SECTIONS: [(&str, &str); 4] = [
+pub(super) const SECTIONS: [(&str, &str); 4] = [
     ("General", "Look, controller, app updates"),
     ("OptiScaler", "Menu key, files you import"),
     ("Network", "What goes online"),

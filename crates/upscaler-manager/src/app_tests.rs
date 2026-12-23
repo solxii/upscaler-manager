@@ -480,3 +480,52 @@ fn closing_waits_for_a_running_change_and_a_second_try_closes() {
     assert!(!a.busy.contains_key("test:b"), "nothing new starts");
     assert!(a.request_close());
 }
+
+/// Ids with rows take a whole range, so ranges are compared, not only first ids. A new
+/// id has to be listed here with the number of rows it can have.
+#[test]
+fn no_two_focus_ids_share_a_range() {
+    use crate::nav::Id;
+    macro_rules! ranges {
+        ($($name:ident $rows:expr),* $(,)?) => {
+            [$((stringify!($name), ids::$name, ($rows) as Id)),*]
+        };
+    }
+    let recipes = MAX_RECIPES;
+    let keys = OVERLAY_KEYS.len() + 1;
+    let mut all = ranges![
+        SEC_LIBRARY 1, SEC_RECIPES 1, VIEW_GALLERY 1, VIEW_GRID 1, VIEW_LIST 1, SETTINGS 1,
+        HERO_MAIN 1, HERO_DROP 1, HERO_CUSTOMISE 1, HERO_CANCEL 1, HERO_RECIPE 1,
+        SEARCH 1, FILTER_STORE 1, FILTER_ANTICHEAT 1, FILTER_NOUP 1, FILTER_MORE 1,
+        FILTER_INSTALLED 1, FILTER_UPDATES 1, LIST_SORT 1, LIST_SELECTED 1, LIST_UPDATE 1,
+        SIDE_FIELD 5, SIDE_MAIN 1, SIDE_DROP 1, SIDE_INI 1, SIDE_CANCEL 1, SIDE_RECIPE 1,
+        RECIPE_PICK recipes, RESULT_ACTION 1, RESULT_DETAILS 1, RESULT_DISMISS 1,
+        TOAST_VIEW 1, TOAST_CLOSE 1, RESULT_CHOOSE 1, GAME_BACK 1, GAME_RESET 1,
+        GAME_RECIPE 1, VER_ROW 1, CHIP 4, VERSION 10, UP_PREV 1, UP_NEXT 1, SRC_ROW 1,
+        OMNI_TOGGLE 1, ADV_ROW 1, SOURCE crate::page::SOURCE_IDS, ADV 16, GAME_MAIN 1,
+        GAME_DROP 1, OP_CANCEL 1, MENU 20, SET_BACK 1,
+        SET_TAB settings_nav::SECTIONS.len(), SET_CHECK 8, SET_THEME 3, SET_SIZE 3,
+        SET_CHANNEL 2, SET_NET 10, SET_UPDATE_NOW 1, SET_DONATE 1, SET_UPDATE_APPLY 1,
+        SET_LOGS 1, SET_WELCOME 1, SET_UNUSED 1, SET_PAD 1, RCP recipes, RCP_NEW 1,
+        RCP_NAME 1, RCP_DEFAULT 1, RCP_DELETE 1, RCP_DUP 1, WELCOME_PAD 1, WELCOME_GO 1,
+        WELCOME_BACK 1, WELCOME_SKIP 1, WELCOME_SIZE 3, WELCOME_KEY keys,
+        WELCOME_VERSION 4, WELCOME_UPSCALER 8, BULK_SETUP 1, BULK_CUSTOM 1, BULK_CANCEL 1,
+        BULK_GO 1, BULK_STOP 1, RESULTS_CLOSE 1, CONFIRM_CANCEL 1, CONFIRM_GO 1,
+        APP_MENU_UPDATE 1, APP_MENU_HIDE 1, APP_MENU_SETTINGS 1, BULK_PICK recipes,
+        BULK_PICK_OWN 1, SET_KEY keys, SET_IMPORT 5, SET_PATH 1, SET_BROWSE 1, STORAGE 90,
+        SWAP 40, TILE 1000, LIST_ROW 4000,
+    ];
+    let declared = include_str!("nav.rs")
+        .lines()
+        .filter(|l| l.trim().starts_with("pub const ") && l.contains(": Id = "))
+        .count();
+    assert_eq!(all.len(), declared, "an id is missing from this list");
+    all.sort_by_key(|r| r.1);
+    for w in all.windows(2) {
+        let ((a, base, rows), (b, next, _)) = (w[0], w[1]);
+        assert!(
+            base + rows <= next,
+            "{a} ({base} + {rows}) runs into {b} ({next})"
+        );
+    }
+}
