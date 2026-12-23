@@ -430,3 +430,22 @@ fn the_person_s_pick_wins_over_the_suggestion() {
         assert_eq!(upscaler(&a), want);
     }
 }
+
+#[test]
+fn closing_the_setup_and_then_the_window_loses_nothing() {
+    let (_ui, mut a) = first_run(AppConfiguration::default(), Some(G::Rdna3));
+    // Something slow is queued first: what the setup saves waits behind it.
+    a.writer
+        .write(|_| std::thread::sleep(std::time::Duration::from_millis(300)));
+    go(&mut a);
+    a.command(Command::Back);
+    a.command(Command::Back);
+    a.click(ids::WELCOME_KEY + 1);
+    a.click(ids::WELCOME_SKIP);
+    assert!(a.request_close());
+    let saved = a.session.settings();
+    assert!(saved.welcome_shown);
+    assert_eq!(saved.menu_shortcut_key, a.cfg.menu_shortcut_key);
+    assert!(saved.menu_shortcut_key.is_some());
+    assert_eq!(saved.recipes[0].upscaler.as_deref(), Some("ffx"));
+}

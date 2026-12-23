@@ -141,7 +141,15 @@ pub fn extract_override(zip: &Path, kind: FasterFsr4Kind, destination: &Path) ->
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
             }
-            io::copy(data, &mut fs::File::create(destination)?)?;
+            // Beside its place until whole: a file there is taken for the build.
+            let part = crate::fsutil::temp_path_for(destination);
+            let written = fs::File::create(&part)
+                .and_then(|mut out| io::copy(data, &mut out))
+                .and_then(|_| fs::rename(&part, destination));
+            if written.is_err() {
+                let _ = fs::remove_file(&part);
+            }
+            written?;
             done = true;
         }
         Ok(())
@@ -340,5 +348,29 @@ mod tests {
         assert!(parse_releases(r#"[ { "tag_name": "timing-kit-1", "assets": [] } ]"#).is_empty());
         assert!(parse_releases("{}").is_empty());
         assert!(parse_releases("not json").is_empty());
+    }
+
+    /// Unpacked straight into its place, a file cut short or damaged would be taken for
+    /// the build the next time.
+    #[test]
+    fn a_damaged_entry_leaves_nothing_in_the_builds_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("r.zip");
+        let mut w = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+        w.start_file(
+            "exact/amd_fidelityfx_upscaler_dx12.dll",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        w.write_all(b"MZ-the-whole-build").unwrap();
+        w.finish().unwrap();
+        let mut bytes = fs::read(&zip_path).unwrap();
+        let at = bytes.windows(5).position(|x| x == b"whole").unwrap();
+        bytes[at] = b'W';
+        fs::write(&zip_path, bytes).unwrap();
+        let dest = tmp.path().join("out/build.dll");
+        assert!(extract_override(&zip_path, FasterFsr4Kind::Exact, &dest).is_err());
+        assert!(!dest.exists());
     }
 }

@@ -550,8 +550,11 @@ pub struct RemoveReport {
     /// Files kept in `moved_to` because they may be the player's or the game's.
     pub moved_aside: Vec<String>,
     pub moved_to: Option<String>,
-    /// Libraries whose owner is in doubt, the game or OptiScaler.
+    /// Files whose owner is in doubt, the game or OptiScaler.
     pub uncertain: Vec<String>,
+    /// Files changed since the install by something else, a game update or a file check:
+    /// left in the game as they are. A stored older original of one is in `moved_to`.
+    pub kept_newer: Vec<String>,
     /// Set when the game's files are in real doubt: what to do, in one sentence.
     pub advice: Option<String>,
 }
@@ -596,6 +599,9 @@ pub struct SwapReport {
     pub version: String,
     pub source: String,
     pub copies: usize,
+    /// Where an undo put the files it was about to overwrite and could not say this app
+    /// wrote.
+    pub kept: Vec<String>,
 }
 
 /// A build strictly newer than what a game holds for one swappable DLL: what swapping to

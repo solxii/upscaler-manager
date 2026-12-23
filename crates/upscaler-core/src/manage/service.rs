@@ -15,6 +15,7 @@ use super::releases::{
 use crate::components::fsr4::int8_build;
 use crate::config;
 use crate::log;
+use crate::models::version_order::is_newer;
 use crate::models::{
     AppConfiguration, ComponentVersions, ExtrasReleaseEntry, ExtrasReleasesCache,
     FakenvapiReleasesCache, IsoDateTime, OptiPatcherReleasesCache, OptiScalerReleasesCache,
@@ -25,6 +26,7 @@ use crate::net::{CancelToken, GitHubClient, HttpClient, NetError};
 use crate::paths;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 /// How long after a check the next one waits (GitHub allows 60 unauthenticated calls an
@@ -80,7 +82,13 @@ pub fn due_for_check(now: i64, last_check: Option<i64>, have_versions: bool, for
     }
 }
 
-/// True when `remote` is known and differs from `local` (or there is no `local`).
+/// Every request of one release check is over within this; what is on disk is then used.
+const CHECK_LIMIT: Duration = Duration::from_secs(20);
+
+/// After a listing got no answer, how long before one is made again unasked.
+const UNREACHABLE_PAUSE_SECS: i64 = 60;
+
+/// True when `remote` is known and is a later build than `local` (or there is no `local`).
 pub fn is_update_available(local: Option<&str>, remote: Option<&str>) -> bool {
     match (
         local.filter(|l| !l.is_empty()),
@@ -88,7 +96,7 @@ pub fn is_update_available(local: Option<&str>, remote: Option<&str>) -> bool {
     ) {
         (_, None) => false,
         (None, Some(_)) => true,
-        (Some(l), Some(r)) => l != r,
+        (Some(l), Some(r)) => is_newer(Some(r), Some(l)),
     }
 }
 
@@ -158,6 +166,10 @@ pub struct ComponentManager {
     /// Pause between the listing calls of one check, so GitHub's burst detection is not
     /// triggered (150 ms in the app).
     stagger: Duration,
+    /// How long one automatic check of the release lists may take in all.
+    pub(super) check_limit: Duration,
+    /// When a listing last got no answer (clock seconds, 0 for never).
+    unreachable_at: AtomicI64,
     clock: fn() -> i64,
     on_status_changed: Option<Box<dyn Fn() + Send + Sync>>,
     manual: Box<dyn ManualComponentProvider + Send + Sync>,
@@ -221,6 +233,8 @@ impl ComponentManager {
                 Duration::from_secs(5),
                 Duration::from_secs(10),
             ],
+            check_limit: CHECK_LIMIT,
+            unreachable_at: AtomicI64::new(0),
             stagger: Duration::from_millis(150),
             clock: now_secs,
             on_status_changed: None,
@@ -368,7 +382,9 @@ impl ComponentManager {
             .map_err(|e| e.to_string())
             .and_then(|t| {
                 fs::create_dir_all(&self.root)
-                    .and_then(|()| fs::write(self.root.join(VERSIONS_FILE), t))
+                    .and_then(|()| {
+                        crate::fsutil::write_atomic(&self.root.join(VERSIONS_FILE), t.as_bytes())
+                    })
                     .map_err(|e| e.to_string())
             });
         if let Err(e) = result {
@@ -643,6 +659,12 @@ impl ComponentManager {
 
         if !allowed {
             log!("[ComponentCheck] Release listing is switched off; using the local caches");
+        } else if !force && self.recently_unreachable() {
+            log!("[ComponentCheck] GitHub did not answer a moment ago; using the local caches");
+            self.last_error = Some(
+                "GitHub did not answer, so the lists kept from before are shown. Check the connection and try again shortly."
+                    .to_string(),
+            );
         } else if due_for_check(now, last, have, force) {
             log!(
                 "[ComponentCheck] Fetching updates from GitHub API (last check: {}s ago)",
@@ -653,7 +675,12 @@ impl ComponentManager {
             self.last_api_check = Some(now);
             self.store_last_check(now);
 
-            if let Err(e) = self.fetch_and_merge(cancel) {
+            let usual = self.github.clone();
+            self.github = usual.for_one_check(self.check_limit);
+            let fetched = self.fetch_and_merge(cancel);
+            self.note_reachability(&self.github);
+            self.github = usual;
+            if let Err(e) = fetched {
                 // API failed - keep using whatever is already in the cache.
                 log!("[ComponentCheck] GitHub API call failed (will use local cache): {e}");
                 self.last_error = Some(e.to_string());
@@ -697,6 +724,22 @@ impl ComponentManager {
         );
         self.notify();
         Ok(())
+    }
+
+    /// Whether a listing got no answer so recently that another is not worth waiting for.
+    pub(super) fn recently_unreachable(&self) -> bool {
+        let at = self.unreachable_at.load(Ordering::SeqCst);
+        at != 0 && (self.clock)() - at < UNREACHABLE_PAUSE_SECS
+    }
+
+    /// Remembers whether the listings made through `github` were answered.
+    pub(super) fn note_reachability(&self, github: &GitHubClient) {
+        let at = if github.did_not_answer() {
+            (self.clock)()
+        } else {
+            0
+        };
+        self.unreachable_at.store(at, Ordering::SeqCst);
     }
 
     /// When releases were last listed. Kept in its own file, so that looking at versions
@@ -772,11 +815,23 @@ impl ComponentManager {
 
     fn fetch_and_merge(&mut self, cancel: &CancelToken) -> Result<()> {
         // Requests are staggered so GitHub's burst detection is not triggered. They run one
-        // after the other; a failed stable listing ends the check there.
+        // after the other; once GitHub stops answering, the rest are not made.
         let cfg = self.config.clone();
-        let stable = self
+        // A failed stable list is reported at the end, after the others have been merged.
+        let mut failed = None;
+        let stable = match self
             .github
-            .opti_scaler_releases(&cfg.opti_scaler, false, false, cancel)?;
+            .opti_scaler_releases(&cfg.opti_scaler, false, false, cancel)
+        {
+            Ok(v) => v,
+            Err(e @ (NetError::Cancelled | NetError::RateLimited { .. })) => {
+                return Err(e.into());
+            }
+            Err(e) => {
+                failed = Some(e);
+                Vec::new()
+            }
+        };
         self.pause(cancel)?;
         // The beta and nightly lists, or nothing: another project's repository that is gone
         // or cannot be reached must not take the stable list with it.
@@ -879,7 +934,10 @@ impl ComponentManager {
             );
             self.rebuild_optipatcher();
         }
-        Ok(())
+        match failed {
+            Some(e) => Err(e.into()),
+            None => Ok(()),
+        }
     }
 
     /// Records a custom OptiScaler version the user imported (a folder under
@@ -984,5 +1042,8 @@ mod pure_tests {
         assert!(is_update_available(None, Some("1")));
         assert!(is_update_available(Some("1"), Some("2")));
         assert!(!is_update_available(Some("2"), Some("2")));
+        // A different build is not an update when it is older.
+        assert!(!is_update_available(Some("2"), Some("1")));
+        assert!(!is_update_available(Some("0.9.1"), Some("0.9.0")));
     }
 }

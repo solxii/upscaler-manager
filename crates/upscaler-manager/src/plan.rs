@@ -3,10 +3,12 @@
 //! was last installed in the game. No Slint types, so the window and the command line can
 //! share the rules and they can be tested.
 
+use upscaler_core::components::upscaler_choice;
 use upscaler_core::models::version_order::{self, Version};
 use upscaler_core::models::{AppConfiguration, InstallRecipe};
+use upscaler_core::session::{BackendKind, InstallRequest};
 
-use crate::page::{AdvKind, Options, Page};
+use crate::page::{AdvKind, OMNI_KEY, Options, Page, SourceKind};
 
 /// The newest version of each channel the release lists know.
 #[derive(Debug, Clone, Copy, Default)]
@@ -71,6 +73,79 @@ pub fn resolve(recipe: &InstallRecipe, mut o: Options, r: Releases) -> Options {
     o
 }
 
+/// What a recipe names that cannot be had here, in words. Without saying so, the
+/// default would quietly be installed in its place.
+pub fn missing(recipe: &InstallRecipe, o: &Options, r: Releases) -> Vec<String> {
+    let mut out = Vec::new();
+    match version_spec(recipe.opti_scaler_version.as_deref()) {
+        Some("beta") if r.beta.is_none() => out.push("a beta release of OptiScaler".into()),
+        Some("nightly") if r.nightly.is_none() => {
+            out.push("a nightly release of OptiScaler".into())
+        }
+        _ => {}
+    }
+    match recipe.fsr4_source.as_deref() {
+        None | Some("" | "optiscaler") => {}
+        Some(OMNI_KEY) => {
+            if !o.omni_available {
+                out.push("several FSR 4 builds, switchable in-game".into());
+            } else if let Some(ids) = recipe.fsr4_builds.as_deref()
+                && o.multi_positions(ids).len() < ids.len()
+            {
+                out.push("some of its FSR 4 builds".into());
+            }
+        }
+        Some(key) if !o.sources.iter().any(|s| s.kind.key() == key) => {
+            out.push(match key {
+                "custom" => source_words(key),
+                _ => format!("the {}", source_words(key)),
+            });
+        }
+        Some(_) => {}
+    }
+    if let Some(name) = recipe.profile.as_deref().filter(|n| !n.is_empty())
+        && !o.profiles.iter().any(|p| p == name)
+    {
+        out.push(format!("the profile \"{name}\""));
+    }
+    if let Some(id) = recipe.upscaler.as_deref()
+        && !o.upscalers.iter().any(|c| c.id == id)
+    {
+        let label = upscaler_choice::ALL
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(id, |c| c.label);
+        out.push(format!("the upscaler {label}"));
+    }
+    out
+}
+
+/// An FSR 4 source in words, from its name in the settings, for one that is not on offer.
+pub fn source_words(key: &str) -> String {
+    match key.split_once(':') {
+        Some(("driver", v)) => format!("AMD driver files {v}"),
+        Some(("extras", v)) => format!("FSR 4 build {v}"),
+        Some(("faster", _)) => "community FSR 4 build".into(),
+        _ if key == "custom" => "your imported FSR 4 DLLs".into(),
+        _ => format!("FSR 4 source \"{key}\""),
+    }
+}
+
+/// The FSR 4 files `request` places, named as the settings name a source.
+pub fn placed(request: &InstallRequest) -> Option<String> {
+    let kind = match request.backend {
+        BackendKind::Default => match request.driver_files.first() {
+            Some(d) => SourceKind::Driver(d.version.clone()),
+            None => SourceKind::OptiScaler,
+        },
+        BackendKind::Int8 => SourceKind::Extras(request.int8_version.clone()?),
+        BackendKind::Faster => SourceKind::Faster(request.faster_kind),
+        BackendKind::Custom => SourceKind::Custom,
+        BackendKind::Omniloader => return Some(OMNI_KEY.into()),
+    };
+    Some(kind.key())
+}
+
 /// A page holding a recipe's choices.
 pub fn recipe_page(game: usize, recipe: &InstallRecipe, opts: &Options, r: Releases) -> Page {
     let o = resolve(recipe, opts.clone(), r);
@@ -124,6 +199,34 @@ mod tests {
         assert_eq!(offered(None, None, R), None);
         assert_eq!(offered(Some("?"), None, R), None);
         assert_eq!(offered(Some("0.9.4"), None, Releases::default()), None);
+    }
+
+    #[test]
+    fn what_a_recipe_names_and_is_not_here_is_said() {
+        let o = Options::basic(None);
+        assert!(missing(&InstallRecipe::default(), &o, R).is_empty());
+        let r = InstallRecipe {
+            opti_scaler_version: Some("beta".into()),
+            fsr4_source: Some("driver:2.4.0".into()),
+            profile: Some("Mine".into()),
+            upscaler: Some("nothing".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            missing(&r, &o, Releases::default()),
+            [
+                "a beta release of OptiScaler",
+                "the AMD driver files 2.4.0",
+                "the profile \"Mine\"",
+                "the upscaler nothing"
+            ]
+        );
+        // A kept version is asked for by name, listed or not.
+        let kept = InstallRecipe {
+            opti_scaler_version: Some("0.7.0".into()),
+            ..Default::default()
+        };
+        assert!(missing(&kept, &o, Releases::default()).is_empty());
     }
 
     #[test]

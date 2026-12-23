@@ -26,6 +26,7 @@ mod plan;
 mod screenshots;
 mod selfupdate;
 mod worker;
+mod writer;
 
 slint::include_modules!();
 
@@ -124,7 +125,9 @@ fn main() {
 
     app::with_app(|a| a.start());
 
-    if let Err(e) = ui.run() {
+    let ran = ui.run();
+    app::with_app(|a| a.finish_writes());
+    if let Err(e) = ran {
         retry_in_software(&e.to_string());
     }
 }

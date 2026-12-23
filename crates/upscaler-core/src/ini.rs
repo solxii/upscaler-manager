@@ -23,6 +23,11 @@ const NEWLINE: &str = "\r\n";
 #[cfg(not(windows))]
 const NEWLINE: &str = "\n";
 
+/// The game's OptiScaler.ini, however it spells the name.
+pub(crate) fn ini_path_in(game_dir: &Path) -> std::path::PathBuf {
+    crate::fsutil::join_case(game_dir, INI_FILE_NAME)
+}
+
 /// A single, section-aware change to `OptiScaler.ini`, shown verbatim in the preview.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IniKeyChange {
@@ -149,7 +154,7 @@ fn is_comment(line: &str) -> bool {
 /// One setting's value from the installed OptiScaler.ini, or `None` when it is absent,
 /// commented out or left at "auto" ("auto" means "you decide", so it is never a path).
 pub fn read_ini_value(game_dir: &Path, section: &str, key: &str) -> Option<String> {
-    let path = game_dir.join(INI_FILE_NAME);
+    let path = ini_path_in(game_dir);
     if !path.is_file() {
         return None;
     }
@@ -198,7 +203,7 @@ pub fn value_in_lines(lines: &[String], section: &str, key: &str) -> Option<Stri
 /// comment or as a setting. Tells an old release from a current one by what its own
 /// config documents, rather than by parsing a version number.
 pub fn ini_documents_key(game_dir: &Path, section: &str, key: &str) -> bool {
-    let path = game_dir.join(INI_FILE_NAME);
+    let path = ini_path_in(game_dir);
     if !path.is_file() {
         return false;
     }
@@ -261,7 +266,7 @@ pub fn modify_optiscaler_ini_key(
     key: &str,
     value: &str,
 ) -> io::Result<()> {
-    let path = game_dir.join(INI_FILE_NAME);
+    let path = ini_path_in(game_dir);
     if !path.is_file() {
         crate::fsutil::fault::point()?;
         return fs::write(&path, format!("[{section}]\n{key}={value}\n"));
@@ -278,7 +283,7 @@ pub fn modify_optiscaler_ini_key(
 
 /// Removes `[section] key`, and the section's header when nothing else is set in it.
 pub fn remove_optiscaler_ini_key(game_dir: &Path, section: &str, key: &str) -> io::Result<()> {
-    let path = game_dir.join(INI_FILE_NAME);
+    let path = ini_path_in(game_dir);
     if !path.is_file() {
         return Ok(());
     }
@@ -423,12 +428,12 @@ fn parse(path: &Path) -> Ini {
 
 /// True when the game has an OptiScaler.ini to read.
 pub fn config_exists(game_dir: &Path) -> bool {
-    game_dir.join(INI_FILE_NAME).is_file()
+    ini_path_in(game_dir).is_file()
 }
 
 /// Reads the settings that decide behaviour, in words. Empty when there is no ini.
 pub fn read_config(game_dir: &Path) -> Vec<ConfigFact> {
-    describe(&parse(&game_dir.join(INI_FILE_NAME)))
+    describe(&parse(&ini_path_in(game_dir)))
 }
 
 /// [`read_config`] over ini text.

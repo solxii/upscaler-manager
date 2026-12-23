@@ -79,6 +79,7 @@ pub mod dll_library;
 pub mod download;
 pub mod error;
 pub mod extract;
+mod extras_list;
 pub mod fsr4_overrides;
 pub mod listing;
 pub mod releases;

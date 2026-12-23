@@ -29,8 +29,9 @@ connections below only read lists.
 - `SourceOptiScalerExtras` off stops the builds being offered and downloaded, and their
   list being read.
 - GitHub allows a limited number of requests per hour without a token. Release lists are
-  cached on disk and re-read with `ETag`, which costs nothing against that limit when
-  nothing changed. If you set the environment variable `UPSCALER_MANAGER_GITHUB_TOKEN`,
+  cached on disk and re-read with `ETag`, so an unchanged list is not downloaded again
+  (GitHub promises that such an answer does not count against the limit only for requests
+  with a token). If you set the environment variable `UPSCALER_MANAGER_GITHUB_TOKEN`,
   it is sent to api.github.com only, to raise that limit. It is never stored.
 - Steam art already on disk (`appcache/librarycache`, and your own art in
   `userdata/*/config/grid`) is used first, with no connection at all.

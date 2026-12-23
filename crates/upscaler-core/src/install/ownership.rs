@@ -45,6 +45,36 @@ const UNAMBIGUOUS_NAMES: &[&str] = &[
     "fakenvapi.ini",
     "fakenvapi.log",
 ];
+/// The empty file OptiScaler's archives carry to be noticed by whoever unpacks them.
+const ARCHIVE_MARKER: &str = "!! EXTRACT ALL FILES TO GAME FOLDER !!";
+/// What else an archive unpacked by hand leaves that a game or another mod could name the
+/// same: certainly OptiScaler's only where it matches a cached release byte for byte.
+const ARCHIVE_EXTRAS: &[&str] = &[
+    "setup_linux.sh",
+    "setup_windows.bat",
+    "Licenses/DirectX_LICENSE.txt",
+    "Licenses/FidelityFX_v1_LICENSE.md",
+    "Licenses/FidelityFX_v2_LICENSE.md",
+    "Licenses/XeSS_LICENSE.txt",
+];
+
+fn is_archive_marker(rel: &str, path: &Path) -> bool {
+    file_name_of(rel).eq_ignore_ascii_case(ARCHIVE_MARKER)
+        && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0)
+}
+
+/// The files still in the game under a name an OptiScaler archive uses.
+pub(crate) fn archive_extras_in(game_dir: &Path) -> Vec<String> {
+    ARCHIVE_EXTRAS
+        .iter()
+        .filter_map(|rel| {
+            let path = join_safe(game_dir, rel).ok()?;
+            is_real_file(&path)
+                .then(|| super::paths::relative_to(game_dir, &path))
+                .flatten()
+        })
+        .collect()
+}
 
 pub(crate) use crate::hash::same_contents;
 
@@ -104,6 +134,30 @@ fn is_shared_name(rel: &str) -> bool {
 fn is_unambiguous(rel: &str) -> bool {
     let n = file_name_of(rel);
     UNAMBIGUOUS_NAMES.iter().any(|u| u.eq_ignore_ascii_case(n))
+}
+
+/// An old manifest lists what it created only as "installed and not an original". Once
+/// anything is added to `files_created`, that list alone is read, so it has to hold them
+/// all.
+pub(crate) fn seed_files_created(m: &mut InstallationManifest) {
+    if !m.files_created.is_empty() {
+        return;
+    }
+    m.files_created = m
+        .installed_files
+        .iter()
+        .filter(|f| {
+            !m.backed_up_files.iter().any(|b| same_rel(b, f))
+                && !m
+                    .files_overwritten
+                    .iter()
+                    .any(|r| same_rel(&r.relative_path, f))
+        })
+        .map(|f| ManifestFileRecord {
+            relative_path: f.clone(),
+            ..Default::default()
+        })
+        .collect();
 }
 
 /// Settings and logs change by design.
@@ -250,6 +304,10 @@ impl Ownership {
     }
 
     pub(crate) fn is_known_bytes(&self, path: &Path) -> bool {
+        // Every empty file is like every other: a cache holding one says nothing.
+        if fs::metadata(path).is_ok_and(|m| m.len() == 0) {
+            return false;
+        }
         let same_length = |b: &[u8]| fs::metadata(path).is_ok_and(|m| m.len() == b.len() as u64);
         omniloader::embedded()
             .is_some_and(|b| same_length(b) && fs::read(path).is_ok_and(|f| f == b))
@@ -264,6 +322,7 @@ impl Ownership {
         }
         in_own_folder(rel)
             || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
             || self.is_optiscaler_dll(path)
             || ((witnessed || !is_shared_name(rel)) && self.is_known_bytes(path))
     }
@@ -272,6 +331,7 @@ impl Ownership {
     pub(crate) fn recognised(&self, rel: &str, path: &Path) -> bool {
         in_runtime_folder(rel)
             || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
             || self.is_optiscaler_dll(path)
             || self.is_known_bytes(path)
     }
@@ -279,7 +339,11 @@ impl Ownership {
     /// Whether a file being taken out of the game must be copied aside first: it is not
     /// known, or it is a library the game could have shipped itself.
     pub(crate) fn keep_copy(&self, rel: &str, path: &Path) -> bool {
-        if in_runtime_folder(rel) || is_unambiguous(rel) || self.is_optiscaler_dll(path) {
+        if in_runtime_folder(rel)
+            || is_unambiguous(rel)
+            || is_archive_marker(rel, path)
+            || self.is_optiscaler_dll(path)
+        {
             return false;
         }
         if !self.is_known_bytes(path) {
@@ -290,7 +354,7 @@ impl Ownership {
 
     /// Whether the game folder shows that OptiScaler is in it now.
     pub(crate) fn folder_witness(&self, game_dir: &Path) -> bool {
-        is_real_file(&game_dir.join(crate::ini::INI_FILE_NAME))
+        is_real_file(&crate::ini::ini_path_in(game_dir))
             || root_files(game_dir)
                 .iter()
                 .any(|name| self.is_optiscaler_dll(&game_dir.join(name)))
@@ -343,25 +407,7 @@ impl Ownership {
             return 0;
         }
         let is_healed = |rel: &str| healed.iter().any(|(r, _)| same_rel(r, rel));
-        // An old manifest lists what it created only as "installed and not an original".
-        // Adding to `files_created` below would otherwise hide all of those.
-        if m.files_created.is_empty() {
-            m.files_created = m
-                .installed_files
-                .iter()
-                .filter(|f| {
-                    !m.backed_up_files.iter().any(|b| same_rel(b, f))
-                        && !m
-                            .files_overwritten
-                            .iter()
-                            .any(|r| same_rel(&r.relative_path, f))
-                })
-                .map(|f| ManifestFileRecord {
-                    relative_path: f.clone(),
-                    ..Default::default()
-                })
-                .collect();
-        }
+        seed_files_created(m);
         for (rel, stored) in &healed {
             let post = m
                 .files_overwritten

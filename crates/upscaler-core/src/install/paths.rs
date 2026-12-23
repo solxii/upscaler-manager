@@ -4,6 +4,7 @@
 //! Services/GameInstallationService.cs (the C# code trusted manifest paths as written).
 
 use super::InstallError;
+use crate::fsutil::join_case;
 use std::path::{Component, Path, PathBuf};
 
 /// The parts of a manifest-style relative path (either slash), or `None` when it is empty,
@@ -28,9 +29,10 @@ pub(crate) fn safe_parts(relative: &str) -> Option<Vec<&str>> {
 /// `base` + a manifest-style relative path, refusing anything that could leave `base`.
 pub(crate) fn join_safe(base: &Path, relative: &str) -> Result<PathBuf, InstallError> {
     let parts = safe_parts(relative).ok_or_else(|| InstallError::UnsafePath(relative.into()))?;
-    let mut out = base.to_path_buf();
-    out.extend(parts);
-    Ok(out)
+    // Each step in the folder's own spelling where one exists.
+    Ok(parts
+        .into_iter()
+        .fold(base.to_path_buf(), |at, part| join_case(&at, part)))
 }
 
 /// The path of `full` below `base`, spelled with the platform separator as the C# app wrote

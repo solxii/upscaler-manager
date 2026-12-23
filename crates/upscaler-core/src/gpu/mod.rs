@@ -3,6 +3,9 @@
 //! LinuxGpuDetectionService.cs and WindowsGpuDetectionService.cs.
 
 mod radeon;
+// Used on Windows; built everywhere so that it is tested everywhere.
+#[cfg(any(windows, test))]
+mod registry;
 
 #[cfg(target_os = "linux")]
 mod linux;

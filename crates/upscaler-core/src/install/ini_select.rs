@@ -13,8 +13,7 @@
 
 use crate::components::upscaler_choice::{self, Choice, UpscalerCodes};
 use crate::ini::{
-    INI_FILE_NAME, IniKeyChange, ini_documents_key, modify_optiscaler_ini_key, read_ini_value,
-    split_lines,
+    IniKeyChange, ini_documents_key, modify_optiscaler_ini_key, read_ini_value, split_lines,
 };
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -71,7 +70,7 @@ fn decode(bytes: &[u8]) -> String {
 /// The `;` comment lines of `[Upscalers]`, which are what documents the codes. `None`
 /// when there is no ini or it cannot be read.
 pub(crate) fn upscalers_comments(game_dir: &Path, tag: &str) -> Option<Vec<String>> {
-    let path = game_dir.join(INI_FILE_NAME);
+    let path = crate::ini::ini_path_in(game_dir);
     if !path.is_file() {
         return None;
     }
@@ -288,7 +287,7 @@ pub fn plugins_directory_in(game_dir: &Path, default: &str) -> PathBuf {
             return path;
         }
     }
-    library_directory_in(game_dir, default).join("plugins")
+    crate::fsutil::join_case(&library_directory_in(game_dir, default), "plugins")
 }
 
 /// The folder OptiScaler loads its own libraries from first (its bundled FSR and XeSS
@@ -304,7 +303,7 @@ pub fn library_directory_in(game_dir: &Path, default: &str) -> PathBuf {
     if default.is_empty() {
         game_dir.to_path_buf()
     } else {
-        game_dir.join(default)
+        crate::fsutil::join_case(game_dir, default)
     }
 }
 
@@ -321,13 +320,13 @@ pub fn upscaler_path_in(game_dir: &Path, default: &str) -> PathBuf {
             return path;
         }
     }
-    library_directory_in(game_dir, default).join(NAME)
+    crate::fsutil::join_case(&library_directory_in(game_dir, default), NAME)
 }
 
 /// The default library folder of a game nothing else is known about: the `OptiScaler`
 /// subfolder when there is one, else the game folder.
 pub fn library_default_from_folder(game_dir: &Path) -> &'static str {
-    if game_dir.join("OptiScaler").is_dir() {
+    if crate::fsutil::join_case(game_dir, "OptiScaler").is_dir() {
         "OptiScaler"
     } else {
         ""

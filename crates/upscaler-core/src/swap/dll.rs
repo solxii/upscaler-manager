@@ -207,7 +207,7 @@ pub enum SwapStanding {
 // ── Helpers shared with the FSR 4 route ─────────────────────────────────────
 
 fn path_of(directory: &str, file_name: &str) -> PathBuf {
-    Path::new(directory).join(file_name)
+    fsutil::join_case(Path::new(directory), file_name)
 }
 
 /// A file name with no directory part, which is all a swap may write.
@@ -818,9 +818,19 @@ impl DllSwapService {
 
         // The record goes down before the first overwrite, so a crash halfway leaves
         // something Undo can finish from. Hashes are unknown until the write is done.
+        let source_hash = hash::sha256(&build.path);
         for copy in &mut existing.copies {
             if !held_by_optiscaler(&copy.directory) {
-                copy.installed_sha256 = None;
+                for left in copy
+                    .installed_sha256
+                    .take()
+                    .into_iter()
+                    .chain(source_hash.clone())
+                {
+                    if !copy.pending_sha256.contains(&left) {
+                        copy.pending_sha256.push(left);
+                    }
+                }
             }
         }
         existing.installed_version = build.version.clone();
@@ -834,7 +844,6 @@ impl DllSwapService {
         }
 
         // ── Phase 2: write every copy ───────────────────────────────────────
-        let source_hash = hash::sha256(&build.path);
         let mut failures: Vec<String> = Vec::new();
         for record in &mut existing.copies {
             let target = path_of(&record.directory, &slot.file_name);
@@ -852,7 +861,10 @@ impl DllSwapService {
                     }
                 });
             match outcome {
-                Ok(h) => record.installed_sha256 = h,
+                Ok(h) => {
+                    record.installed_sha256 = h;
+                    record.pending_sha256.clear();
+                }
                 Err((message, kind)) => {
                     crate::log!(
                         "[Swap] Could not write {} to {}: {message}",
@@ -955,6 +967,19 @@ impl DllSwapService {
             || self.installed_over(game, copy, file_name)
     }
 
+    /// Whether the file at this copy is known to be replaceable: a build this app put
+    /// there, the game's own, or what an install laid over the swap. Stricter than
+    /// [`still_ours`], which gives an old record with no hash the benefit of the doubt.
+    fn wrote_or_stored(&self, game: &Game, copy: &SwappedCopy, file_name: &str) -> bool {
+        let Some(now) = hash::sha256(path_of(&copy.directory, file_name)) else {
+            return false;
+        };
+        copy.installed_sha256.as_ref() == Some(&now)
+            || copy.pending_sha256.contains(&now)
+            || copy.original_sha256.as_ref() == Some(&now)
+            || self.installed_over(game, copy, file_name)
+    }
+
     /// Where the file at a copy this app swapped is neither its build nor the stored
     /// original, a game update has replaced it: it becomes the original, and the older one
     /// is copied to the leftovers folder.
@@ -1002,6 +1027,30 @@ impl DllSwapService {
         Ok(())
     }
 
+    /// Copies the stored originals of `copies` to the leftovers folder, ahead of the
+    /// record that points to them being dropped.
+    fn set_originals_aside(
+        &self,
+        install: &Path,
+        file_name: &str,
+        copies: &[SwappedCopy],
+    ) -> Result<(), SwapError> {
+        for copy in copies {
+            let stored = self.store.files_dir(install).join(&copy.backup_relative);
+            if !copy.existed_before || !stored.is_file() {
+                continue;
+            }
+            let name = swapped::aside_name(install, &path_of(&copy.directory, file_name));
+            let at = swapped::keep_aside(install, &name, &stored).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the original {file_name}: {e}. The record is kept."
+                ))
+            })?;
+            crate::log!("[Swap] The original {name} is at {}", at.display());
+        }
+        Ok(())
+    }
+
     fn drop_created(&self, install: &Path, created: &[String]) {
         for relative in created {
             try_delete_stored_backup(&self.store, install, relative);
@@ -1016,6 +1065,20 @@ impl DllSwapService {
         for copy in copies {
             let target = path_of(&copy.directory, file_name);
             discard_partial_copy(&target);
+            // Already what undo promises: whatever the store holds by now stays out of it.
+            if copy.existed_before
+                && copy.original_sha256.is_some()
+                && hash::sha256(&target) == copy.original_sha256
+            {
+                let stored = self.store.files_dir(install).join(&copy.backup_relative);
+                if stored.is_file()
+                    && hash::sha256(&stored) != copy.original_sha256
+                    && let Err(e) = swapped::keep_aside(install, file_name, &stored)
+                {
+                    failures.push(format!("{} (could not keep a copy: {e})", copy.directory));
+                }
+                continue;
+            }
             let result: Result<(), (String, Option<io::ErrorKind>)> = if copy.existed_before {
                 match self.store.restore_file(
                     install,
@@ -1073,7 +1136,15 @@ impl DllSwapService {
     /// Refuses when what is on disk is not the build this app installed: a game patch or
     /// another tool has been through, and restoring a backup from before that would undo
     /// their work. `force` is for a user who has been told that.
-    pub fn revert(&self, game: &Game, swapped: &SwappedFile, force: bool) -> Result<(), SwapError> {
+    ///
+    /// A file about to be overwritten that this app cannot say it wrote is copied to the
+    /// leftovers folder first. Returns where those copies are.
+    pub fn revert(
+        &self,
+        game: &Game,
+        swapped: &SwappedFile,
+        force: bool,
+    ) -> Result<Vec<PathBuf>, SwapError> {
         let mut swapped = swapped.clone();
         swapped.normalize();
 
@@ -1115,6 +1186,22 @@ impl DllSwapService {
             .iter()
             .filter(|c| self.installed_over(game, c, &swapped.file_name))
             .collect();
+        let mut kept = Vec::new();
+        for copy in &swapped.copies {
+            let target = path_of(&copy.directory, &swapped.file_name);
+            if !target.is_file() || self.wrote_or_stored(game, copy, &swapped.file_name) {
+                continue;
+            }
+            let name = swapped::aside_name(install, &target);
+            let at = swapped::keep_aside(install, &name, &target).map_err(|e| {
+                SwapError::Failed(format!(
+                    "Could not keep a copy of the {} now in {}: {e}. Nothing was changed.",
+                    swapped.file_name, copy.directory
+                ))
+            })?;
+            crate::log!("[Swap] Kept the changed {name} at {}", at.display());
+            kept.push(at);
+        }
         let failures = self.restore_copies(game, &swapped.file_name, &swapped.copies);
 
         if !failures.is_empty() {
@@ -1162,7 +1249,7 @@ impl DllSwapService {
             swapped.file_name,
             swapped.copies.len()
         );
-        Ok(())
+        Ok(kept)
     }
 
     /// Restores every copy this app still owns, leaves any that something else has
@@ -1190,6 +1277,9 @@ impl DllSwapService {
             self.revert(game, &swapped, false)?;
             return Ok(Vec::new());
         }
+
+        let install = Path::new(&game.install_path);
+        self.set_originals_aside(install, &swapped.file_name, &replaced)?;
 
         if !ours.is_empty() {
             // A record naming only the copies still ours, so the tested revert path does
@@ -1248,6 +1338,16 @@ impl DllSwapService {
             .collect();
         if stale.is_empty() {
             return Ok(0);
+        }
+        let install = Path::new(&game.install_path);
+        let gone: Vec<SwappedFile> = manifest
+            .files
+            .iter()
+            .filter(|f| is_stale(f))
+            .cloned()
+            .collect();
+        for file in &gone {
+            self.set_originals_aside(install, &file.file_name, &file.copies)?;
         }
         for name in &stale {
             crate::log!(
@@ -1359,12 +1459,16 @@ fn still_ours(copy: &SwappedCopy, file_name: &str) -> bool {
     if !path.is_file() {
         return true;
     }
-    let Some(expected) = copy.installed_sha256.as_deref().filter(|h| !h.is_empty()) else {
+    let Some(actual) = hash::sha256(&path) else {
         return true;
     };
-    match hash::sha256(&path) {
-        Some(actual) => actual == expected,
-        None => true,
+    match copy.installed_sha256.as_deref().filter(|h| !h.is_empty()) {
+        Some(expected) => actual == expected,
+        // An older record of an unfinished write says nothing about what may be here.
+        None if copy.pending_sha256.is_empty() => true,
+        None => {
+            copy.pending_sha256.contains(&actual) || copy.original_sha256.as_ref() == Some(&actual)
+        }
     }
 }
 

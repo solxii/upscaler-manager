@@ -36,15 +36,27 @@ fn flatpak(app: &str, url: String) -> LaunchCommand {
 
 fn open_url(url: String) -> LaunchCommand {
     if cfg!(windows) {
-        LaunchCommand {
-            program: "cmd".into(),
-            args: vec!["/C".into(), "start".into(), String::new(), url],
-        }
+        windows_open_url(&url)
     } else {
         LaunchCommand {
             program: "xdg-open".into(),
             args: vec![url],
         }
+    }
+}
+
+/// `cmd` reads its own command line, so the URL carries its own quotes (an unquoted `&`
+/// would cut it short) and the arguments are passed on as written (see `launch_game`).
+/// The empty quotes are `start`'s window title. Ids are [`plain`], so a URL has no quote.
+fn windows_open_url(url: &str) -> LaunchCommand {
+    LaunchCommand {
+        program: "cmd".into(),
+        args: vec![
+            "/C".into(),
+            "start".into(),
+            "\"\"".into(),
+            format!("\"{url}\""),
+        ],
     }
 }
 
@@ -128,8 +140,19 @@ impl Session {
             ))
         })?;
         crate::log!("[Launch] {}: {}", game.name, command.display());
-        let mut child = Command::new(&command.program)
-            .args(&command.args)
+        let mut process = Command::new(&command.program);
+        #[cfg(windows)]
+        if command.program == "cmd" {
+            use std::os::windows::process::CommandExt;
+            for arg in &command.args {
+                process.raw_arg(arg);
+            }
+        } else {
+            process.args(&command.args);
+        }
+        #[cfg(not(windows))]
+        process.args(&command.args);
+        let mut child = process
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -145,5 +168,18 @@ impl Session {
             let _ = child.wait();
         });
         Ok(command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_url_is_quoted_so_that_cmd_keeps_all_of_it() {
+        let url = "com.epicgames.launcher://apps/abc?action=launch&silent=true";
+        let command = windows_open_url(url);
+        assert_eq!(command.args[2], "\"\"");
+        assert_eq!(command.args[3], format!("\"{url}\""));
     }
 }

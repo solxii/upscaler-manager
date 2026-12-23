@@ -335,15 +335,17 @@ impl DllRepositoryService {
     }
 
     fn fetch_manifest(&self, cancel: &CancelToken) -> Result<String> {
-        let mut resp = self.http.get_with_retry(&self.manifest_url, &[], cancel)?;
-        let status = resp.status().as_u16();
+        let resp = self
+            .http
+            .get_listing(&self.manifest_url, &[], cancel, None)?;
+        let status = resp.status;
         if !(200..300).contains(&status) {
             return Err(NetError::Status {
                 status,
                 url: self.manifest_url.clone(),
             });
         }
-        let body = super::client::read_text(&mut resp)?;
+        let body = resp.body;
         // Parse before storing: an error page served with a 200 would otherwise replace
         // a good cache with something unusable.
         serde_json::from_str::<serde_json::Value>(&body)

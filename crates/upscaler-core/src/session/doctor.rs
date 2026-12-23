@@ -342,7 +342,7 @@ impl Session {
                     },
                 ));
             }
-            let ini = dir.join(crate::ini::INI_FILE_NAME);
+            let ini = crate::ini::ini_path_in(dir);
             checks.push(Check::new(
                 "OptiScaler.ini",
                 if ini.is_file() {

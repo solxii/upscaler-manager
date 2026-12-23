@@ -9,7 +9,7 @@
 //! the `UPSCALER_MANAGER_GITHUB_TOKEN` environment variable, is sent to api.github.com
 //! only, and is never written anywhere.
 
-use super::client::{CancelToken, HttpClient, read_text};
+use super::client::{CancelToken, HttpClient};
 use super::{NetError, Result};
 use crate::log;
 use crate::models::{OptiScalerReleaseEntry, RepositoryConfig};
@@ -17,6 +17,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 pub const API_BASE: &str = "https://api.github.com";
 
@@ -73,6 +76,15 @@ pub struct GitHubClient {
     http: HttpClient,
     base: String,
     etag_dir: Option<PathBuf>,
+    check: Option<Arc<Check>>,
+}
+
+/// What the requests of one release check share: when it has to be over, and whether
+/// GitHub stopped answering.
+#[derive(Debug)]
+struct Check {
+    deadline: Instant,
+    silent: AtomicBool,
 }
 
 impl GitHubClient {
@@ -81,6 +93,7 @@ impl GitHubClient {
             http,
             base: API_BASE.to_string(),
             etag_dir: None,
+            check: None,
         }
     }
 
@@ -95,6 +108,25 @@ impl GitHubClient {
     pub fn with_etag_cache(mut self, dir: PathBuf) -> Self {
         self.etag_dir = Some(dir);
         self
+    }
+
+    /// A client for the requests of one check, all over within `limit`. After a timeout
+    /// or a failed connection the rest of them are not made; an error status or an
+    /// unreadable answer says nothing about the others.
+    pub fn for_one_check(&self, limit: Duration) -> Self {
+        let mut client = self.clone();
+        client.check = Some(Arc::new(Check {
+            deadline: Instant::now() + limit,
+            silent: AtomicBool::new(false),
+        }));
+        client
+    }
+
+    /// Whether a request of this check got no answer.
+    pub fn did_not_answer(&self) -> bool {
+        self.check
+            .as_ref()
+            .is_some_and(|c| c.silent.load(Ordering::SeqCst))
     }
 
     /// The default ETag folder, under the app's cache.
@@ -131,24 +163,34 @@ impl GitHubClient {
         if let Some((etag, _)) = &cached {
             headers.push(("If-None-Match", etag.trim()));
         }
-        let mut resp = self.http.get_with_retry(&url, &headers, cancel)?;
-        let status = resp.status().as_u16();
+        if self.did_not_answer() {
+            return Err(NetError::Transport(
+                "GitHub did not answer; not asked again in this check".to_string(),
+            ));
+        }
+        let deadline = self.check.as_ref().map(|c| c.deadline);
+        let resp = self
+            .http
+            .get_listing(&url, &headers, cancel, deadline)
+            .inspect_err(|e| {
+                if let (NetError::Transport(_), Some(check)) = (e, &self.check) {
+                    check.silent.store(true, Ordering::SeqCst);
+                }
+            })?;
+        let status = resp.status;
         log!("[GitHub] {url} -> HTTP {status}");
         let limited = status == 429
             || (status == 403
                 && (resp
-                    .headers()
+                    .headers
                     .get("x-ratelimit-remaining")
                     .and_then(|v| v.to_str().ok())
                     == Some("0")
-                    || resp
-                        .body_mut()
-                        .read_to_string()
-                        .is_ok_and(|b| b.to_ascii_lowercase().contains("rate limit"))));
+                    || resp.body.to_ascii_lowercase().contains("rate limit")));
         match status {
             _ if limited => {
                 let reset_at = resp
-                    .headers()
+                    .headers
                     .get("x-ratelimit-reset")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse().ok());
@@ -159,11 +201,11 @@ impl GitHubClient {
                 .ok_or(NetError::Status { status, url }),
             200..=299 => {
                 let etag = resp
-                    .headers()
+                    .headers
                     .get("etag")
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string);
-                let body = read_text(&mut resp)?;
+                let body = resp.body;
                 if let (Some(etag), Some((etag_file, body_file))) = (etag, self.cache_files(&url)) {
                     if let Some(dir) = etag_file.parent() {
                         let _ = fs::create_dir_all(dir);

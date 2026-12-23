@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
+use upscaler_core::net::app_update::current_version;
 use upscaler_core::session::{
     CancelToken, Channel, GameFilter, InstallRequest, Session, SessionError,
 };
@@ -579,7 +580,7 @@ impl UpscalerServer {
     async fn app_version(&self) -> Result<CallToolResult, McpError> {
         let value = serde_json::json!({
             "name": "upscaler-mcp",
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": current_version(),
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "allow_changes": self.allow_changes,
@@ -589,7 +590,7 @@ impl UpscalerServer {
         Ok(ok_result(
             format!(
                 "Upscaler Manager {} ({}).",
-                env!("CARGO_PKG_VERSION"),
+                current_version(),
                 if self.allow_changes {
                     "changes allowed"
                 } else {
@@ -639,6 +640,12 @@ impl UpscalerServer {
             );
             if let Some(to) = &u.moved_to {
                 text.push_str(&format!(" Kept {} file(s) in {to}.", u.moved_aside.len()));
+            }
+            if !u.kept_newer.is_empty() {
+                text.push_str(&format!(
+                    " Left as they are, changed since the install: {}.",
+                    u.kept_newer.join(", ")
+                ));
             }
             if let Some(advice) = &u.advice {
                 text.push_str(&format!(" {advice}"));
@@ -700,7 +707,14 @@ impl UpscalerServer {
             .run(true, move |s| s.undo_swap(&p.game, &p.file, p.force))
             .await?;
         Ok(from_session(r, |v| {
-            format!("Restored {} in {} place(s).", v.file_name, v.copies)
+            let mut text = format!("Restored {} in {} place(s).", v.file_name, v.copies);
+            if !v.kept.is_empty() {
+                text.push_str(&format!(
+                    " What was there had changed; it was copied to {} first.",
+                    v.kept.join(", ")
+                ));
+            }
+            text
         }))
     }
 
@@ -751,7 +765,7 @@ impl ServerHandler for UpscalerServer {
             .with_instructions(INSTRUCTIONS)
             .with_server_info(rmcp::model::Implementation::new(
                 "upscaler-mcp",
-                env!("CARGO_PKG_VERSION"),
+                current_version(),
             ))
     }
 }

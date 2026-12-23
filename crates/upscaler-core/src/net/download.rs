@@ -55,7 +55,7 @@ pub struct DownloadOptions<'a> {
     pub stall: Duration,
     /// Lowercase hex SHA-256 the finished file must have.
     pub sha256: Option<String>,
-    /// Size the finished file must have, for servers that do not declare one.
+    /// Size the finished file must have.
     pub expected_size: Option<u64>,
 }
 
@@ -180,6 +180,14 @@ pub fn download_to_file(
     file.flush()?;
     drop(file);
 
+    if let Some(expected) = opts.expected_size
+        && written != expected
+    {
+        return Err(NetError::Incomplete {
+            got: written,
+            expected,
+        });
+    }
     if let Some(total) = total
         && written != total
     {
@@ -192,7 +200,7 @@ pub fn download_to_file(
         let actual = hex::encode(h.finalize());
         if !actual.eq_ignore_ascii_case(expected) {
             return Err(NetError::HashMismatch(format!(
-                "The downloaded file does not match what it should be ({actual} rather than {expected}). Nothing was added."
+                "The downloaded file does not match what it should be ({actual} rather than {expected}). Nothing was added. Try again; if it happens again, do not use this file."
             )));
         }
     }
@@ -289,6 +297,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, NetError::HashMismatch(_)));
+        assert!(!dest.exists() && !part_path(&dest).exists());
+    }
+
+    #[test]
+    fn a_size_other_than_the_published_one_is_refused() {
+        let server = TestServer::start(|_| Reply::ok("hello"));
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("f.bin");
+        let err = download_to_file(
+            &HttpClient::new(None),
+            &server.url("/f"),
+            &dest,
+            DownloadOptions {
+                expected_size: Some(4),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, NetError::Incomplete { .. }), "{err}");
         assert!(!dest.exists() && !part_path(&dest).exists());
     }
 

@@ -200,7 +200,8 @@ impl ManualComponentProvider for PendingFile {
         let target = request.target_cache_path.join(&request.required_file_name);
         let copy = || -> std::io::Result<()> {
             std::fs::create_dir_all(&request.target_cache_path)?;
-            std::fs::copy(&source, &target).map(|_| ())
+            // Whole or not at all, and safe when the file named is the one held already.
+            crate::fsutil::copy_atomic(&source, &target)
         };
         match copy() {
             Ok(()) => true,
@@ -460,4 +461,25 @@ impl Default for Session {
 fn assert_send_sync() {
     fn is<T: Send + Sync>() {}
     is::<Session>();
+}
+
+#[cfg(test)]
+mod pending_file_tests {
+    use super::*;
+
+    /// Choosing the copy the app already holds must not empty it.
+    #[test]
+    fn providing_the_cached_file_to_itself_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = dir.path().join("dlssg_to_fsr3_amd_is_better.dll");
+        std::fs::write(&held, "the dll").unwrap();
+        let pending = PendingFile(Arc::new(Mutex::new(Some(held.clone()))));
+        pending.provide(&ManualComponentRequest {
+            component_name: String::new(),
+            required_file_name: "dlssg_to_fsr3_amd_is_better.dll".into(),
+            target_cache_path: dir.path().into(),
+            is_update: true,
+        });
+        assert_eq!(std::fs::read_to_string(&held).unwrap(), "the dll");
+    }
 }
