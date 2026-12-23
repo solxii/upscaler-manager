@@ -3,21 +3,27 @@
 //! session, so an install that is started goes nowhere; what it asked for is kept for
 //! Retry, which is what these tests read.
 
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 use upscaler_core::session::{GpuSource, SessionOptions};
 
 use super::*;
 
-/// One app-data folder for every test here, never the real one.
-fn data_root() {
-    static ROOT: OnceLock<()> = OnceLock::new();
-    ROOT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("um-app-tests-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a temp folder");
-        upscaler_core::paths::set_root_override(Some(dir));
-    });
+/// Makes `open` with an app-data folder of its own, never the real one. The app takes in
+/// what another copy of it writes to the same settings, so tests running side by side must
+/// not share them. The folder is process-wide, hence the lock while a session reads it.
+fn in_own_root<T>(open: impl FnOnce() -> T) -> T {
+    static ROOTS: Mutex<usize> = Mutex::new(0);
+    let mut n = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
+    *n += 1;
+    let all = std::env::temp_dir().join(format!("um-app-tests-{}", std::process::id()));
+    if *n == 1 {
+        let _ = std::fs::remove_dir_all(&all);
+    }
+    let dir = all.join(n.to_string());
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    upscaler_core::paths::set_root_override(Some(dir));
+    open()
 }
 
 pub(super) fn game(name: &str, installed: Option<&str>) -> Game {
@@ -43,24 +49,25 @@ pub(super) fn game(name: &str, installed: Option<&str>) -> Game {
 
 /// An app past its startup: the games listed, the releases and the device read.
 pub(super) fn app(games: Vec<Game>, config: AppConfiguration) -> (AppWindow, App) {
-    data_root();
     // Once per test thread; a test may open more than one window.
     thread_local!(static BACKEND: () = i_slint_backend_testing::init_no_event_loop());
     BACKEND.with(|_| ());
     let ui = AppWindow::new().expect("a window");
-    let session = Session::with_options(SessionOptions {
-        config: Some(AppConfiguration {
-            welcome_shown: true,
-            check_app_updates: false,
-            check_component_releases: false,
-            download_cover_art: false,
-            ..config
-        }),
-        github_base: Some("http://127.0.0.1:9".into()),
-        gpu: GpuSource::Fixed(None),
-        scanners: Some(Vec::new()),
-        steam_root: Some(None),
-        ..Default::default()
+    let session = in_own_root(|| {
+        Session::with_options(SessionOptions {
+            config: Some(AppConfiguration {
+                welcome_shown: true,
+                check_app_updates: false,
+                check_component_releases: false,
+                download_cover_art: false,
+                ..config
+            }),
+            github_base: Some("http://127.0.0.1:9".into()),
+            gpu: GpuSource::Fixed(None),
+            scanners: Some(Vec::new()),
+            steam_root: Some(None),
+            ..Default::default()
+        })
     });
     let mut app = App::with_session(&ui, session);
     app.games = games;
@@ -91,6 +98,16 @@ fn finish(app: &mut App) {
     app.busy.clear();
     app.ops.clear();
     app.retry_of.clear();
+}
+
+#[test]
+fn two_test_windows_do_not_share_settings() {
+    let (_ui, a) = app(vec![], AppConfiguration::default());
+    let (_ui, b) = app(vec![], AppConfiguration::default());
+    a.session
+        .update_settings(|c| c.menu_shortcut_key = Some("0x24".into()));
+    b.session.update_settings(|_| ());
+    assert_eq!(b.session.settings().menu_shortcut_key, None);
 }
 
 #[test]
@@ -839,18 +856,20 @@ fn a_silent_archive_offers_nothing_and_holds_nothing_up() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("nvngx_dlss.dll"), crate::fixture::pe("3.1.0.0")).unwrap();
     let (_ui, mut a) = app(Vec::new(), AppConfiguration::default());
-    let session = Arc::new(Session::with_options(SessionOptions {
-        config: Some(AppConfiguration {
-            swap_repository_downloads: true,
-            check_app_updates: false,
-            download_cover_art: false,
+    let session = Arc::new(in_own_root(|| {
+        Session::with_options(SessionOptions {
+            config: Some(AppConfiguration {
+                swap_repository_downloads: true,
+                check_app_updates: false,
+                download_cover_art: false,
+                ..Default::default()
+            }),
+            repository_manifest_url: Some(url),
+            gpu: GpuSource::Fixed(None),
+            scanners: Some(Vec::new()),
+            steam_root: Some(None),
             ..Default::default()
-        }),
-        repository_manifest_url: Some(url),
-        gpu: GpuSource::Fixed(None),
-        scanners: Some(Vec::new()),
-        steam_root: Some(None),
-        ..Default::default()
+        })
     }));
     let added = session.add_game(upscaler_core::models::Game {
         app_id: "silent".into(),
