@@ -15,6 +15,8 @@ export global Setup {
     in-out property <[ChoiceItem]> versions;
     in-out property <string> versions-note;
     in-out property <[ChoiceItem]> upscalers;
+    // Why one of them is suggested, or empty.
+    in-out property <string> upscaler-note;
     in-out property <[LabelValue]> summary;
     // About the menu key: waiting for one, or why one was refused.
     in-out property <string> note;
@@ -188,6 +190,10 @@ export component Welcome inherits DialogShell {
                     question: "Upscaler";
                     choices: Setup.upscalers;
                     room: root.room - 8px;
+                }
+                if Setup.upscaler-note != "": Hint {
+                    text: Setup.upscaler-note;
+                    color: Theme.text;
                 }
                 Hint {
                     text: "You can change recipes at any time, under Recipes.";

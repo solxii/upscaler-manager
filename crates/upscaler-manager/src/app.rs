@@ -533,6 +533,8 @@ pub struct App {
     welcome_step: usize,
     /// A line on that step about the menu key.
     welcome_note: String,
+    /// The setup may still suggest FSR: a first run, an untouched recipe, nothing picked.
+    suggest_fsr: bool,
     /// The recipe open in the Recipes section, and its choices as a page.
     recipe_sel: usize,
     rpage: Page,
@@ -639,6 +641,7 @@ impl App {
             welcome: false,
             welcome_step: 0,
             welcome_note: String::new(),
+            suggest_fsr: false,
             recipe_sel: 0,
             rpage: Page::new(0, &Options::basic(None)),
             page_choice_changed: false,

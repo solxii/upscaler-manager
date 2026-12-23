@@ -281,3 +281,152 @@ fn the_update_notice_waits_for_the_setup_to_close() {
     a.click(ids::WELCOME_SKIP);
     assert!(a.toast.is_some());
 }
+
+// ----- FSR suggested on a first run --------------------------------------------
+
+use upscaler_core::gpu::RadeonGeneration as G;
+
+fn card(a: &mut App, generation: G) {
+    a.device_known = true;
+    a.device.generation = Some(generation);
+    a.faster_refusal = upscaler_core::components::fsr4_shader_overrides::refusal_for(generation)
+        .map(str::to_string);
+    a.apply_defaults();
+}
+
+/// The setup as a first launch shows it, on the recipe step.
+fn first_run(config: AppConfiguration, generation: Option<G>) -> (AppWindow, App) {
+    let (ui, mut a) = app(vec![game("a", None)], config);
+    a.device_known = false;
+    if let Some(g) = generation {
+        card(&mut a, g);
+    }
+    a.cfg.welcome_shown = false;
+    a.open_welcome();
+    go(&mut a);
+    go(&mut a);
+    a.sync();
+    (ui, a)
+}
+
+/// The upscaler shown as chosen, and the line under it.
+fn shown(ui: &AppWindow) -> (String, String) {
+    let s = ui.global::<crate::Setup>();
+    let on = s.get_upscalers().iter().find(|c| c.on).expect("one chosen");
+    (on.label.to_string(), s.get_upscaler_note().to_string())
+}
+
+fn upscaler(a: &App) -> Option<&str> {
+    a.cfg.recipes.first().and_then(|r| r.upscaler.as_deref())
+}
+
+const FSR: &str = "FSR (FidelityFX)";
+const AUTO: &str = "Whatever OptiScaler picks";
+
+#[test]
+fn fsr_is_suggested_where_fsr4_works_and_saved_on_going_on() {
+    for g in [G::Rdna4, G::Rdna3, G::Rdna2, G::SteamDeck] {
+        let (ui, mut a) = first_run(AppConfiguration::default(), Some(g));
+        let (label, why) = shown(&ui);
+        assert_eq!(label, FSR, "{g:?}");
+        assert!(why.starts_with("FSR is suggested"));
+        assert_eq!(upscaler(&a), None, "nothing is saved by looking");
+        go(&mut a);
+        assert_eq!(upscaler(&a), Some("ffx"));
+        let summary = ui.global::<crate::Setup>().get_summary();
+        assert_eq!(summary.row_data(4).unwrap().value, FSR);
+    }
+}
+
+#[test]
+fn nothing_is_suggested_on_other_cards() {
+    for g in [G::NotRadeon, G::Unknown] {
+        let (ui, mut a) = first_run(AppConfiguration::default(), Some(g));
+        assert_eq!(shown(&ui), (AUTO.to_string(), String::new()), "{g:?}");
+        go(&mut a);
+        assert_eq!(upscaler(&a), None);
+    }
+}
+
+#[test]
+fn a_changed_recipe_gets_no_suggestion() {
+    let named = recipe("Mine", None);
+    let nightly = recipe("Standard", Some("nightly"));
+    let mut xess = recipe("Standard", None);
+    xess.upscaler = Some("xess".into());
+    for recipes in [
+        vec![named],
+        vec![nightly],
+        vec![xess],
+        vec![recipe("Standard", None), recipe("Two", None)],
+    ] {
+        let cfg = AppConfiguration {
+            recipes: recipes.clone(),
+            ..Default::default()
+        };
+        let (ui, mut a) = first_run(cfg, Some(G::Rdna3));
+        assert_eq!(shown(&ui).1, "", "{recipes:?}");
+        go(&mut a);
+        assert_eq!(a.cfg.recipes, recipes);
+    }
+}
+
+#[test]
+fn a_rerun_from_about_gets_no_suggestion() {
+    let (ui, mut a) = setup(AppConfiguration::default());
+    card(&mut a, G::Rdna3);
+    go(&mut a);
+    go(&mut a);
+    assert_eq!(shown(&ui), (AUTO.to_string(), String::new()));
+    go(&mut a);
+    assert_eq!(upscaler(&a), None);
+}
+
+#[test]
+fn skipping_or_backing_out_takes_no_suggestion() {
+    // Skip on the first step, the second, the recipe step, and B back to the start.
+    for way in 0..4 {
+        let (_ui, mut a) = first_run(AppConfiguration::default(), Some(G::Rdna3));
+        let before = a.cfg.recipes.clone();
+        match way {
+            0..=1 => {
+                (way..2).for_each(|_| a.command(Command::Back));
+                a.click(ids::WELCOME_SKIP);
+            }
+            2 => a.click(ids::WELCOME_SKIP),
+            _ => (0..3).for_each(|_| a.command(Command::Back)),
+        }
+        assert!(!a.welcome, "way {way}");
+        assert_eq!(a.cfg.recipes, before, "way {way}");
+    }
+}
+
+#[test]
+fn the_suggestion_follows_a_card_read_late_unless_already_chosen() {
+    let (ui, mut a) = first_run(AppConfiguration::default(), None);
+    assert_eq!(shown(&ui), (AUTO.to_string(), String::new()));
+    card(&mut a, G::Rdna3);
+    a.sync();
+    assert_eq!(shown(&ui).0, FSR);
+    // Chosen before the card is read, even the one already marked: it stays.
+    let (ui, mut a) = first_run(AppConfiguration::default(), None);
+    a.click(ids::WELCOME_UPSCALER);
+    card(&mut a, G::Rdna3);
+    a.sync();
+    assert_eq!(shown(&ui), (AUTO.to_string(), String::new()));
+    go(&mut a);
+    assert_eq!(upscaler(&a), None);
+}
+
+#[test]
+fn the_person_s_pick_wins_over_the_suggestion() {
+    for (pick, want) in [(0, None), (1, Some("ffx")), (2, Some("dlss"))] {
+        let (ui, mut a) = first_run(AppConfiguration::default(), Some(G::Rdna3));
+        a.click(ids::WELCOME_UPSCALER + pick);
+        assert_eq!(shown(&ui).1, "");
+        go(&mut a);
+        assert_eq!(upscaler(&a), want);
+        a.command(Command::Back);
+        assert_eq!(upscaler(&a), want);
+    }
+}

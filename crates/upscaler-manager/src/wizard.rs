@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::Setup;
-use upscaler_core::components::upscaler_choice::Choice;
+use upscaler_core::components::upscaler_choice::{Choice, FIDELITYFX_ID};
 
 const HELLO: usize = 0;
 const PLAY: usize = 1;
@@ -26,6 +26,8 @@ impl App {
     pub(super) fn open_welcome(&mut self) {
         self.welcome = true;
         self.welcome_return = self.focus;
+        // Only a first run whose recipe nobody has changed gets a suggestion.
+        self.suggest_fsr = !self.cfg.welcome_shown && self.recipe_untouched();
         self.set_welcome_step(HELLO);
     }
 
@@ -40,8 +42,8 @@ impl App {
         self.sync();
     }
 
-    /// Each step starts on the button that goes on, so A alone walks through and changes
-    /// nothing.
+    /// Each step starts on the button that goes on, so A alone walks through, taking what
+    /// is shown.
     fn set_welcome_step(&mut self, step: usize) {
         self.welcome_step = step;
         self.welcome_note.clear();
@@ -126,7 +128,13 @@ impl App {
             ids::WELCOME_BACK => return self.welcome_back(),
             ids::WELCOME_SKIP => return self.close_welcome(),
             ids::WELCOME_GO if self.welcome_step == READY => return self.close_welcome(),
-            ids::WELCOME_GO => self.set_welcome_step(self.welcome_step + 1),
+            ids::WELCOME_GO => {
+                // Going on from the recipe step takes what it shows; skipping does not.
+                if self.welcome_step == RECIPE && self.fsr_suggested() {
+                    self.edit_default_recipe(|r| r.upscaler = Some(FIDELITYFX_ID.into()));
+                }
+                self.set_welcome_step(self.welcome_step + 1);
+            }
             _ => {
                 if let Some(i) = pick(ids::WELCOME_SIZE, TEXT_SIZES.len()) {
                     self.change(Change::TextSize(TEXT_SIZES[i].1));
@@ -150,6 +158,38 @@ impl App {
 
     fn first_recipe(&self) -> InstallRecipe {
         self.recipes().swap_remove(self.default_recipe())
+    }
+
+    /// The default recipe is the standard one, as it comes.
+    fn recipe_untouched(&self) -> bool {
+        let standard = InstallRecipe {
+            name: "Standard".into(),
+            ..Default::default()
+        };
+        self.recipes() == [standard]
+    }
+
+    /// FSR 4 runs on this AMD card, by itself or with the community builds. False until
+    /// the card is read.
+    fn fsr4_works(&self) -> bool {
+        use upscaler_core::gpu::RadeonGeneration as G;
+        self.device_known
+            && match self.device.generation {
+                None | Some(G::NotRadeon) => false,
+                Some(G::Rdna4) => true,
+                Some(_) => self.faster_refusal.is_none(),
+            }
+    }
+
+    /// The recipe step shows FSR as chosen: left to itself OptiScaler runs XeSS on some
+    /// of the cards FSR 4 works on.
+    fn fsr_suggested(&self) -> bool {
+        self.suggest_fsr
+            && self.fsr4_works()
+            && matches!(
+                self.first_recipe().upscaler.as_deref(),
+                None | Some(FIDELITYFX_ID)
+            )
     }
 
     /// Changes one field of the default recipe and leaves the rest of it as it was.
@@ -226,7 +266,11 @@ impl App {
 
     /// An upscaler this card cannot use installs as "whatever OptiScaler picks", the first.
     fn upscaler_on(&self, picks: &[&Choice]) -> usize {
-        let now = self.first_recipe().upscaler;
+        let now = if self.welcome_step == RECIPE && self.fsr_suggested() {
+            Some(FIDELITYFX_ID.to_string())
+        } else {
+            self.first_recipe().upscaler
+        };
         picks
             .iter()
             .position(|c| now.as_deref() == Some(c.id))
@@ -235,8 +279,12 @@ impl App {
 
     fn pick_first_upscaler(&mut self, i: usize) {
         let picks = self.upscaler_picks();
-        if i != self.upscaler_on(&picks) {
-            let id = (i != 0).then(|| picks[i].id.to_string());
+        let shown = self.upscaler_on(&picks);
+        // Pressing any of them is the person's choice: nothing is suggested after it.
+        let suggested = std::mem::take(&mut self.suggest_fsr);
+        let id = (i != 0).then(|| picks[i].id.to_string());
+        // A suggestion is only on screen, so pressing it still has to be saved.
+        if i != shown || (suggested && id != self.first_recipe().upscaler) {
             self.edit_default_recipe(|r| r.upscaler = id);
         }
     }
@@ -279,6 +327,14 @@ impl App {
         setup.set_step(self.welcome_step as i32);
         setup.set_note(self.welcome_note.as_str().into());
         setup.set_versions_note(self.versions_note().into());
+        setup.set_upscaler_note(
+            if self.fsr_suggested() {
+                "FSR is suggested: FSR 4 works on this card, and OptiScaler's own pick can be XeSS."
+            } else {
+                ""
+            }
+            .into(),
+        );
         // Rows are updated where they are, so a press does not make the buttons anew.
         macro_rules! rows {
             ($get:ident, $set:ident, $new:expr) => {
