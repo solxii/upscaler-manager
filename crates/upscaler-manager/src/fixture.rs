@@ -161,7 +161,7 @@ const GAMES: &[Fake] = &[
 ];
 
 /// A minimal PE file carrying a version resource (the same layout the core's tests build).
-fn pe(version: &str) -> Vec<u8> {
+pub(crate) fn pe(version: &str) -> Vec<u8> {
     const RSRC_RVA: u32 = 0x1000;
     const RSRC_RAW: usize = 0x400;
     const RSRC_SIZE: u32 = 0x200;

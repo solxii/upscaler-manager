@@ -510,6 +510,8 @@ pub struct App {
     toast: Option<Toast>,
     toast_seq: i32,
     toast_timer: slint::Timer,
+    /// How often a game page was loaded; see `newer_loaded`.
+    page_loads: u64,
     /// The batch results toast (kind, words) until it is viewed or closed, so a later
     /// note does not lose it.
     kept_results: Option<(i32, String)>,
@@ -634,6 +636,7 @@ impl App {
             toast_seq: 0,
             toast_timer: slint::Timer::default(),
             kept_results: None,
+            page_loads: 0,
             bulk_run: None,
             closing: false,
             summary: None,
@@ -771,13 +774,19 @@ impl App {
 
     /// `asked`: the person pressed "Scan again", so every game folder is read again.
     fn start_scan(&mut self, asked: bool) {
+        self.start_scan_after(asked, None);
+    }
+
+    /// Like `start_scan`, after saving a setting the scan reads (the game folders): the scan
+    /// starts from the writer, so it cannot run ahead of what it has to read.
+    fn start_scan_after(&mut self, asked: bool, first: Option<Change>) {
         if self.scanning {
             return;
         }
         self.scanning = true;
         self.footer_note = "Scanning your libraries...".into();
         self.sync();
-        spawn(&self.session, move |s| {
+        let scan = move |s: &Session| {
             let mut progress = |p: &Progress| {
                 let message = p.message.clone();
                 post(move |a| a.say_while_scanning(message));
@@ -803,7 +812,14 @@ impl App {
                 .collect();
             post(move |a| a.scan_done(games, covers));
             fetch_covers(s, wanted);
-        });
+        };
+        match first {
+            Some(ch) => self.writer.write(move |s| {
+                s.update_settings(|c| ch.apply(c));
+                spawn(s, scan);
+            }),
+            None => spawn(&self.session, scan),
+        }
     }
 
     fn load_device_and_options(&mut self) {
@@ -2541,7 +2557,10 @@ impl App {
     /// The hint for X in the library: what `quick_install` would do to the chosen game.
     fn x_label(&self) -> &'static str {
         let g = self.selected;
-        if g >= self.games.len() || self.busy.contains_key(&self.games[g].id) {
+        if g >= self.games.len()
+            || self.busy.contains_key(&self.games[g].id)
+            || self.waiting().is_some()
+        {
             return "";
         }
         match self.status_of(g) {
@@ -3124,6 +3143,8 @@ impl App {
         self.set_result(id, result);
         self.rebuild_visible();
         if self.screen == Screen::Game && self.page.game == gi {
+            // The files changed: what was newer is asked again, and not offered meanwhile.
+            self.page.newer.clear();
             self.page.dirty = !ok && self.page.dirty;
             self.load_page();
         }
@@ -3742,6 +3763,8 @@ impl App {
         let seq = self.page.seq;
         let id = g.id.clone();
         let req = self.page.request(&g.id, self.page_version(), &self.opts);
+        self.page_loads += 1;
+        let load = self.page_loads;
         let download = self.cfg.swap_repository_downloads;
         spawn(&self.session, move |s| {
             // Read again, so a game update (new anti-cheat included) shows.
@@ -3755,7 +3778,8 @@ impl App {
             let newer = s
                 .newer_builds(&id, download, &CancelToken::new())
                 .unwrap_or_default();
-            post(move |a| a.newer_loaded(&id, newer.into_iter().map(|n| n.file_name).collect()));
+            let newer = newer.into_iter().map(|n| n.file_name).collect();
+            post(move |a| a.newer_loaded(load, &id, newer));
         });
     }
 
@@ -3799,8 +3823,10 @@ impl App {
         self.sync();
     }
 
-    fn newer_loaded(&mut self, id: &str, newer: Vec<String>) {
-        if self.screen != Screen::Game
+    /// The archive can be slow: an answer to anything but the latest load is dropped.
+    fn newer_loaded(&mut self, load: u64, id: &str, newer: Vec<String>) {
+        if load != self.page_loads
+            || self.screen != Screen::Game
             || !self.games.get(self.page.game).is_some_and(|g| g.id == id)
         {
             return;
@@ -5161,11 +5187,10 @@ impl App {
         self.sync();
     }
 
-    /// Writes the folder list at once, so the scan that follows reads it.
+    /// Keeps the folder list and scans again once it is written.
     fn keep_folders(&mut self, ch: Change) {
         ch.apply(&mut self.cfg);
-        self.session.update_settings(|c| ch.apply(c));
-        self.start_scan(true);
+        self.start_scan_after(true, Some(ch));
     }
 
     fn add_game_folder(&mut self) {

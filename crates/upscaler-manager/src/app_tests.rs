@@ -681,3 +681,141 @@ fn closing_waits_for_a_running_change_and_a_second_try_closes() {
     assert!(!a.busy.contains_key("test:b"), "nothing new starts");
     assert!(a.request_close());
 }
+
+#[test]
+fn a_game_folder_is_written_before_the_scan_that_reads_it() {
+    let (_ui, mut a) = app(Vec::new(), AppConfiguration::default());
+    let dir = std::env::temp_dir().join(format!("um-folder-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Found Me")).unwrap();
+    std::fs::write(
+        dir.join("Found Me").join("foundme.exe"),
+        vec![0u8; 2_000_000],
+    )
+    .unwrap();
+    // Something slow is ahead in the queue: the folder is not written, so nothing may be
+    // scanned yet.
+    a.writer
+        .write(|_| std::thread::sleep(std::time::Duration::from_millis(300)));
+    a.folder_path = dir.to_string_lossy().into_owned();
+    a.add_game_folder();
+    assert!(a.scanning);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(a.session.settings().scan_sources.custom_folders.is_empty());
+    assert!(!a.session.has_scanned());
+    a.finish_writes();
+    assert_eq!(a.session.settings().scan_sources.custom_folders.len(), 1);
+    let started = std::time::Instant::now();
+    while a.session.games().is_empty() {
+        assert!(started.elapsed().as_secs() < 30, "the scan never found it");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(a.session.games()[0].name, "Found Me");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn only_the_answer_for_the_page_that_is_open_offers_updates() {
+    let (_ui, mut a) = app(
+        vec![game("a", None), game("b", None)],
+        AppConfiguration::default(),
+    );
+    let dll = || vec!["nvngx_dlss.dll".to_string()];
+    a.open_game(0);
+    let first = a.page_loads;
+    assert!(
+        a.page.newer.is_empty(),
+        "nothing is offered before the answer"
+    );
+    // Left for the library, then for another game.
+    a.screen = Screen::Home;
+    a.newer_loaded(first, "test:a", dll());
+    assert!(a.page.newer.is_empty());
+    a.open_game(1);
+    a.newer_loaded(first, "test:a", dll());
+    assert!(a.page.newer.is_empty());
+    // Opened again: the old answer is not this page's.
+    a.open_game(0);
+    a.newer_loaded(first, "test:a", dll());
+    assert!(a.page.newer.is_empty());
+    a.newer_loaded(a.page_loads, "test:a", dll());
+    assert_eq!(a.page.newer, dll());
+}
+
+// Needs a DLL with a version to read, which only the picture mode can make:
+// `cargo test --features screenshots`.
+#[cfg(feature = "screenshots")]
+#[test]
+fn a_silent_archive_offers_nothing_and_holds_nothing_up() {
+    // Accepts the connection and never says a word.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    silent.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/manifest.json", silent.local_addr().unwrap());
+    let dir = std::env::temp_dir().join(format!("um-silent-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("nvngx_dlss.dll"), crate::fixture::pe("3.1.0.0")).unwrap();
+    let (_ui, mut a) = app(Vec::new(), AppConfiguration::default());
+    let session = Arc::new(Session::with_options(SessionOptions {
+        config: Some(AppConfiguration {
+            swap_repository_downloads: true,
+            check_app_updates: false,
+            download_cover_art: false,
+            ..Default::default()
+        }),
+        repository_manifest_url: Some(url),
+        gpu: GpuSource::Fixed(None),
+        scanners: Some(Vec::new()),
+        steam_root: Some(None),
+        ..Default::default()
+    }));
+    let added = session.add_game(upscaler_core::models::Game {
+        app_id: "silent".into(),
+        name: "Silent".into(),
+        install_path: dir.to_string_lossy().into_owned(),
+        ..Default::default()
+    });
+    a.session = session;
+    a.games = vec![glue::game_from_core(
+        &a.session.game_info(&added.id).unwrap().game,
+    )];
+    a.cfg.swap_repository_downloads = true;
+    a.rebuild_visible();
+    let started = std::time::Instant::now();
+    a.open_game(0);
+    // The worker is now waiting on the archive.
+    let held = loop {
+        if let Ok((stream, _)) = silent.accept() {
+            break stream;
+        }
+        assert!(
+            started.elapsed().as_secs() < 30,
+            "the archive was never asked"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let asked = std::time::Instant::now();
+    a.page.info = a.session.game_info(&added.id).ok();
+    a.sync();
+    let rows = swap_rows(a.page.info.as_ref().unwrap(), None, &a.page.newer);
+    assert!(!rows.is_empty(), "the DLL has its row");
+    assert!(rows.iter().all(|r| r.a.is_none()), "and no Update button");
+    a.activate(ids::GAME_BACK);
+    a.open_game(0);
+    assert!(a.session.doctor(&added.id).is_ok());
+    assert!(asked.elapsed().as_secs() < 5);
+    drop(held);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nothing_is_promised_or_lit_before_this_computer_is_read() {
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.device_known = false;
+    a.sync();
+    assert_eq!(a.x_label(), "");
+    assert!(!ui.get_device().found);
+    a.device_known = true;
+    a.sync();
+    assert_eq!(a.x_label(), "Install");
+}
