@@ -204,7 +204,7 @@ impl StorageInventory {
                 dir,
                 bytes,
             )
-            .with_note("Re-fetched the next time a swap picker is opened."),
+            .with_note("Fetched again the next time you open a game."),
         );
     }
 

@@ -446,6 +446,8 @@ pub struct Page {
     pub adv: Vec<usize>,
     pub dirty: bool,
     pub info: Option<GameInfo>,
+    /// The DLLs of the game for which a strictly newer build exists.
+    pub newer: Vec<String>,
     pub doctor: Option<DoctorReport>,
     pub preview: Option<InstallPreviewReport>,
     /// Counts up with every change, so a late answer for an old choice is dropped.
@@ -486,6 +488,7 @@ impl Page {
                 })
                 .collect(),
             dirty: false,
+            newer: Vec::new(),
             info: None,
             doctor: None,
             preview: None,
@@ -767,9 +770,9 @@ pub struct SwapRow {
     pub b: Option<(String, SwapAction)>,
 }
 
-/// The rows for a game: every swappable DLL with Update (and Undo where this app made the
-/// swap), then FSR 4 without OptiScaler when the game has something it can replace.
-pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>) -> Vec<SwapRow> {
+/// The rows for a game: every swappable DLL, with Update where `newer` names it (a strictly
+/// newer build exists) and Undo where this app made the swap, then FSR 4 without OptiScaler when the game has something it can replace.
+pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>, newer: &[String]) -> Vec<SwapRow> {
     let mut rows: Vec<SwapRow> = info
         .swap_slots
         .iter()
@@ -787,7 +790,7 @@ pub fn swap_rows(info: &GameInfo, fsr4_build: Option<&str>) -> Vec<SwapRow> {
             SwapRow {
                 title: slot.file_name.clone(),
                 detail,
-                a: (!slot.is_retired()).then(|| {
+                a: (!slot.is_retired() && newer.contains(&slot.file_name)).then(|| {
                     (
                         "Update".to_string(),
                         SwapAction::Update(slot.file_name.clone()),

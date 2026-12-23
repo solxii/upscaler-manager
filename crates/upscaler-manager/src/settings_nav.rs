@@ -12,7 +12,7 @@ pub(super) const ABOUT: usize = 3;
 
 /// The sections in order: (name, what is in it).
 pub(super) const SECTIONS: [(&str, &str); 4] = [
-    ("General", "Look, controller, app updates"),
+    ("General", "Look, games, controller, app updates"),
     ("OptiScaler", "Menu key, files you import"),
     ("Network", "What goes online"),
     ("About", "This device, storage, support"),
@@ -74,6 +74,15 @@ impl App {
             GENERAL => {
                 rows.push((0..3).map(|i| ids::SET_THEME + i).collect());
                 rows.push((0..3).map(|i| ids::SET_SIZE + i).collect());
+                rows.push(vec![ids::SET_SCAN]);
+                let folders = self.cfg.scan_sources.custom_folders.len();
+                rows.extend((0..folders.min(FOLDER_ROWS)).map(|i| vec![ids::SET_FOLDER + i as Id]));
+                let mut add = vec![ids::SET_FOLDER_PATH];
+                if self.can_browse {
+                    add.push(ids::SET_FOLDER_BROWSE);
+                }
+                add.push(ids::SET_FOLDER_ADD);
+                rows.push(add);
                 rows.push(vec![ids::SET_PAD]);
                 rows.push((0..2).map(|i| ids::SET_CHANNEL + i).collect());
                 let mut update = vec![ids::SET_UPDATE_NOW];
@@ -159,6 +168,10 @@ impl App {
         }
         let next = l.step(cur, dir);
         let to_list = next == ids::SET_BACK || tab_of(next).is_some();
+        // The list is beside the content, so Up never leads there.
+        if to_list && dir == Dir::Up && !narrow {
+            return cur;
+        }
         // Left from the first control of a line comes back to the section it is in.
         if to_list || (dir == Dir::Left && next == cur) {
             tab

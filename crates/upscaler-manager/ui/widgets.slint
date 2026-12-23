@@ -196,6 +196,12 @@ export component NavItem inherits Rectangle {
     // Lists are rebuilt when the app refreshes them: a rebuilt control that holds the
     // marker takes keyboard focus again, or keys would go nowhere.
     in property <int> refocus: Nav.refocus;
+    // A control rebuilt after that bump never sees it change.
+    init => {
+        if root.focused && !(root.text-entry && Nav.editing) {
+            fs.focus();
+        }
+    }
     changed refocus => {
         if root.focused && !fs.has-focus && !(root.text-entry && Nav.editing) {
             fs.focus();
@@ -218,6 +224,9 @@ export component RevealFlick inherits Flickable {
     in property <int> group;
     in property <int> seq: Nav.reveal-seq;
     in property <length> margin: 24px;
+    // A control this close to the end of the content shows the end: rows after it may have
+    // nothing to focus, and would otherwise stay cut off.
+    in property <length> end-slack: 0px;
     // A control in the first or last half screen scrolls all the way to that end, so headings
     // above the first control and text below the last one come into view.
     in property <bool> snap-ends;
@@ -226,31 +235,45 @@ export component RevealFlick inherits Flickable {
         duration: Motion.travel;
         easing: spring(0);
     }
-    changed seq => {
-        if Nav.reveal-group != root.group {
+    // Where the last revealed control is in the content, to keep it in view when the area
+    // itself changes height (a banner arriving above it).
+    property <length> at: -1px;
+    property <length> at-h;
+    function show() {
+        if root.at < 0px || root.content-height <= root.height {
             return;
         }
-        if root.snap-ends && root.content-height > root.height {
+        if root.snap-ends {
             // The middle of the control, measured in the content.
-            let middle = Nav.reveal-y + Nav.reveal-h / 2 - root.absolute-position.y - root.content-y;
-            if middle < root.content-height / 2 {
-                if middle <= root.height / 2 {
+            if root.at + root.at-h / 2 < root.content-height / 2 {
+                if root.at + root.at-h / 2 <= root.height / 2 {
                     root.content-y = 0px;
                     return;
                 }
-            } else if middle >= root.content-height - root.height / 2 {
+            } else if root.at + root.at-h / 2 >= root.content-height - root.height / 2 {
                 root.content-y = root.height - root.content-height;
                 return;
             }
         }
-        if root.content-height > root.height {
-            // Position of the control inside the visible area.
-            if Nav.reveal-y < root.absolute-position.y + root.margin {
-                root.content-y = min(0px, root.content-y + (root.absolute-position.y + root.margin - Nav.reveal-y));
-            } else if Nav.reveal-y + Nav.reveal-h > root.absolute-position.y + root.height - root.margin {
-                root.content-y = max(root.height - root.content-height, root.content-y - (Nav.reveal-y + Nav.reveal-h - root.absolute-position.y - root.height + root.margin));
-            }
+        if root.content-height - root.at - root.at-h <= root.end-slack {
+            root.content-y = root.height - root.content-height;
+        } else if root.at + root.content-y < root.margin {
+            root.content-y = min(0px, root.margin - root.at);
+        } else if root.at + root.at-h + root.content-y > root.height - root.margin {
+            root.content-y = max(root.height - root.content-height, root.height - root.margin - root.at - root.at-h);
         }
+    }
+    changed height => {
+        root.show();
+    }
+    changed seq => {
+        if Nav.reveal-group != root.group {
+            return;
+        }
+        // Position of the control inside the content.
+        root.at = Nav.reveal-y - root.absolute-position.y - root.content-y;
+        root.at-h = Nav.reveal-h;
+        root.show();
         if root.content-width > root.width {
             if Nav.reveal-x < root.absolute-position.x + root.margin {
                 root.content-x = min(0px, root.content-x + (root.absolute-position.x + root.margin - Nav.reveal-x));
@@ -480,7 +503,7 @@ export component Btn inherits NavItem {
     // 1 primary: the one thing an area is for (filled accent): Install/Play, Install
     //   selected, Update now, Get started, Make it the default. At most one per area.
     // 0 secondary: every other action (bordered), and toggles, which use `on`.
-    // 2 tertiary: going back ("\u{2039} Games") and undo-style actions (Reset, Clear
+    // 2 tertiary: going back ("\u{2039} Library") and undo-style actions (Reset, Clear
     //   selection), as text.
     // 3 danger: removes something (red outline), asking for a second press.
     // The same action has the same label and tier wherever it appears.

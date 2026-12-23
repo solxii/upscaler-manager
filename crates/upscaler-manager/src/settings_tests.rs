@@ -187,3 +187,67 @@ fn rows_are_kept_when_the_window_is_filled_again() {
     let after = (ui.get_net(), ui.get_themes(), ui.get_settings_tabs());
     assert!(before == after);
 }
+
+#[test]
+fn game_folders_are_part_of_general() {
+    let mut cfg = AppConfiguration::default();
+    cfg.scan_sources.custom_folders = vec!["/games/one".into(), "/games/two".into()];
+    let (ui, mut a) = app(vec![game("a", None)], cfg);
+    a.set_section(0);
+    a.open_settings();
+    a.command(Command::Activate);
+    for want in [
+        ids::SET_SIZE,
+        ids::SET_SCAN,
+        ids::SET_FOLDER,
+        ids::SET_FOLDER + 1,
+        ids::SET_FOLDER_PATH,
+    ] {
+        press(&mut a, Dir::Down);
+        assert_eq!(a.focus, want);
+    }
+    // The rows are kept when the app refreshes them, so the focused one can be revealed.
+    let before = ui.get_game_folders();
+    a.sync();
+    assert!(ui.get_game_folders() == before);
+}
+
+/// A first run with no games at all: the scan ends while the setup is open.
+#[test]
+fn the_setup_keeps_the_focus_over_an_empty_library() {
+    let (_ui, mut a) = app(Vec::new(), AppConfiguration::default());
+    a.cfg.welcome_shown = false;
+    a.fresh_focus = true;
+    a.open_welcome();
+    a.scanning = true;
+    a.scan_done(Vec::new(), Vec::new());
+    assert_eq!(a.focus, ids::WELCOME_GO);
+    // Nothing behind the dialog can be reached.
+    assert!(!a.layout().contains(ids::EMPTY_SCAN));
+    a.click(ids::WELCOME_SKIP);
+    assert!(a.layout().contains(ids::EMPTY_SCAN));
+    assert!(a.layout().contains(a.focus), "focus {}", a.focus);
+}
+
+#[test]
+fn an_empty_library_has_the_focus_on_something() {
+    let (_ui, mut a) = app(Vec::new(), AppConfiguration::default());
+    a.fresh_focus = true;
+    a.scanning = true;
+    a.scan_done(Vec::new(), Vec::new());
+    assert!(a.layout().contains(a.focus), "focus {}", a.focus);
+}
+
+#[test]
+fn the_setup_covers_the_kept_results_and_leaves_them_up() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.set_section(0);
+    a.show_toast(1, "3 games installed.".into(), true);
+    a.open_welcome();
+    a.sync();
+    assert!(!a.layout().contains(ids::TOAST_VIEW));
+    a.command(Command::Back);
+    assert!(!a.welcome);
+    assert!(a.toast.as_ref().is_some_and(|t| t.view));
+    assert!(a.layout().contains(ids::TOAST_VIEW));
+}

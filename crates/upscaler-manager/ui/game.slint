@@ -59,10 +59,10 @@ export component GamePage inherits Rectangle {
                     alignment: start;
                     Btn {
                         nav-id: Ids.game-back;
-                        text: "\u{2039} Games";
+                        text: "\u{2039} Library";
                         kind: 2;
                         group: 4;
-                        label: "Back to games";
+                        label: "Back to the library";
                     }
                 }
                 Cover {
@@ -150,6 +150,7 @@ export component GamePage inherits Rectangle {
                 width: parent.width - 2 * root.margin - parent.side-w - 32px;
                 height: parent.height - 34px;
                 group: 4;
+                end-slack: 3 * (Theme.row-h + Theme.space-2);
                 content-height: setup.y + setup.preferred-height + 8px;
                 interactive: false;
                 accessible-role: list;
@@ -324,7 +325,7 @@ export component GamePage inherits Rectangle {
                     }
                 }
                 Card {
-                    title: "Files Install writes";
+                    title: "Files written to the game";
                     Text {
                         text: root.files;
                         wrap: char-wrap;

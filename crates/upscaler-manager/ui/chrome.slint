@@ -281,17 +281,13 @@ export component TopBar inherits Rectangle {
             width: drow.preferred-width + 22px;
             height: Theme.control-m;
             y: (parent.height - self.height) / 2;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
             accessible-role: text;
             accessible-label: "This device: " + root.device.name + ", " + root.device.gpu;
             drow := HorizontalLayout {
                 padding-left: 10px;
                 padding-right: Theme.space-3;
                 spacing: Theme.space-2;
-                Rectangle {
+                if root.device.found: Rectangle {
                     width: 8px;
                     Rectangle {
                         width: 8px;
@@ -460,6 +456,8 @@ export component Footer inherits Rectangle {
     in property <bool> in-list;
     // The count of games found (or the scan in progress), at the right.
     in property <string> note;
+    // What X does to the chosen game in the library; "" when it does nothing.
+    in property <string> x-label;
     // Hints keep their words only where there is room; the buttons themselves always stay.
     in property <length> avail;
     property <bool> labelled: root.avail >= Theme.s(1180px);
@@ -526,10 +524,10 @@ export component Footer inherits Rectangle {
                 tint: Theme.pad-a;
                 text: root.s == 2 ? (root.in-list ? "Open" : "Change") : root.s == 1 || !root.g ? "Choose" : "Open";
             }
-            if Nav.pad && root.s != 2 && root.g: HintItem {
+            if Nav.pad && root.s != 2 && root.g && (root.s == 1 || root.x-label != ""): HintItem {
                 letter: "X";
                 tint: Theme.pad-x;
-                text: root.s == 1 ? "Reset" : "Install";
+                text: root.s == 1 ? "Reset" : root.x-label;
             }
             if Nav.pad && root.s != 2 && root.g: HintItem {
                 letter: "Y";
@@ -547,7 +545,8 @@ export component Footer inherits Rectangle {
             }
             if Nav.pad && root.f: KeyItem {
                 keys: "L2 R2";
-                text: root.labelled ? "Filters" : "";
+                // On the game page they step through the release types of OptiScaler.
+                text: !root.labelled ? "" : root.s == 1 ? "Release type" : "Filters";
             }
             if Nav.pad && root.s == 0 && root.g: GlyphItem {
                 kind: 0;

@@ -33,9 +33,10 @@ use crate::worker::{post, spawn};
 use crate::writer::Writer;
 use crate::{
     AdvItem, AppWindow, BulkData, BulkGame, CheckItem, ChipItem, ChoiceData, ChoiceItem,
-    ConfirmData, DeviceInfo, DoctorRow, Filters, GameItem, LabelValue, MenuItem, Motion, Nav,
-    NetItem, PageData, Pop, RecipeCard, RecipePick, RecipeSel, RecipesData, ResultData, ResultRow,
-    ResultsData, SourceItem, StorageItem, SwapItem, TagItem, Theme, ToastData, VersionItem,
+    ConfirmData, DeviceInfo, DoctorRow, Filters, FolderItem, GameItem, LabelValue, MenuItem,
+    Motion, Nav, NetItem, PageData, Pop, RecipeCard, RecipePick, RecipeSel, RecipesData,
+    ResultData, ResultRow, ResultsData, SourceItem, StorageItem, SwapItem, TagItem, Theme,
+    ToastData, VersionItem,
 };
 
 /// The version this build calls itself: set by the build for testing builds.
@@ -252,6 +253,8 @@ enum Change {
     Channel(UpdateChannel),
     /// Hide the app update notice for this version (None clears it).
     HideAppUpdate(Option<String>),
+    /// Add (true) or drop a folder of games.
+    GameFolder(String, bool),
 }
 
 impl Change {
@@ -282,6 +285,13 @@ impl Change {
             },
             Change::Channel(ch) => c.update_channel = *ch,
             Change::HideAppUpdate(v) => c.dismissed_app_update = v.clone(),
+            Change::GameFolder(path, add) => {
+                let folders = &mut c.scan_sources.custom_folders;
+                folders.retain(|f| f != path);
+                if *add {
+                    folders.push(path.clone());
+                }
+            }
             Change::Pad(on) => c.gamepad_navigation = *on,
             Change::OverlayKey(k) => c.menu_shortcut_key = k.clone(),
             Change::Recipes(list, d) => {
@@ -502,6 +512,11 @@ pub struct App {
     toast: Option<Toast>,
     toast_seq: i32,
     toast_timer: slint::Timer,
+    /// How often a game page was loaded; see `newer_loaded`.
+    page_loads: u64,
+    /// The batch results toast (kind, words) until it is viewed or closed, so a later
+    /// note does not lose it.
+    kept_results: Option<(i32, String)>,
     /// A batch of installs running, and how each game of the last one went.
     bulk_run: Option<BulkRun>,
     /// The window was closed while a change was running: the app closes when it is done.
@@ -526,6 +541,10 @@ pub struct App {
     storage: Vec<StorageEntry>,
     armed: Option<usize>,
     import_path: String,
+    /// The folder of games being typed in Settings.
+    folder_path: String,
+    /// A scan has finished at least once.
+    scanned: bool,
     import_result: String,
     can_browse: bool,
     latest_beta: Option<String>,
@@ -625,6 +644,8 @@ impl App {
             toast: None,
             toast_seq: 0,
             toast_timer: slint::Timer::default(),
+            kept_results: None,
+            page_loads: 0,
             bulk_run: None,
             closing: false,
             summary: None,
@@ -643,6 +664,8 @@ impl App {
             storage: Vec::new(),
             armed: None,
             import_path: String::new(),
+            folder_path: String::new(),
+            scanned: false,
             import_result: String::new(),
             can_browse: crate::pick::available(),
             latest_beta: None,
@@ -714,7 +737,7 @@ impl App {
         if let Some(notice) = self.session.config_notice().map(str::to_string) {
             self.toast(2, notice);
         }
-        self.start_scan();
+        self.start_scan(false);
         self.load_device_and_options();
         self.check_releases();
         if self.cfg.check_app_updates {
@@ -761,18 +784,30 @@ impl App {
         }
     }
 
-    fn start_scan(&mut self) {
+    /// `asked`: the person pressed "Scan again", so every game folder is read again.
+    fn start_scan(&mut self, asked: bool) {
+        self.start_scan_after(asked, None);
+    }
+
+    /// Like `start_scan`, after saving a setting the scan reads (the game folders): the scan
+    /// starts from the writer, so it cannot run ahead of what it has to read.
+    fn start_scan_after(&mut self, asked: bool, first: Option<Change>) {
         if self.scanning {
             return;
         }
         self.scanning = true;
         self.footer_note = "Scanning your libraries...".into();
         self.sync();
-        spawn(&self.session, |s| {
-            s.scan_games(&mut |p: &Progress| {
+        let scan = move |s: &Session| {
+            let mut progress = |p: &Progress| {
                 let message = p.message.clone();
                 post(move |a| a.say_while_scanning(message));
-            });
+            };
+            if asked {
+                s.rescan_games(&mut progress);
+            } else {
+                s.scan_games(&mut progress);
+            }
             let games: Vec<Game> = s.games().iter().map(glue::game_from_core).collect();
             // Art Steam already has on disk: decoded here, shown with the games.
             let covers: Vec<(String, CoverPixels)> = games
@@ -789,7 +824,14 @@ impl App {
                 .collect();
             post(move |a| a.scan_done(games, covers));
             fetch_covers(s, wanted);
-        });
+        };
+        match first {
+            Some(ch) => self.writer.write(move |s| {
+                s.update_settings(|c| ch.apply(c));
+                spawn(s, scan);
+            }),
+            None => spawn(&self.session, scan),
+        }
     }
 
     fn load_device_and_options(&mut self) {
@@ -823,6 +865,7 @@ impl App {
             self.covers.insert(id, image_of(&px));
         }
         self.scanning = false;
+        self.scanned = true;
         self.selected = kept_id
             .and_then(|id| self.games.iter().position(|g| g.id == id))
             .unwrap_or(0);
@@ -842,7 +885,7 @@ impl App {
         self.park_focus_on_cover();
         let n = self.games.len();
         self.footer_note = match n {
-            0 => "No games found. Check Settings if a launcher is missing.".into(),
+            0 => "No games found.".into(),
             1 => "1 game found.".into(),
             n => format!("{n} games found."),
         };
@@ -1605,10 +1648,15 @@ impl App {
             false,
         ));
         if g.installed.is_some() {
+            // Without a record (an install this app did not make) there is nothing to put back.
+            let hint = match self.session.backup_record_files(&g.id) {
+                Some(_) => "Put back every file it replaced",
+                None => "Takes out OptiScaler's own files",
+            };
             m.push(item(
                 4,
                 "Remove OptiScaler".into(),
-                "Put back every file it replaced",
+                hint,
                 false,
                 false,
                 true,
@@ -1730,7 +1778,8 @@ impl App {
         // The toast's View button can be reached last, in a region of its own. The toast
         // never takes the focus by itself.
         if l.modal.is_none() && self.toast.as_ref().is_some_and(|t| t.view) {
-            l.regions.push(vec![vec![ids::TOAST_VIEW]]);
+            l.regions
+                .push(vec![vec![ids::TOAST_CLOSE, ids::TOAST_VIEW]]);
         }
         l
     }
@@ -1832,17 +1881,23 @@ impl App {
                             rows.push(filters);
                             rows.push(tiles);
                             rows
+                        } else if self.no_games() {
+                            self.empty_row()
                         } else {
                             vec![filters]
                         }];
                     }
                     View::Grid => {
                         l.top_hint = ids::VIEW_GRID;
-                        let mut main = vec![self.filter_row()];
+                        let mut main = Vec::new();
+                        if !self.no_games() {
+                            main.push(self.filter_row());
+                        }
                         if self.bulk_can_stop() {
                             main.push(vec![ids::BULK_STOP]);
                         }
                         main.extend(tiles.chunks(self.cols.max(1)).map(<[Id]>::to_vec));
+                        main.extend(self.empty_row());
                         let mut side: Vec<Vec<Id>> = vec![vec![ids::SIDE_RECIPE]];
                         side.extend((0..5).map(|i| vec![ids::SIDE_FIELD + i]));
                         let banner = self.banner_ids();
@@ -1863,11 +1918,15 @@ impl App {
                         l.top_hint = ids::VIEW_LIST;
                         let mut first = self.filter_row();
                         first.extend([ids::LIST_SORT, ids::LIST_SELECTED, ids::LIST_UPDATE]);
-                        let mut rows = vec![first];
+                        let mut rows = Vec::new();
+                        if !self.no_games() {
+                            rows.push(first);
+                        }
                         if self.bulk_can_stop() {
                             rows.push(vec![ids::BULK_STOP]);
                         }
                         rows.extend((0..n).map(|p| (0..4).map(|c| self.row_id(p, c)).collect()));
+                        rows.extend(self.empty_row());
                         l.regions = vec![rows];
                     }
                 }
@@ -1886,7 +1945,7 @@ impl App {
                 });
                 rows.extend(self.choice_rows(p, 0));
                 if let Some(info) = &p.info {
-                    for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref())
+                    for (i, r) in swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer)
                         .iter()
                         .enumerate()
                     {
@@ -1914,6 +1973,19 @@ impl App {
             Screen::Settings => self.settings_layout(&mut l),
         }
         l
+    }
+
+    /// "Scan again", where the library has no game at all.
+    fn no_games(&self) -> bool {
+        self.games.is_empty() && self.scanned
+    }
+
+    fn empty_row(&self) -> Vec<Vec<Id>> {
+        if self.no_games() {
+            vec![vec![ids::EMPTY_SCAN]]
+        } else {
+            Vec::new()
+        }
     }
 
     /// The focus rows of the choice rows. `extra` version rows come before the releases
@@ -2141,7 +2213,12 @@ impl App {
 
     fn set_focus(&mut self, id: Id) {
         if id != self.focus {
-            if self.editing && id != ids::SEARCH && id != ids::SET_PATH && id != ids::RCP_NAME {
+            if self.editing
+                && id != ids::SEARCH
+                && id != ids::SET_PATH
+                && id != ids::SET_FOLDER_PATH
+                && id != ids::RCP_NAME
+            {
                 self.editing = false;
             }
             self.focus = id;
@@ -2169,6 +2246,7 @@ impl App {
             ids::VIEW_LIST,
             ids::SETTINGS,
             ids::TOAST_VIEW,
+            ids::TOAST_CLOSE,
         ];
         if self.section == 0 && self.menu.is_none() && !bar.contains(&self.focus) {
             self.library_focus = self.focus;
@@ -2465,6 +2543,22 @@ impl App {
         }
     }
 
+    /// The hint for X in the library: what `quick_install` would do to the chosen game.
+    fn x_label(&self) -> &'static str {
+        let g = self.selected;
+        if g >= self.games.len()
+            || self.busy.contains_key(&self.games[g].id)
+            || self.waiting().is_some()
+        {
+            return "";
+        }
+        match self.status_of(g) {
+            _ if self.broken(g) => "Repair",
+            s @ (Status::Update | Status::Ready) => s.action(),
+            _ => "",
+        }
+    }
+
     /// X or Reset on the game page: back to the choices of the game's recipe.
     fn reset_page(&mut self) {
         let g = self.page.game;
@@ -2480,6 +2574,7 @@ impl App {
     /// Fills the open page again, keeping what was read about the game.
     fn replace_page(&mut self, mut page: Page, dirty: bool) {
         page.info = self.page.info.take();
+        page.newer = std::mem::take(&mut self.page.newer);
         page.doctor = self.page.doctor.take();
         page.dirty = dirty;
         page.seq = self.page.seq;
@@ -2510,6 +2605,8 @@ impl App {
 
 /// Storage rows the Settings page draws; the focus ids have room for 90.
 const STORAGE_ROWS: usize = 40;
+/// Game folders Settings lists.
+const FOLDER_ROWS: usize = 30;
 /// A Doctor row's state: fine, worth knowing, worth a look, broken.
 const DR_OK: u8 = 0;
 const DR_NOTE: u8 = 1;
@@ -2768,20 +2865,25 @@ impl App {
     fn show_toast(&mut self, kind: i32, text: String, view: bool) {
         self.toast_seq += 1;
         let seq = self.toast_seq;
+        // The results stay up until they are viewed or closed.
+        if view {
+            self.kept_results = Some((kind, text.clone()));
+            self.toast_timer.stop();
+        } else {
+            self.toast_timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_secs(5),
+                move || {
+                    with_app(|a| a.toast_expired(seq));
+                },
+            );
+        }
         self.toast = Some(Toast {
             kind,
             text,
             view,
             seq,
         });
-        let wait = if view { 8 } else { 5 };
-        self.toast_timer.start(
-            slint::TimerMode::SingleShot,
-            std::time::Duration::from_secs(wait),
-            move || {
-                with_app(|a| a.toast_expired(seq));
-            },
-        );
         self.sync();
     }
 
@@ -2792,8 +2894,13 @@ impl App {
     }
 
     fn close_toast(&mut self) {
-        self.toast = None;
+        let closed = self.toast.take();
         self.toast_timer.stop();
+        if closed.is_some_and(|t| t.view) {
+            self.kept_results = None;
+        } else if let Some((kind, text)) = self.kept_results.clone() {
+            self.show_toast(kind, text, true);
+        }
         self.sync_focus_after_change();
     }
 
@@ -3090,6 +3197,8 @@ impl App {
         self.set_result(id, result);
         self.rebuild_visible();
         if self.screen == Screen::Game && self.page.game == gi {
+            // The files changed: what was newer is asked again, and not offered meanwhile.
+            self.page.newer.clear();
             self.page.dirty = !ok && self.page.dirty;
             self.load_page();
         }
@@ -3666,13 +3775,23 @@ impl App {
         let seq = self.page.seq;
         let id = g.id.clone();
         let req = self.page.request(&g.id, self.page_version(), &self.opts);
+        self.page_loads += 1;
+        let load = self.page_loads;
+        let download = self.cfg.swap_repository_downloads;
         spawn(&self.session, move |s| {
             // Read again, so a game update (new anti-cheat included) shows.
             let _ = s.refresh_game(&id);
             let info = s.game_info(&id).ok();
             let doctor = s.doctor(&id).ok();
             let preview = s.install_preview(&req).ok();
-            post(move |a| a.page_loaded(seq, &id, info, doctor, preview));
+            let shown = id.clone();
+            post(move |a| a.page_loaded(seq, &shown, info, doctor, preview));
+            // Asked last: with archive downloads on it may go to the network.
+            let newer = s
+                .newer_builds(&id, download, &CancelToken::new())
+                .unwrap_or_default();
+            let newer = newer.into_iter().map(|n| n.file_name).collect();
+            post(move |a| a.newer_loaded(load, &id, newer));
         });
     }
 
@@ -3712,6 +3831,28 @@ impl App {
         self.page.doctor = doctor;
         if seq == self.page.seq {
             self.page.preview = preview;
+        }
+        self.sync();
+    }
+
+    /// The archive can be slow: an answer to anything but the latest load is dropped.
+    fn newer_loaded(&mut self, load: u64, id: &str, newer: Vec<String>) {
+        if load != self.page_loads
+            || self.screen != Screen::Game
+            || !self.games.get(self.page.game).is_some_and(|g| g.id == id)
+        {
+            return;
+        }
+        self.page.newer = newer;
+        // An Update button that is gone leaves focus on its row's Undo, or the main button.
+        if (ids::SWAP..ids::SWAP + 100).contains(&self.focus) && !self.layout().contains(self.focus)
+        {
+            let undo = self.focus | 1;
+            self.focus = if self.layout().contains(undo) {
+                undo
+            } else {
+                ids::GAME_MAIN
+            };
         }
         self.sync();
     }
@@ -3769,6 +3910,8 @@ impl App {
             ctl: ctl.clone(),
         });
         self.summary = None;
+        self.kept_results = None;
+        self.toast = self.toast.take().filter(|t| !t.view);
         self.sync();
         spawn(&self.session, move |s| {
             let mut rows: Vec<(String, bool, String)> = Vec::new();
@@ -3989,6 +4132,7 @@ impl App {
         }
         self.results_back_to = self.focus;
         self.results_open = true;
+        self.kept_results = None;
         self.toast = None;
         self.toast_timer.stop();
         self.focus = ids::RESULTS_CLOSE;
@@ -4480,6 +4624,7 @@ impl App {
             ids::VIEW_LIST => self.set_view(View::List),
             ids::SETTINGS if !self.build_app_menu().is_empty() => self.open_app_menu(),
             ids::SETTINGS => self.open_settings(),
+            ids::EMPTY_SCAN => self.start_scan(true),
             x if self.section == 4 => self.activate_recipes(x),
             ids::HERO_MAIN | ids::SIDE_MAIN => self.run_primary(false),
             ids::HERO_DROP | ids::SIDE_DROP => self.open_menu(sel, 0),
@@ -4680,7 +4825,7 @@ impl App {
         let Some(info) = self.page.info.as_ref() else {
             return;
         };
-        let rows = swap_rows(info, self.opts.fsr4_build.as_deref());
+        let rows = swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer);
         let Some(row) = rows.get((k / 2) as usize) else {
             return;
         };
@@ -4847,7 +4992,22 @@ impl App {
                 self.run_app_check(true);
             }
             ids::SET_UPDATE_APPLY => self.apply_update(),
-            ids::SET_PATH => self.editing = !self.editing,
+            ids::SET_PATH | ids::SET_FOLDER_PATH => self.editing = !self.editing,
+            ids::SET_SCAN => self.start_scan(true),
+            ids::SET_FOLDER_ADD => self.add_game_folder(),
+            ids::SET_FOLDER_BROWSE => {
+                spawn(&self.session, |_| {
+                    if let Some(p) = crate::pick::pick_folder() {
+                        post(move |a| {
+                            a.folder_path = p.to_string_lossy().into_owned();
+                            a.sync();
+                        });
+                    }
+                });
+            }
+            x if (ids::SET_FOLDER..ids::SET_FOLDER + FOLDER_ROWS as Id).contains(&x) => {
+                self.drop_game_folder((x - ids::SET_FOLDER) as usize)
+            }
             ids::SET_BROWSE => {
                 spawn(&self.session, |_| {
                     if let Some(p) = crate::pick::pick_file() {
@@ -5025,6 +5185,42 @@ impl App {
 
     fn set_import_path(&mut self, p: String) {
         self.import_path = p;
+        self.sync();
+    }
+
+    /// Keeps the folder list and scans again once it is written.
+    fn keep_folders(&mut self, ch: Change) {
+        ch.apply(&mut self.cfg);
+        self.start_scan_after(true, Some(ch));
+    }
+
+    fn add_game_folder(&mut self) {
+        let path = self.folder_path.trim().to_string();
+        if path.is_empty() {
+            return self.say("Type or paste the path of a folder first.".into());
+        }
+        if !std::path::Path::new(&path).is_dir() {
+            return self.toast(2, format!("There is no folder at {path}."));
+        }
+        if self.scanning {
+            return self.say("A scan is running. Add the folder when it is done.".into());
+        }
+        self.folder_path.clear();
+        self.keep_folders(Change::GameFolder(path, true));
+    }
+
+    fn drop_game_folder(&mut self, i: usize) {
+        let Some(path) = self.cfg.scan_sources.custom_folders.get(i).cloned() else {
+            return;
+        };
+        if self.scanning {
+            return self.say("A scan is running. Take the folder off when it is done.".into());
+        }
+        self.keep_folders(Change::GameFolder(path, false));
+        // The row is gone: on to the one that moved up, or the path field.
+        if !self.layout().contains(self.focus) {
+            self.focus = ids::SET_FOLDER_PATH;
+        }
         self.sync();
     }
 
@@ -5296,6 +5492,10 @@ impl App {
             // Taken when the field is left: what is typed on the way passes through other
             // names, a recipe's own among them.
             self.recipe_draft = Some(text.to_string());
+            return;
+        }
+        if self.screen == Screen::Settings && self.focus == ids::SET_FOLDER_PATH {
+            self.folder_path = text.to_string();
             return;
         }
         if self.screen == Screen::Settings {
@@ -5702,7 +5902,7 @@ impl App {
         let Some(info) = &self.page.info else {
             return Vec::new();
         };
-        swap_rows(info, self.opts.fsr4_build.as_deref())
+        swap_rows(info, self.opts.fsr4_build.as_deref(), &self.page.newer)
             .into_iter()
             .enumerate()
             .map(|(i, r)| SwapItem {
@@ -6026,7 +6226,14 @@ impl App {
         };
         checks.truncate(10);
         let (files, files_note) = self.files_card();
-        let swaps = self.swap_items();
+        // The same rows keep the same controls: a rebuilt button is never told it has the
+        // focus, so the area would not scroll to it.
+        let new = self.swap_items();
+        let shown = self.ui.upgrade().map(|ui| ui.get_page().swaps);
+        let swaps = match shown {
+            Some(old) if old.iter().eq(new.iter().cloned()) => old,
+            _ => ModelRc::new(VecModel::from(new)),
+        };
         let (progress, progress_text) = self.op_state(&g.id);
         PageData {
             game: self.game_item(p.game, self.pos_of(p.game)),
@@ -6062,7 +6269,7 @@ impl App {
             progress_text: progress_text.into(),
             can_cancel: self.ops.get(&g.id).is_some_and(|o| o.cancellable),
             done_seq: self.done_seq_for(&g.id),
-            swaps: ModelRc::new(VecModel::from(swaps)),
+            swaps,
             swaps_note: if self.cfg.swap_repository_downloads {
                 "Swap a game's own DLL for a newer build. The game's file is backed up first and Undo puts it back.".into()
             } else {
@@ -6301,7 +6508,9 @@ impl App {
                 )),
             });
         }
+        ui.set_x_label(self.x_label().into());
         ui.set_device(DeviceInfo {
+            found: self.device_known && self.device.gpu_full != "No GPU found",
             name: self.device.name.as_str().into(),
             gpu: self.device.gpu.as_str().into(),
             battery: SharedString::new(),
@@ -6341,6 +6550,8 @@ impl App {
         ui.set_found(
             if self.scanning && total == 0 {
                 "Scanning...".to_string()
+            } else if total == 0 {
+                String::new()
             } else if self.visible.len() == total {
                 format!("{total} found \u{B7} {stores}")
             } else {
@@ -6352,12 +6563,14 @@ impl App {
             if self.scanning && total == 0 {
                 "Scanning your libraries..."
             } else if total == 0 {
-                "No games found. Check Settings if a launcher is missing."
+                "No games found. The app looks in your Steam, Epic, GOG and other launcher libraries. After you install a game, press Scan again. For games from anywhere else, add their folder in Settings, General."
             } else {
                 "No games match. Clear the search or a filter."
             }
             .into(),
         );
+        ui.set_can_scan(self.no_games());
+        ui.set_scanning(self.scanning);
         self.sync_pop(&ui);
         ui.set_update_ready(
             sel_ok
@@ -6606,6 +6819,26 @@ impl App {
             .into(),
         );
         ui.set_import_note(IMPORT_NOTE.into());
+        if ui.get_folder_path().as_str() != self.folder_path {
+            ui.set_folder_path(self.folder_path.as_str().into());
+        }
+        let folders: Vec<FolderItem> = self
+            .cfg
+            .scan_sources
+            .custom_folders
+            .iter()
+            .take(FOLDER_ROWS)
+            .enumerate()
+            .map(|(i, f)| FolderItem {
+                id: ids::SET_FOLDER + i as Id,
+                path: f.as_str().into(),
+            })
+            .collect();
+        // In place: a rebuilt button is never told it has the focus, so it would not be
+        // scrolled to.
+        if let Some(model) = fill_model(&ui.get_game_folders(), folders) {
+            ui.set_game_folders(model);
+        }
         ui.set_import_result(self.import_result.as_str().into());
         ui.set_can_browse(self.can_browse);
         if self.screen == Screen::Home && self.section == 4 {
@@ -6869,7 +7102,12 @@ fn recipe_line(o: &Options, newest_stable: Option<&str>) -> String {
     {
         parts.push(c.label.to_string());
     }
-    parts.push(format!("FSR 4 from {}", source_label(o)));
+    let source = source_label(o);
+    parts.push(if source.starts_with("FSR 4") {
+        source
+    } else {
+        format!("FSR 4 from {source}")
+    });
     parts.push(profile_label(o, o.default_profile));
     parts.join(" \u{B7} ")
 }

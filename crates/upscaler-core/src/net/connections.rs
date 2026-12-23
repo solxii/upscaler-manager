@@ -48,7 +48,7 @@ static CONNECTIONS: &[Connection] = &[
     Connection {
         hosts: &[HOST_DLSS_SWAPPER_INDEX, HOST_DLSS_SWAPPER_FILES],
         purpose: "List and download archived DLSS, XeSS and FidelityFX DLLs from the DLSS Swapper archive",
-        when: "At startup and when the swap picker opens (index), and when you press download (files)",
+        when: "At startup and when you open a game (index), and when you press download (files)",
         setting: Some("SwapRepositoryDownloads"),
     },
     Connection {
@@ -60,7 +60,7 @@ static CONNECTIONS: &[Connection] = &[
     Connection {
         hosts: &[HOST_GITHUB_API, HOST_GITHUB, HOST_GITHUB_RELEASE_ASSETS],
         purpose: "Offer community FSR 4 builds from the FSR 4 shader overrides (zgauthier2000)",
-        when: "When the install page opens (list), and when you install one (file)",
+        when: "When you open a game (list), and when you install one (file)",
         setting: Some("SourceFsr4ShaderOverrides"),
     },
     Connection {

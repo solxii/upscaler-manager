@@ -39,7 +39,8 @@ impl App {
             self.change(Change::WelcomeShown);
         }
         self.flush_update_toast();
-        self.sync();
+        // What was focused may be gone: with no games the scan leaves no cover to return to.
+        self.sync_focus_after_change();
     }
 
     /// Each step starts on the button that goes on, so A alone walks through, taking what

@@ -3,6 +3,7 @@
 import { Theme, Motion } from "theme.slint";
 import { Ids } from "ids.slint";
 import { FilterRow } from "filters.slint";
+import { EmptyState } from "library.slint";
 import { GameItem, TagItem, LabelValue, MenuItem, ResultData } from "types.slint";
 import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner, BulkStrip } from "results.slint";
@@ -18,6 +19,10 @@ export component Grid inherits Rectangle {
     in property <string> primary;
     in property <[MenuItem]> menu;
     in property <bool> menu-open;
+    // Shown in place of the games when there are none.
+    in property <string> empty-text;
+    in property <bool> can-scan;
+    in property <bool> scanning;
     in property <string> search-placeholder;
     in-out property <string> search;
     in property <string> store-label;
@@ -63,6 +68,8 @@ export component Grid inherits Rectangle {
                 padding-left: root.edge;
                 padding-right: root.edge;
                 FilterRow {
+                    // Nothing to search or filter in an empty library.
+                    visible: !root.can-scan;
                     horizontal-stretch: 1;
                     search-placeholder: root.search-placeholder;
                     search <=> root.search;
@@ -86,6 +93,15 @@ export component Grid inherits Rectangle {
                 group: 2;
                 margin: 40px;
                 content-height: ceil(root.games.length / root.cols) * root.row-h - 16px + 2 * root.edge;
+                if root.games.length == 0: EmptyState {
+                    x: 0;
+                    y: 0;
+                    width: tiles.width;
+                    height: tiles.height;
+                    text: root.empty-text;
+                    can-scan: root.can-scan;
+                    scanning: root.scanning;
+                }
                 for g[i] in root.games: Rectangle {
                     x: root.edge + mod(i, root.cols) * (root.tile-w + 16px);
                     y: root.edge + floor(i / root.cols) * root.row-h;
@@ -162,6 +178,8 @@ export component Grid inherits Rectangle {
                 background: Theme.border;
             }
             VerticalLayout {
+                // No game shown, nothing to say about one.
+                visible: root.games.length > 0;
                 padding: 22px;
                 spacing: Theme.space-3;
                 // Everything about the game scrolls together; the result, the main button and

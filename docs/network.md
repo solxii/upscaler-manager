@@ -15,9 +15,9 @@ connections below only read lists.
 | api.github.com | Check this app's own repository (solxii/upscaler-manager) for a newer release | At startup and every 6 hours while the app is open. The Testing update channel also looks at testing builds | `CheckAppUpdates` |
 | api.github.com | List releases of OptiScaler, fakenvapi, OptiPatcher and other components | At startup, and when a list is needed, at most every 15 minutes | `CheckComponentReleases` |
 | github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | Download a component or an app update you chose to install | Only when you press install or update | Only on request |
-| beeradmoore.github.io, dlss-swapper-downloads.beeradmoore.com | List and download archived DLSS, XeSS and FidelityFX DLLs (DLSS Swapper archive) | The index at startup and when the swap picker opens, files when you press download | `SwapRepositoryDownloads` |
+| beeradmoore.github.io, dlss-swapper-downloads.beeradmoore.com | List and download archived DLSS, XeSS and FidelityFX DLLs (DLSS Swapper archive) | The index at startup and when you open a game, files when you press download | `SwapRepositoryDownloads` |
 | api.github.com, github.com, release-assets.githubusercontent.com | Community FSR 4 builds from OptiScaler-Extras (Agustinm28/OptiScaler-Extras) | The list together with the component releases above, the file when you install one | `SourceOptiScalerExtras` |
-| api.github.com, github.com, release-assets.githubusercontent.com | Community FSR 4 builds from the FSR 4 shader overrides (zgauthier2000) | The list when the install page opens, the file when you install one | `SourceFsr4ShaderOverrides` |
+| api.github.com, github.com, release-assets.githubusercontent.com | Community FSR 4 builds from the FSR 4 shader overrides (zgauthier2000) | The list when you open a game, the file when you install one | `SourceFsr4ShaderOverrides` |
 | cdn.cloudflare.steamstatic.com | Cover art for Steam games that Steam has not stored on this computer | While the game list loads, once per game, again after 30 days | `DownloadCoverArt` |
 
 ## Notes

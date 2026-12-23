@@ -14,6 +14,7 @@ mod cli;
 mod errors;
 #[cfg(feature = "screenshots")]
 mod fixture;
+mod gaming;
 mod glue;
 mod input;
 mod model;
@@ -108,6 +109,8 @@ fn main() {
     app::install(state);
     wire(&ui);
     keep_desktop_entry(&args);
+    // Held until the window closes.
+    let _scale = gaming::keep_readable(&ui);
 
     #[cfg(feature = "screenshots")]
     if let Some(i) = args.iter().position(|a| a == "--screenshots") {

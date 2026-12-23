@@ -1,5 +1,7 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 // Plain data the Rust side fills in. Keep it dumb: no logic here.
+// One of the player's own game folders, and its "Stop looking here" button.
+export struct FolderItem { id: int, path: string }
 export struct TagItem { text: string, kind: int }
 
 export struct GameItem {
@@ -57,7 +59,7 @@ export struct SettingsTab { id: int, label: string, line: string, on: bool }
 
 export struct StorageItem { id: int, label: string, size: string, note: string, can-delete: bool, armed: bool }
 
-export struct DeviceInfo { name: string, gpu: string, battery: string }
+export struct DeviceInfo { name: string, gpu: string, battery: string, found: bool }
 
 // The recipe selector: which recipe a game installs with. `tag` is "", "Default" or "Changed"
 // (tag-kind 0 or 2); `line` is what that recipe writes, in one line, or "".
