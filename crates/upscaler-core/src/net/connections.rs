@@ -1,6 +1,6 @@
 // Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
 //! The list of every internet connection the app can make, as data. The settings page
-//! renders it, and docs/network.md must say the same (a test checks both ways). Each
+//! renders it, and docs/network.md and the README must say the same (a test checks). Each
 //! host here is a const used by the code that connects, so a new host cannot be added
 //! without it showing up in the list.
 
@@ -87,21 +87,35 @@ mod tests {
             .collect()
     }
 
-    /// Every host in the table is in docs/network.md, and every host-looking cell in the
-    /// doc is in the table.
+    /// Every host and switch in the table is in docs/network.md and in the README's Privacy
+    /// section, and every host-looking cell in their tables is in the table.
     #[test]
-    fn the_table_and_docs_network_md_say_the_same() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/network.md");
-        let doc = std::fs::read_to_string(path).expect("docs/network.md");
+    fn the_table_and_the_docs_say_the_same() {
+        let doc = read_doc("docs/network.md");
+        assert_says_the_same("docs/network.md", &doc);
+        let readme = read_doc("README.md");
+        let privacy = readme
+            .split("\n## Privacy\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n## ").next())
+            .expect("README.md has a Privacy section");
+        assert_says_the_same("README.md (Privacy)", privacy);
+    }
+
+    fn read_doc(file: &str) -> String {
+        let path = format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(path)
+            .expect(file)
+            .replace("\r\n", "\n")
+    }
+
+    fn assert_says_the_same(name: &str, doc: &str) {
         for host in all_hosts() {
-            assert!(doc.contains(host), "{host} is missing from docs/network.md");
+            assert!(doc.contains(host), "{host} is missing from {name}");
         }
         for c in connections() {
             if let Some(flag) = c.setting {
-                assert!(
-                    doc.contains(flag),
-                    "setting {flag} is missing from docs/network.md"
-                );
+                assert!(doc.contains(flag), "setting {flag} is missing from {name}");
             }
         }
         // The other direction: dotted names in the doc's table rows must be known hosts.
@@ -116,7 +130,7 @@ mod tests {
                 if looks_like_host {
                     assert!(
                         known.contains(&word),
-                        "docs/network.md lists {word}, which is not in connections()"
+                        "{name} lists {word}, which is not in connections()"
                     );
                 }
             }

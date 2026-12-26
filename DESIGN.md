@@ -1,7 +1,7 @@
 # DESIGN.md — Upscaler Manager
 
 Upscaler Manager is a [SOLXII](https://solxii.github.io/) project and uses its visual
-language: warm paper and ink, one rust accent, cobalt for focus, Inter for text and
+language: warm paper and ink, one rust accent, cobalt for links, Inter for text and
 IBM Plex Mono for small labels. The approved mockups are in [`docs/design/`](docs/design/).
 
 This file is the contract. If a screen disagrees with it, the screen is wrong.
@@ -14,8 +14,8 @@ This file is the contract. If a screen disagrees with it, the screen is wrong.
 2. **The obvious screen needs no paragraph.** If a control needs explaining, the control
    is wrong. Explanation is a tooltip of one sentence, or nothing.
 3. **One primary action per screen**, in the accent colour, at the lower right.
-4. **The accent is never decorative.** The primary button and a live state. Focus is
-   cobalt, never the accent.
+4. **The accent is never decorative.** The primary button and a live state. Focus has its
+   own colour, never the accent.
 5. **Show state, not instructions.** "DLSS" and its version beats "this game has DLSS
    installed".
 6. **For everyone.** Follows the system text size and colour scheme, works with a screen
@@ -45,7 +45,12 @@ appear when the upscaler is FSR or Auto.
 | `muted` | `#5A5E6B` | `#A3A7B3` | Secondary text, labels |
 | `border` | `#DDD8CC` | `#2A2D35` | Every border, 1px |
 | `accent` (rust) | `#C1440E` | `#E2622F` | Primary button, live state |
-| `focus` (cobalt) | `#0047AB` | `#5B8DEF` | Focus ring |
+| `cobalt` | `#0047AB` | `#5B8DEF` | Text links and link-like buttons |
+| `focus` | `#1B1D23` | `#ECE8DC` | The focus line |
+| `focus-glow` | `#0E0F13`, 27% | `#F4F1EA`, 22% | Soft halo round a focused cover or button |
+| `control-border` | `#857F70` | `#6B6F7D` | Outline of inputs and secondary buttons |
+
+[`theme.slint`](crates/upscaler-manager/ui/theme.slint) has every token.
 
 Vendor colours (DLSS green, FSR red, XeSS blue) tag a technology only. They are never
 backgrounds, buttons or borders. Success, warning and error colours carry state and are
@@ -61,8 +66,21 @@ No italics. Uppercase only in mono labels.
 
 ## Geometry
 
-Radius 4 everywhere. Spacing `4 · 8 · 12 · 16 · 24 · 32`. Focus ring 2px cobalt, always
-visible on the focused control: on a handheld it is the only cursor.
+Radius 4px, 8px on a focused cover or button, full round for pills. Spacing
+`4 · 8 · 12 · 16 · 24 · 32 · 48`. The focus line is 2px (1.5px on small buttons) and
+always visible on the focused control: on a handheld it is the only cursor.
+
+## Where this app differs from the shared design
+
+| Here | Shared design | Why |
+| --- | --- | --- |
+| The primary button is rust (orange) | Cobalt | The approved mockups; the maintainer's decision. |
+| The focus line is cream in the dark theme and near-black in the light one, with a soft glow | A cobalt ring | It stands out on cover art from across a room, and never reads as a link or a selection. |
+| Secondary buttons have a neutral outline and text | Cobalt outline and text | Blue stays for links, so the primary button stands out. |
+| Body text is 14px by default, with a larger setting | 17px | Small handheld screens. |
+| A focused cover or button has an 8px radius | 4px everywhere | The focused control stands apart by shape too. |
+| A soft glow lifts a focused cover or button, and a shadow sits under the notice that floats over the page | No shadows | What is raised reads as raised over cover art and busy pages. |
+| One gradient: a fade at the bottom of the grid's side panel while more is below | No gradients | It shows that the panel scrolls. |
 
 ## Writing
 

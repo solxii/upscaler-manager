@@ -122,12 +122,12 @@ every later call for that upscaler to the same build.
   extras releases. Each switch in the overlay landed on the build picked, as FSR 4's
   watermark showed, and frame rates matched the same build installed alone.
 
-## Still to do
+## Known limit
 
 - **FSR 4 model override.** OptiScaler's FSR 4 model override (forcing a model, or
   correcting the preset a game sends) does not apply behind the omniloader, because it
-  scans only the DLL OptiScaler loaded. Fixing it means OptiScaler also scanning the
-  builds the omniloader loaded. Planned for a future release.
+  scans only the DLL OptiScaler loaded. OptiScaler would also have to scan the builds the
+  omniloader loaded.
 
 ## Build
 

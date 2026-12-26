@@ -6,4 +6,4 @@ Optional. Nothing in the app is gated behind it.
 
 **[ko-fi.com/B2W426SLFP](https://ko-fi.com/B2W426SLFP)**
 
-Bug reports are worth more. Settings has an "Open log folder" button: attaching that file helps most. Read it first, since it holds folder paths that usually include your user name.
+Bug reports are worth more. Settings, About has an "Open log folder" button: attaching that file helps most. Read it first, since it holds folder paths that usually include your user name.

@@ -16,7 +16,7 @@ body:
     id: app
     attributes:
       label: App version
-      description: At the bottom of Settings, under About.
+      description: In Settings, under About.
   - type: input
     id: system
     attributes:
