@@ -7,6 +7,8 @@ name: Release
 # Testing update channel (Settings), marked as not recommended.
 # Testing builds are made for Linux x64 only, to keep them quick; releases for every platform.
 # A v* tag or a manual run also releases.
+# A release's text is docs/release-notes/<version>.md, committed with the change. Without it
+# the first job fails. GitHub's compare link is added below it. Testing builds need no file.
 on:
   push:
     tags: ["v*"]
@@ -88,6 +90,11 @@ jobs:
           # is what asks for that release, so it is the one case where the tag may exist.
           if [[ "$GITHUB_REF" != refs/tags/* ]] && released "$v"; then
             fail "v$v already exists. Raise the version in Cargo.toml."
+          fi
+          if [ "$testing" = false ]; then
+            notes="docs/release-notes/$v.md"
+            grep -qs '[^[:space:]]' "$notes" || fail "Write the release notes in $notes first."
+            if grep -q 'TODO' "$notes"; then fail "$notes still has a TODO in it."; fi
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "testing=$testing" >> "$GITHUB_OUTPUT"
@@ -220,6 +227,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: artifacts/*.zip
           generate_release_notes: ${{ needs.gate.outputs.testing != 'true' }}
+          body_path: >-
+            ${{ needs.gate.outputs.testing != 'true' && format('docs/release-notes/{0}.md', needs.gate.outputs.version) || '' }}
           prerelease: ${{ needs.gate.outputs.testing == 'true' }}
           make_latest: ${{ needs.gate.outputs.testing != 'true' }}
           name: >-
