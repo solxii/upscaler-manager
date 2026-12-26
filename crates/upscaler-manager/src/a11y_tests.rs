@@ -90,23 +90,30 @@ fn switches_and_tabs_say_their_state() {
 #[test]
 fn the_default_action_is_a_press_and_a_disabled_control_takes_none() {
     let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
-    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
-    a.command(Command::OpenSettings);
+    ui.window().set_size(slint::PhysicalSize::new(1280, 2000));
     let pressed = Rc::new(RefCell::new(Vec::new()));
     let seen = pressed.clone();
     ui.global::<Nav>()
         .on_activate(move |id| seen.borrow_mut().push(id));
-    let mut some_disabled = false;
-    for b in of_role(&ui, AccessibleRole::Button) {
-        let before = pressed.borrow().len();
-        b.invoke_accessible_default_action();
-        let did = pressed.borrow().len() > before;
-        let enabled = b.accessible_enabled() != Some(false);
-        some_disabled |= !enabled;
-        assert!(enabled || !did, "{:?}", b.accessible_label());
+    let settle = || i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+    a.command(Command::OpenSettings);
+    settle();
+    let back = ElementHandle::find_by_accessible_label(&ui, "Back")
+        .next()
+        .expect("Back");
+    back.invoke_accessible_default_action();
+    assert_eq!(*pressed.borrow(), [ids::SET_BACK]);
+    // About has a button with nothing to do.
+    for _ in 0..3 {
+        a.command(Command::NextSection);
     }
-    assert!(!pressed.borrow().is_empty());
-    let _ = some_disabled;
+    settle();
+    let idle = ElementHandle::find_by_accessible_label(&ui, "Nothing unused")
+        .next()
+        .expect("the disabled button");
+    assert_eq!(idle.accessible_enabled(), Some(false));
+    idle.invoke_accessible_default_action();
+    assert_eq!(*pressed.borrow(), [ids::SET_BACK]);
 }
 
 #[test]
