@@ -7,8 +7,8 @@ keeps the two in step).
 
 Every request carries the same User-Agent, `UpscalerManager/<app version>`, and nothing
 else about you or your computer: no name, no machine name, no system details, no id.
-Nothing is downloaded or installed without you pressing a button; the automatic
-connections below only read lists.
+Nothing is installed without you pressing a button. The automatic connections below only
+fetch lists and cover art.
 
 | Host | Why | When | Setting |
 | --- | --- | --- | --- |

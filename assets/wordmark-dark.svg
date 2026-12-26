@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 301 81" width="602" height="162" role="img">
+  <title>SOLXII</title>
+  <defs>
+    <mask id="xii">
+      <rect x="181" y="20" width="120" height="60" fill="#fff"/>
+      <path fill="none" stroke="#000" stroke-width="8" stroke-linecap="round"
+            d="M215 44L237 70M237 44L215 70M253 44V70M268 44V70"/>
+    </mask>
+  </defs>
+  <g fill="none" stroke="#F4F1EA" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M35 37.5A15 12.5 0 1 0 20 50A15 12.5 0 1 1 5 62.5"/>
+    <circle cx="84" cy="50" r="25"/>
+    <path d="M133 25V75H160"/>
+  </g>
+  <g fill="#E2622F">
+    <path mask="url(#xii)" d="M181 80A60 60 0 0 1 301 80Z"/>
+    <circle cx="10" cy="91" r="10"/><circle cx="66.2" cy="91" r="10"/>
+    <circle cx="122.4" cy="91" r="10"/><circle cx="178.6" cy="91" r="10"/>
+    <circle cx="234.8" cy="91" r="10"/><circle cx="291" cy="91" r="10"/>
+  </g>
+</svg>
