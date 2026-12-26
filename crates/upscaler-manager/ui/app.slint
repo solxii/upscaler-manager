@@ -70,6 +70,8 @@ export component AppWindow inherits Window {
     default-font-family: Theme.sans;
 
     // 0 home, 1 game page, 2 settings
+    // The last message that appeared by itself, for screen readers to say.
+    in property <string> announcement;
     in property <int> screen: 0;
     // 0 gallery, 1 grid, 2 list
     in property <int> view: 0;
@@ -199,6 +201,16 @@ export component AppWindow inherits Window {
         keys.focus();
     }
 
+    // Not drawn: a screen reader says its text whenever it changes.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        accessible-role: text;
+        accessible-label: root.announcement;
+        accessible-live-region: polite;
+    }
     keys := FocusScope {
         key-pressed(e) => {
             Nav.key(e.text, e.modifiers.shift);

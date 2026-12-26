@@ -797,6 +797,7 @@ impl App {
         }
         self.scanning = true;
         self.footer_note = "Scanning your libraries...".into();
+        self.announce("Scanning your libraries...");
         self.sync();
         let scan = move |s: &Session| {
             let mut progress = |p: &Progress| {
@@ -889,6 +890,7 @@ impl App {
             1 => "1 game found.".into(),
             n => format!("{n} games found."),
         };
+        self.announce(&self.footer_note.clone());
         self.sync_focus_after_change();
         self.flush_update_toast();
     }
@@ -958,6 +960,7 @@ impl App {
         let Some(mut i) = info else {
             if asked {
                 self.update_line = "Could not check for updates.".into();
+                self.announce("Could not check for updates.");
                 self.sync();
             }
             return;
@@ -976,6 +979,9 @@ impl App {
                 "Could not reach GitHub, so nothing new was found.".into()
             };
             self.app_update = Some(i);
+            if asked {
+                self.announce(&self.update_line.clone());
+            }
             self.sync();
             return;
         }
@@ -991,6 +997,9 @@ impl App {
         } else {
             "You are up to date.".into()
         };
+        if asked {
+            self.announce(&self.update_line.clone());
+        }
         let shown =
             update_to_show(Some(&i), self.cfg.dismissed_app_update.as_deref(), false).is_some();
         if shown && !asked && self.update_announced.as_deref() != Some(latest.as_str()) {
@@ -2890,7 +2899,19 @@ impl App {
         self.show_toast(kind, text.into(), false);
     }
 
+    /// Has a screen reader say something that appeared by itself. Never each percent.
+    fn announce(&mut self, text: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        // The same words again have to differ, or nothing changes and nothing is said.
+        let mut text = text.to_string();
+        if ui.get_announcement() == text.as_str() {
+            text.push('\u{200b}');
+        }
+        ui.set_announcement(text.into());
+    }
+
     fn show_toast(&mut self, kind: i32, text: String, view: bool) {
+        self.announce(&text);
         self.toast_seq += 1;
         let seq = self.toast_seq;
         // The results stay up until they are viewed or closed.
@@ -2942,6 +2963,7 @@ impl App {
 
     /// A short finding about one game: no retry, no details.
     fn note_game(&mut self, id: &str, kind: i32, text: String) {
+        self.announce(&text);
         self.set_result(
             id,
             GameResult {
@@ -3077,6 +3099,7 @@ impl App {
             return self.say(CLOSING_SOON.into());
         }
         self.busy.insert(id.clone(), working.to_string());
+        self.announce(working);
         self.ops.insert(
             id.clone(),
             Op {
@@ -3222,6 +3245,9 @@ impl App {
                 ..GameResult::default()
             },
         };
+        let name = &self.games[gi].name;
+        let said = format!("{name}: {}", result.text);
+        self.announce(&said);
         self.set_result(id, result);
         self.rebuild_visible();
         if self.screen == Screen::Game && self.page.game == gi {
@@ -3927,6 +3953,8 @@ impl App {
             self.results.remove(&job.id);
         }
         let total = list.len();
+        let games = if total == 1 { "game" } else { "games" };
+        self.announce(&format!("{} {total} {games}", list[0].verb));
         let ctl = BulkCtl::new();
         self.bulk_run = Some(BulkRun {
             n: 1,
@@ -4148,7 +4176,10 @@ impl App {
         };
         self.summary = Some(BulkSummary { rows, total });
         match single_fail {
-            Some(_) if self.banner_on_screen() => self.sync(),
+            Some((name, why)) if self.banner_on_screen() => {
+                self.announce(&format!("{name}: {why}"));
+                self.sync();
+            }
             Some((name, why)) => self.show_toast(3, format!("{name}: {why}"), false),
             None => self.show_toast(kind, text, many),
         }
@@ -5427,6 +5458,7 @@ impl App {
     }
 
     fn import_done(&mut self, text: String, list: Vec<StorageEntry>) {
+        self.announce(&text);
         self.import_result = text;
         self.storage_ready(list);
         // New files can change what the FSR 4 source list offers.
@@ -5443,6 +5475,7 @@ impl App {
         }
         self.updating = true;
         self.update_line = "Updating. The app reopens by itself when it is done...".into();
+        self.announce(&self.update_line.clone());
         let writer = self.writer.clone();
         spawn(&self.session, move |s| {
             // The update replaces this program: what was changed has to be on disk first.
@@ -5509,6 +5542,7 @@ impl App {
                 let _ = slint::quit_event_loop();
             }
             Err(e) => {
+                self.announce(&e);
                 self.update_line = e;
                 self.sync();
             }

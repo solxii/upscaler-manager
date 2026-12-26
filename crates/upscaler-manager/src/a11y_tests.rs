@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use i_slint_backend_testing::{AccessibleLiveness, AccessibleRole, ElementHandle, ElementQuery};
 
 use super::app_tests::{app, game};
 use super::*;
@@ -131,6 +131,31 @@ fn focus_moved_by_assistive_technology_moves_the_marker() {
     // A control of a screen that is not shown is ignored.
     a.focused(ids::HERO_MAIN);
     assert_eq!(a.focus, ids::SET_BACK);
+}
+
+#[test]
+fn what_appears_by_itself_is_announced() {
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.toast(1, "Saved.");
+    let said = ElementHandle::find_by_accessible_label(&ui, "Saved.");
+    let announcer: Vec<_> = said
+        .filter(|e| e.accessible_live_region() == Some(AccessibleLiveness::Polite))
+        .collect();
+    assert_eq!(announcer.len(), 1, "one place speaks");
+    assert_eq!(announcer[0].accessible_label().as_deref(), Some("Saved."));
+    // The same words again are said again.
+    a.toast(1, "Saved.");
+    assert_ne!(announcer[0].accessible_label().as_deref(), Some("Saved."));
+
+    a.note_game("a", 2, "Start it once first.".into());
+    assert_eq!(ui.get_announcement(), "Start it once first.");
+
+    a.busy.insert("a".into(), "Installing".into());
+    let before = ui.get_announcement();
+    a.op_progress("a", "Downloading 40%".into(), Some(40.0), true);
+    assert_eq!(ui.get_announcement(), before, "each percent is not said");
+    a.import_done("Added one file.".into(), Vec::new());
+    assert_eq!(ui.get_announcement(), "Added one file.");
 }
 
 #[test]
