@@ -1,0 +1,147 @@
+// Upscaler Manager - GPL-3.0-or-later. See repository LICENSE.
+//! What screen readers and other assistive technology are given.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+
+use super::app_tests::{app, game};
+use super::*;
+
+/// Home in each view, a game's page and every Settings section, one after the other.
+fn each_screen(mut look: impl FnMut(&str, &AppWindow)) {
+    let games = vec![game("a", None), game("b", None)];
+    let (ui, mut a) = app(games, AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    for (name, view) in [
+        ("gallery", View::Gallery),
+        ("grid", View::Grid),
+        ("list", View::List),
+    ] {
+        a.set_view(view);
+        look(name, &ui);
+    }
+    a.open_game(0);
+    look("game", &ui);
+    a.command(Command::Back);
+    a.command(Command::OpenSettings);
+    for name in ["general", "optiscaler", "network", "about"] {
+        look(name, &ui);
+        a.command(Command::NextSection);
+    }
+}
+
+fn of_role(ui: &AppWindow, role: AccessibleRole) -> Vec<ElementHandle> {
+    ElementQuery::from_root(ui)
+        .match_descendants()
+        .match_accessible_role(role)
+        .find_all()
+}
+
+const CONTROLS: [AccessibleRole; 4] = [
+    AccessibleRole::Button,
+    AccessibleRole::Checkbox,
+    AccessibleRole::Switch,
+    AccessibleRole::Tab,
+];
+
+#[test]
+fn every_control_has_a_name_and_its_words_are_not_said_twice() {
+    each_screen(|screen, ui| {
+        for role in CONTROLS {
+            for control in of_role(ui, role) {
+                let name = control.accessible_label().unwrap_or_default();
+                assert!(!name.is_empty(), "{screen}: a nameless {role:?}");
+                // The words inside a control are part of its name, not things of their own.
+                let inside = control
+                    .query_descendants()
+                    .match_accessible_role(AccessibleRole::Text)
+                    .find_all();
+                let inside: Vec<_> = inside.iter().map(|t| t.accessible_label()).collect();
+                assert!(inside.is_empty(), "{screen}: {name} also reads {inside:?}");
+            }
+        }
+    });
+}
+
+#[test]
+fn switches_and_tabs_say_their_state() {
+    each_screen(|screen, ui| {
+        for s in of_role(ui, AccessibleRole::Switch) {
+            let name = s.accessible_label().unwrap_or_default();
+            assert!(s.accessible_checked().is_some(), "{screen}: {name}");
+            assert!(
+                !name.ends_with(": on") && !name.ends_with(": off"),
+                "{name}"
+            );
+        }
+        let tabs = of_role(ui, AccessibleRole::Tab);
+        if screen != "game" {
+            assert!(
+                tabs.iter()
+                    .any(|t| t.accessible_item_selected() == Some(true)),
+                "{screen}: no tab says it is the current one"
+            );
+        }
+    });
+}
+
+#[test]
+fn the_default_action_is_a_press_and_a_disabled_control_takes_none() {
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    a.command(Command::OpenSettings);
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let seen = pressed.clone();
+    ui.global::<Nav>()
+        .on_activate(move |id| seen.borrow_mut().push(id));
+    let mut some_disabled = false;
+    for b in of_role(&ui, AccessibleRole::Button) {
+        let before = pressed.borrow().len();
+        b.invoke_accessible_default_action();
+        let did = pressed.borrow().len() > before;
+        let enabled = b.accessible_enabled() != Some(false);
+        some_disabled |= !enabled;
+        assert!(enabled || !did, "{:?}", b.accessible_label());
+    }
+    assert!(!pressed.borrow().is_empty());
+    let _ = some_disabled;
+}
+
+#[test]
+fn nothing_behind_a_dialog_is_pressed() {
+    let (_ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    a.welcome = true;
+    a.click(ids::HERO_CUSTOMISE);
+    assert!(a.screen == Screen::Home);
+    a.welcome = false;
+    a.click(ids::HERO_CUSTOMISE);
+    assert!(a.screen == Screen::Game);
+}
+
+#[test]
+fn focus_moved_by_assistive_technology_moves_the_marker() {
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 800));
+    a.command(Command::OpenSettings);
+    a.focused(ids::SET_BACK);
+    assert_eq!(a.focus, ids::SET_BACK);
+    assert_eq!(ui.global::<Nav>().get_focus_id(), ids::SET_BACK);
+    // A control of a screen that is not shown is ignored.
+    a.focused(ids::HERO_MAIN);
+    assert_eq!(a.focus, ids::SET_BACK);
+}
+
+#[test]
+fn progress_is_a_number_and_text_fields_have_a_name() {
+    each_screen(|screen, ui| {
+        for field in of_role(ui, AccessibleRole::TextInput) {
+            let name = field.accessible_label().unwrap_or_default();
+            assert!(!name.is_empty(), "{screen}: a nameless field");
+        }
+        for bar in of_role(ui, AccessibleRole::ProgressIndicator) {
+            assert_eq!(bar.accessible_value_maximum(), Some(100.0), "{screen}");
+        }
+    });
+}

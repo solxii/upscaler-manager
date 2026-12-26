@@ -29,6 +29,7 @@ export component SetupRow inherits NavItem {
         padding-right: Theme.space-4;
         spacing: Theme.space-4;
         Text {
+            accessible-role: none;
             width: Theme.s(150px);
             text: root.title;
             font-family: Theme.sans;
@@ -50,6 +51,7 @@ export component SetupRow inherits NavItem {
                 y: (parent.height - self.height) / 2;
             }
             Text {
+                accessible-role: none;
                 text: root.value;
                 font-family: root.mono-value ? Theme.mono : Theme.sans;
                 font-weight: 600;
@@ -60,6 +62,7 @@ export component SetupRow inherits NavItem {
             }
         }
         Text {
+            accessible-role: none;
             text: root.trailing;
             font-family: Theme.sans;
             font-size: Theme.text-m;
@@ -148,6 +151,7 @@ export component Choices inherits VerticalLayout {
                     label: v.chan + " " + v.name + ", " + v.date + (v.note != "" ? ", " + v.note : "");
                     picked: v.picked;
                     Text {
+                        accessible-role: none;
                         width: Theme.s(78px);
                         text: v.chan.to-uppercase();
                         font-family: Theme.mono;
@@ -158,6 +162,7 @@ export component Choices inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                     Text {
+                        accessible-role: none;
                         text: v.name;
                         font-family: Theme.mono;
                         font-size: Theme.text-l;
@@ -165,6 +170,7 @@ export component Choices inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                     Text {
+                        accessible-role: none;
                         horizontal-stretch: 1;
                         text: v.note;
                         font-family: Theme.sans;
@@ -174,6 +180,7 @@ export component Choices inherits VerticalLayout {
                         overflow: elide;
                     }
                     Text {
+                        accessible-role: none;
                         text: v.date;
                         font-family: Theme.sans;
                         font-size: Theme.text-s;
@@ -307,6 +314,7 @@ export component Choices inherits VerticalLayout {
                     picked: s.picked;
                     boxed: root.c.omni-on;
                     Text {
+                        accessible-role: none;
                         horizontal-stretch: 1;
                         text: s.label;
                         font-family: Theme.sans;
@@ -316,6 +324,7 @@ export component Choices inherits VerticalLayout {
                         overflow: elide;
                     }
                     Text {
+                        accessible-role: none;
                         text: s.sub;
                         font-family: Theme.mono;
                         font-size: Theme.text-s;
@@ -342,6 +351,7 @@ export component Choices inherits VerticalLayout {
                     padding-right: Theme.space-3;
                     spacing: Theme.space-3;
                     Text {
+                        accessible-role: none;
                         text: "Several builds, switchable in-game";
                         font-family: Theme.sans;
                         font-size: Theme.text-l;
@@ -350,6 +360,7 @@ export component Choices inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                     Text {
+                        accessible-role: none;
                         text: "experimental";
                         font-family: Theme.mono;
                         font-size: Theme.text-s;
@@ -424,6 +435,7 @@ export component Choices inherits VerticalLayout {
             padding-right: Theme.space-4;
             spacing: Theme.space-3;
             Text {
+                accessible-role: none;
                 text: "Advanced";
                 font-family: Theme.sans;
                 font-weight: 600;
@@ -432,6 +444,7 @@ export component Choices inherits VerticalLayout {
                 vertical-alignment: center;
             }
             Text {
+                accessible-role: none;
                 horizontal-stretch: 1;
                 text: root.c.adv-summary;
                 font-family: Theme.sans;
@@ -441,6 +454,7 @@ export component Choices inherits VerticalLayout {
                 overflow: elide;
             }
             Text {
+                accessible-role: none;
                 text: root.c.adv-open ? "Hide \u{25B4}" : "Show \u{25BE}";
                 font-family: Theme.sans;
                 font-size: Theme.text-m;
@@ -465,6 +479,7 @@ export component Choices inherits VerticalLayout {
                 padding-right: Theme.space-4;
                 spacing: Theme.space-4;
                 Text {
+                    accessible-role: none;
                     width: Theme.s(150px);
                     text: r.group;
                     font-family: Theme.sans;
@@ -477,6 +492,7 @@ export component Choices inherits VerticalLayout {
                     horizontal-stretch: 1;
                     spacing: 0px;
                     Text {
+                        accessible-role: none;
                         horizontal-stretch: 1;
                         text: r.label + ":";
                         font-family: Theme.sans;
@@ -486,6 +502,7 @@ export component Choices inherits VerticalLayout {
                         overflow: elide;
                     }
                     Text {
+                        accessible-role: none;
                         text: " " + r.value;
                         font-family: Theme.sans;
                         font-weight: 600;

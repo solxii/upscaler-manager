@@ -20,6 +20,7 @@ component TileBadge inherits Rectangle {
     width: min(one.preferred-width + 14px, root.limit);
     height: lines.preferred-height;
     one := Text {
+        accessible-role: none;
         visible: false;
         text: root.text;
         font-family: Theme.sans;
@@ -32,6 +33,7 @@ component TileBadge inherits Rectangle {
         padding-left: 7px;
         padding-right: 7px;
         Text {
+            accessible-role: none;
             text: root.text;
             wrap: word-wrap;
             font-family: Theme.sans;
@@ -183,6 +185,8 @@ export component Gallery inherits Rectangle {
                         vertical-alignment: center;
                     }
                     if root.update-ready: Badge {
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text: "Update available";
                         kind: 2;
                         font: Theme.text-m;
@@ -205,6 +209,8 @@ export component Gallery inherits Rectangle {
                     spacing: Theme.space-2;
                     alignment: start;
                     for tg in root.tags: Tag {
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text: tg.text;
                         kind: tg.kind;
                     }
@@ -251,6 +257,7 @@ export component Gallery inherits Rectangle {
                             HorizontalLayout {
                                 alignment: center;
                                 Text {
+                                    accessible-role: none;
                                     text: "Customise";
                                     font-family: Theme.sans;
                                     font-weight: 600;
@@ -485,6 +492,8 @@ export component Gallery inherits Rectangle {
                         }
                         }
                         Text {
+                            // The tile's own name says it.
+                            accessible-role: none;
                             y: root.lead + root.tile-h + 8px;
                             width: parent.width;
                             text: g.name;

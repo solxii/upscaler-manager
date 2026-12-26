@@ -19,12 +19,14 @@ component SectionTab inherits NavItem {
         easing: cubic-bezier(0.2, 0, 0, 1);
     }
     label: count != "" ? text + ", " + count + " waiting" : text;
-    checkable: true;
-    checked: active;
+    accessible-role: tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: active;
     row := HorizontalLayout {
         alignment: center;
         spacing: Theme.space-2;
         Text {
+            accessible-role: none;
             text: root.text;
             font-family: Theme.sans;
             font-weight: root.active ? 600 : 400;
@@ -39,6 +41,7 @@ component SectionTab inherits NavItem {
             border-radius: Theme.radius;
             background: Theme.rust;
             cnt := Text {
+                accessible-role: none;
                 text: root.count;
                 font-family: Theme.sans;
                 font-weight: 600;
@@ -61,9 +64,11 @@ component ViewTab inherits NavItem {
         easing: cubic-bezier(0.2, 0, 0, 1);
     }
     label: text + " view";
-    checkable: true;
-    checked: active;
+    accessible-role: tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: active;
     t := Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-weight: root.active ? 600 : 400;
@@ -183,6 +188,8 @@ export component TopBar inherits Rectangle {
         Rectangle {
             horizontal-stretch: 0;
             width: secrow.preferred-width;
+            accessible-role: tab-list;
+            accessible-label: "Sections";
             property <bool> any: root.section == 0 || root.section == 4;
             property <length> px: root.section == 4 ? sec-rec.x : sec-lib.x;
             property <length> pw: root.section == 4 ? sec-rec.width : sec-lib.width;
@@ -297,6 +304,7 @@ export component TopBar inherits Rectangle {
                     }
                 }
                 Text {
+                    accessible-role: none;
                     text: root.device.name;
                     font-family: Theme.sans;
                     font-size: Theme.text-l;
@@ -304,6 +312,7 @@ export component TopBar inherits Rectangle {
                     vertical-alignment: center;
                 }
                 if root.wide: Text {
+                    accessible-role: none;
                     text: root.device.gpu;
                     font-family: Theme.mono;
                     font-size: Theme.text-s;
@@ -350,6 +359,7 @@ component HintItem inherits HorizontalLayout {
         y: (parent.height - self.height) / 2;
     }
     Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-size: Theme.text-l;
@@ -367,6 +377,7 @@ component KeyItem inherits HorizontalLayout {
         y: (parent.height - self.height) / 2;
     }
     if root.text != "": Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-size: Theme.text-l;
@@ -438,6 +449,7 @@ component GlyphItem inherits HorizontalLayout {
         y: (parent.height - self.height) / 2;
     }
     if root.labelled: Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-size: Theme.text-l;
@@ -494,7 +506,7 @@ export component Footer inherits Rectangle {
     height: Theme.s(48px);
     background: Theme.panel;
     accessible-role: text;
-    accessible-label: Nav.pad ? "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings." : "Games found";
+    accessible-label: Nav.pad ? "Controller buttons: A open, X quick install, Y play, B back, View changes the view, Menu opens settings. Keys: V changes the view, S opens settings." : "Keys: V changes the view, S opens settings.";
     Rectangle {
         y: 0;
         height: 1px;

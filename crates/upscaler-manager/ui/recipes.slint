@@ -67,6 +67,7 @@ export component RecipesPage inherits Rectangle {
                     HorizontalLayout {
                         spacing: Theme.space-2;
                         Text {
+                            accessible-role: none;
                             text: c.name;
                             font-family: Theme.sans;
                             font-weight: 600;
@@ -85,6 +86,7 @@ export component RecipesPage inherits Rectangle {
                         }
                     }
                     Text {
+                        accessible-role: none;
                         text: c.line;
                         wrap: word-wrap;
                         font-family: Theme.sans;

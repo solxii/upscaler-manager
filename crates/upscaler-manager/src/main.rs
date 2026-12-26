@@ -172,6 +172,9 @@ fn wire(ui: &AppWindow) {
     nav.on_activate(|id| {
         app::with_app(|a| a.click(id));
     });
+    nav.on_focused(|id| {
+        app::with_app(|a| a.focused(id));
+    });
     nav.on_dismiss(|| {
         app::with_app(|a| a.dismiss());
     });

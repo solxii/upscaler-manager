@@ -23,6 +23,8 @@ slint = { version = "1.19", default-features = false, features = [
     "backend-winit",
     "renderer-femtovg",
     "renderer-software",
+    # The accessibility tree (AT-SPI on Linux, UI Automation on Windows).
+    "accessibility",
     # Only to hear when the window gains or loses the focus.
     "unstable-winit-030",
 ] }

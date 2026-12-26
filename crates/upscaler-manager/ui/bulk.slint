@@ -34,6 +34,7 @@ export component BulkDialog inherits DialogShell {
                     padding-right: 14px;
                     spacing: Theme.space-2;
                     Text {
+                        accessible-role: none;
                         horizontal-stretch: 1;
                         text: g.name;
                         font-family: Theme.sans;
@@ -43,6 +44,7 @@ export component BulkDialog inherits DialogShell {
                         overflow: elide;
                     }
                     if g.note != "": Text {
+                        accessible-role: none;
                         text: g.note;
                         font-family: Theme.sans;
                         font-size: Theme.text-s;
@@ -50,6 +52,7 @@ export component BulkDialog inherits DialogShell {
                         vertical-alignment: center;
                     }
                     if g.recipe != "": Text {
+                        accessible-role: none;
                         text: g.recipe;
                         font-family: Theme.sans;
                         font-size: Theme.text-s;
@@ -57,6 +60,8 @@ export component BulkDialog inherits DialogShell {
                         vertical-alignment: center;
                     }
                     Tag {
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text: g.kind;
                         kind: g.kind-tone;
                         upper: true;
@@ -110,6 +115,7 @@ export component BulkDialog inherits DialogShell {
                             label: r.label;
                             picked: r.on;
                             Text {
+                                accessible-role: none;
                                 horizontal-stretch: 1;
                                 text: r.label;
                                 font-family: Theme.sans;

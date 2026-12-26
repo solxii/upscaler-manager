@@ -276,6 +276,7 @@ export component ListView inherits Rectangle {
                                     nav-id: 2000 + i * 4;
                                     label: "Select " + g.name;
                                     group: 3;
+                                    accessible-role: checkbox;
                                     checkable: true;
                                     checked: g.checked;
                                     x: 0;
@@ -300,7 +301,8 @@ export component ListView inherits Rectangle {
                             }
                             NavItem {
                                 nav-id: 2001 + i * 4;
-                                label: "Open " + g.name;
+                                label: g.name + ", open";
+                                description: g.store + ". " + g.badge;
                                 group: 3;
                                 horizontal-stretch: 1;
                                 min-width: root.w-name;
@@ -323,6 +325,7 @@ export component ListView inherits Rectangle {
                                     VerticalLayout {
                                         alignment: center;
                                         Text {
+                                            accessible-role: none;
                                             text: g.name;
                                             font-family: Theme.sans;
                                             font-weight: 600;
@@ -332,6 +335,7 @@ export component ListView inherits Rectangle {
                                             overflow: elide;
                                         }
                                         if root.compact: Text {
+                                            accessible-role: none;
                                             text: g.store + " \u{00B7} " + g.has;
                                             font-family: Theme.sans;
                                             font-size: Theme.text-s;
@@ -371,6 +375,8 @@ export component ListView inherits Rectangle {
                                 min-width: root.w-status;
                                 max-width: root.w-status;
                                 Badge {
+                                    accessible-role: text;
+                                    accessible-label: self.text;
                                     x: 14px;
                                     y: (parent.height - self.height) / 2;
                                     text: g.badge;
@@ -404,6 +410,7 @@ export component ListView inherits Rectangle {
                                         ring-gap: -self.ring-width;
                                         background: self.hovered ? Theme.surface-2 : transparent;
                                         at := Text {
+                                            accessible-role: none;
                                             text: g.action;
                                             font-family: Theme.sans;
                                             font-size: Theme.text-m;

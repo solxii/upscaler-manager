@@ -62,7 +62,7 @@ export component GamePage inherits Rectangle {
                         text: "\u{2039} Library";
                         kind: 2;
                         group: 4;
-                        label: "Back to the library";
+                        label: "Library, go back";
                     }
                 }
                 Cover {
@@ -100,6 +100,8 @@ export component GamePage inherits Rectangle {
                         spacing: Theme.space-2;
                         alignment: start;
                         for tg in root.tags: Tag {
+                            accessible-role: text;
+                            accessible-label: self.text;
                             text: tg.text;
                             kind: tg.kind;
                             font: Theme.text-s;
@@ -308,6 +310,7 @@ export component GamePage inherits Rectangle {
                                 background: Theme.muted;
                             }
                             if !c.note: Text {
+                                accessible-role: none;
                                 text: c.ok ? "\u{2713}" : "!";
                                 font-family: Theme.sans;
                                 font-weight: 600;
@@ -316,6 +319,7 @@ export component GamePage inherits Rectangle {
                             }
                         }
                         Text {
+                            accessible-role: none;
                             text: c.text;
                             wrap: word-wrap;
                             font-family: Theme.sans;
@@ -351,6 +355,7 @@ export component GamePage inherits Rectangle {
                     accessible-role: text;
                     accessible-label: band.text;
                     band := Text {
+                        accessible-role: none;
                         x: 12px;
                         y: 10px;
                         width: parent.width - 24px;

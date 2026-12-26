@@ -2084,11 +2084,14 @@ impl App {
         self.pad.window_focus(focused);
     }
 
+    fn dialog_open(&self) -> bool {
+        self.welcome || self.confirm.is_some() || self.results_open || self.bulk.is_some()
+    }
+
     /// A dialog, overlay or menu takes only movement, a press and Back: nothing may act on
     /// the screen behind it. The filter menu also takes L2 and R2, which change what it lists.
     fn reaches(&self, cmd: Command) -> bool {
-        let dialog =
-            self.welcome || self.confirm.is_some() || self.results_open || self.bulk.is_some();
+        let dialog = self.dialog_open();
         let menu = self.menu.as_ref().map(|m| m.kind);
         if !dialog && menu.is_none() {
             return true;
@@ -2178,6 +2181,10 @@ impl App {
         if id != ids::RCP_NAME {
             self.commit_recipe_name();
         }
+        // Assistive technology can press what is behind a dialog, which a pointer cannot.
+        if self.dialog_open() && !self.layout().contains(id) && id != ids::TOAST_CLOSE {
+            return;
+        }
         self.fresh_focus = false;
         self.ring = false;
         // The toast is clicked, never focused: the focus stays where it was.
@@ -2209,6 +2216,15 @@ impl App {
             return;
         }
         self.activate(id);
+    }
+
+    /// Assistive technology moved the keyboard focus to a control. Anything not on the
+    /// screen now (behind a dialog, in a menu that is closing) is ignored.
+    pub fn focused(&mut self, id: Id) {
+        if id != self.focus && self.layout().contains(id) {
+            self.ring = true;
+            self.set_focus(id);
+        }
     }
 
     fn set_focus(&mut self, id: Id) {
@@ -7611,3 +7627,7 @@ mod settings_tests;
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "a11y_tests.rs"]
+mod a11y_tests;

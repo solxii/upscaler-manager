@@ -4,6 +4,9 @@ use slint_build::{CompilerConfiguration, EmbedResourcesKind};
 fn main() {
     // Fonts and icons go into the binary, so it runs from any folder.
     let config = CompilerConfiguration::new().embed_resources(EmbedResourcesKind::EmbedFiles);
+    // Lets tests look at what screen readers are given. Release builds leave it out.
+    let debug = std::env::var("PROFILE").as_deref() != Ok("release");
+    let config = config.with_debug_info(debug);
     slint_build::compile_with_config("ui/app.slint", config).expect("slint compile failed");
     windows_resource();
 }

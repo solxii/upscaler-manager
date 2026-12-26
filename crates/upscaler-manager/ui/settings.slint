@@ -81,7 +81,7 @@ component Choice inherits HorizontalLayout {
         on: c.on;
         checkable: true;
         checked: c.on;
-        label: root.title + ": " + c.label;
+        label: c.label + ", " + root.title;
         font: Theme.text-l;
         pad: 14px;
         border-color: self.lit ? Theme.focus : c.on ? Theme.chosen : Theme.border;
@@ -92,6 +92,8 @@ component Choice inherits HorizontalLayout {
 component DoctorLine inherits HorizontalLayout {
     in property <DoctorRow> r;
     in property <int> group;
+    // The line in one sentence; the row it is in, or itself, is named with it.
+    out property <string> summary: r.title + ". " + (r.state == 0 ? "Fine" : r.state == 1 ? "Note" : r.state == 2 ? "Look" : "Problem") + ". " + r.detail;
     padding: 14px;
     padding-left: Theme.space-4;
     spacing: Theme.space-3;
@@ -104,6 +106,7 @@ component DoctorLine inherits HorizontalLayout {
         border-radius: Theme.radius;
         background: Theme.tag-bg(r.state == 0 ? 1 : r.state == 1 ? 0 : r.state);
         Text {
+            accessible-role: none;
             vertical-alignment: center;
             horizontal-alignment: center;
             text: r.state == 0 ? "Fine" : r.state == 1 ? "Note" : r.state == 2 ? "Look" : "Problem";
@@ -117,6 +120,7 @@ component DoctorLine inherits HorizontalLayout {
         spacing: 3px;
         horizontal-stretch: 1;
         Text {
+            accessible-role: none;
             text: r.title;
             font-family: Theme.sans;
             font-weight: 600;
@@ -125,6 +129,7 @@ component DoctorLine inherits HorizontalLayout {
             overflow: elide;
         }
         Text {
+            accessible-role: none;
             text: r.detail;
             wrap: word-wrap;
             font-family: Theme.sans;
@@ -284,6 +289,7 @@ export component SettingsPage inherits Rectangle {
                     padding-left: Theme.space-4;
                     spacing: 4px;
                     Text {
+                        accessible-role: none;
                         text: t.label;
                         font-family: Theme.sans;
                         font-weight: 600;
@@ -291,6 +297,7 @@ export component SettingsPage inherits Rectangle {
                         color: Theme.text;
                     }
                     Text {
+                        accessible-role: none;
                         text: t.line;
                         wrap: word-wrap;
                         font-family: Theme.sans;
@@ -369,7 +376,7 @@ export component SettingsPage inherits Rectangle {
                                     nav-id: Ids.set-pad;
                                     group: 5;
                                     on: root.pad-on;
-                                    label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                                    label: "Move around with a controller";
                                     y: (parent.height - self.height) / 2;
                                 }
                             }
@@ -463,7 +470,7 @@ export component SettingsPage inherits Rectangle {
                                     on: c.on;
                                     checkable: true;
                                     checked: c.on;
-                                    label: "OptiScaler menu key: " + c.label;
+                                    label: c.label + ", OptiScaler menu key";
                                     font: Theme.text-l;
                                     pad: 14px;
                                     border-color: self.lit ? Theme.focus : c.on ? Theme.chosen : Theme.border;
@@ -581,6 +588,7 @@ export component SettingsPage inherits Rectangle {
                                     VerticalLayout {
                                         spacing: 3px;
                                         Text {
+                                            accessible-role: none;
                                             text: n.host;
                                             font-family: Theme.mono;
                                             font-size: Theme.text-l;
@@ -588,6 +596,7 @@ export component SettingsPage inherits Rectangle {
                                             wrap: word-wrap;
                                         }
                                         Text {
+                                            accessible-role: none;
                                             text: n.purpose;
                                             font-family: Theme.sans;
                                             font-size: Theme.text-l;
@@ -595,6 +604,7 @@ export component SettingsPage inherits Rectangle {
                                             wrap: word-wrap;
                                         }
                                         Text {
+                                            accessible-role: none;
                                             text: n.when;
                                             font-family: Theme.sans;
                                             font-size: Theme.text-m;
@@ -611,13 +621,14 @@ export component SettingsPage inherits Rectangle {
                                             // The row shows the focus (see RowMark), not the switch.
                                             ring-width: 0px;
                                             focus-scale: 1.0;
-                                            label: n.purpose + (n.on ? ": on" : ": off");
+                                            label: n.purpose;
                                             description: n.when;
                                         }
                                     }
                                     if !n.automatic: VerticalLayout {
                                         alignment: center;
                                         Text {
+                                            accessible-role: none;
                                             text: "Only when you press a button";
                                             font-family: Theme.sans;
                                             font-size: Theme.text-m;
@@ -647,7 +658,7 @@ export component SettingsPage inherits Rectangle {
                                 as-row: true;
                                 clickable: false;
                                 accessible-role: text;
-                                label: r.title + ". " + r.detail;
+                                label: line.summary;
                                 height: line.preferred-height;
                                 line := DoctorLine {
                                     r: r;
@@ -655,6 +666,8 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             if r.action != "": DoctorLine {
+                                accessible-role: text;
+                                accessible-label: self.summary;
                                 r: r;
                                 group: 5;
                             }
@@ -741,7 +754,7 @@ export component SettingsPage inherits Rectangle {
                                         on: st.armed;
                                         horizontal-stretch: 0;
                                         y: (parent.height - self.height) / 2;
-                                        label: (st.armed ? "Confirm removing " : "Remove ") + st.label;
+                                        label: (st.armed ? "Press again to remove " : "Remove ") + st.label;
                                     }
                                 }
                                 }
@@ -778,6 +791,7 @@ export component SettingsPage inherits Rectangle {
                             width: dt.preferred-width + 8px;
                             height: Theme.s(28px);
                             dt := Text {
+                                accessible-role: none;
                                 text: "Support the project (optional)";
                                 font-family: Theme.sans;
                                 font-size: Theme.text-l;

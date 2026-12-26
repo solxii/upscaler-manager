@@ -22,6 +22,8 @@ export global Nav {
     in-out property <length> reveal-w;
     in-out property <length> reveal-h;
     callback activate(int);
+    // Assistive technology moved the keyboard focus to a control: the marker follows.
+    callback focused(int);
     // A click on nothing in particular: closes an open menu.
     callback dismiss();
     callback key(string, bool);
@@ -142,14 +144,25 @@ export component NavItem inherits Rectangle {
     accessible-checkable: root.checkable;
     accessible-checked: root.checked;
     accessible-enabled: !root.disabled;
+    // The same as a press, and like a press nothing on a control that takes none. No focus
+    // ring is added or removed.
     accessible-action-default => {
-        root.pressed();
-        Nav.activate(root.nav-id);
+        if !root.disabled && (root.clickable || root.text-entry) {
+            root.pressed();
+            Nav.activate(root.nav-id);
+        }
     }
 
     fs := FocusScope {
         key-pressed(e) => {
             reject
+        }
+        // The app gives a control the keyboard only when it already holds the marker, so
+        // anything else is assistive technology asking for it.
+        changed has-focus => {
+            if self.has-focus && Nav.focus-id != root.nav-id {
+                Nav.focused(root.nav-id);
+            }
         }
     }
     if root.as-row: RowMark {
@@ -295,6 +308,7 @@ export component Pad inherits Rectangle {
     border-radius: size / 2;
     background: tint;
     Text {
+        accessible-role: none;
         text: root.letter;
         font-family: Theme.sans;
         font-weight: 600;
@@ -312,6 +326,7 @@ export component KeyHint inherits Rectangle {
     height: Theme.s(22px);
     width: max(Theme.s(22px), t.preferred-width + 14px);
     t := Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-weight: 600;
@@ -360,6 +375,8 @@ export component Tag inherits Rectangle {
     width: t.preferred-width + 2 * pad-x;
     height: t.preferred-height + 2 * pad-y;
     t := Text {
+        // Said by the control it is in; one that stands alone is given a name there.
+        accessible-role: none;
         text: root.upper ? root.text.to-uppercase() : root.text;
         font-family: Theme.mono;
         font-weight: root.upper ? 600 : 400;
@@ -381,6 +398,8 @@ export component Badge inherits Rectangle {
     width: t.preferred-width + 2 * pad-x;
     height: t.preferred-height + 2 * pad-y;
     t := Text {
+        // Said by the control it is in; one that stands alone is given a name there.
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-weight: 600;
@@ -421,12 +440,14 @@ export component Cover inherits Rectangle {
         easing: cubic-bezier(0.2, 0, 0, 1);
     }
     if root.has-source: Image {
+        accessible-role: none;
         width: parent.width;
         height: parent.height;
         source: root.source;
         image-fit: cover;
     }
     if !root.has-source: Text {
+        accessible-role: none;
         x: root.pad;
         y: root.height - self.height - root.pad;
         width: root.width - 2 * root.pad;
@@ -546,6 +567,7 @@ export component Btn inherits NavItem {
         : kind == 2 ? transparent : Theme.surface;
     label: text;
     t := Text {
+        accessible-role: none;
         text: root.text;
         font-family: Theme.sans;
         font-weight: !root.disabled && (root.kind == 1 || root.on) ? 600 : 400;
@@ -584,7 +606,9 @@ export component OpBar inherits Rectangle {
     opacity: self.shown;
     accessible-role: progress-indicator;
     accessible-label: "Progress";
-    accessible-value: root.progress >= 0 ? Math.round(root.progress * 100) + "%" : "Working";
+    accessible-value: root.progress >= 0 ? Math.round(root.progress * 100) : "Working";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
     if root.progress >= 0: Rectangle {
         x: 0;
         width: parent.width * clamp(root.progress, 0, 1);
@@ -711,6 +735,7 @@ export component SplitButton inherits Rectangle {
                 }
             }
             Text {
+                accessible-role: none;
                 text: root.text;
                 font-family: Theme.sans;
                 font-weight: 600;
@@ -961,6 +986,7 @@ export component ActionMenu inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         Text {
+                            accessible-role: none;
                             text: it.label;
                             font-family: Theme.sans;
                             font-weight: 600;
@@ -969,6 +995,7 @@ export component ActionMenu inherits Rectangle {
                             overflow: elide;
                         }
                         Text {
+                            accessible-role: none;
                             text: it.hint;
                             font-family: Theme.sans;
                             font-size: Theme.text-s;
@@ -1001,6 +1028,11 @@ export component SearchField inherits NavItem {
     }
     accessible-role: text-input;
     accessible-value: ti.text;
+    accessible-placeholder-text: root.placeholder;
+    accessible-action-set-value(value) => {
+        root.text = value;
+        Nav.search-edited(value);
+    }
     changed typing => {
         if root.typing {
             ti.focus();
@@ -1177,6 +1209,7 @@ export component DialogShell inherits Rectangle {
         border-radius: Theme.radius;
         accessible-role: groupbox;
         accessible-label: root.label;
+        accessible-description: root.summary;
         col := VerticalLayout {
             x: 0;
             y: 0;

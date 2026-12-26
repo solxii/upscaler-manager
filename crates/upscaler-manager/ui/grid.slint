@@ -217,6 +217,8 @@ export component Grid inherits Rectangle {
                     spacing: 6px;
                     alignment: start;
                     for tg in root.tags: Tag {
+                        accessible-role: text;
+                        accessible-label: self.text;
                         text: tg.text;
                         kind: tg.kind;
                         font: Theme.text-s;
@@ -252,6 +254,7 @@ export component Grid inherits Rectangle {
                             padding-left: Theme.space-3;
                             padding-right: Theme.space-3;
                             Text {
+                                accessible-role: none;
                                 text: r.value;
                                 font-family: Theme.sans;
                                 font-size: Theme.text-l;
@@ -279,6 +282,7 @@ export component Grid inherits Rectangle {
                             y: 3px;
                         }
                         Text {
+                            accessible-role: none;
                             text: root.doctor-line;
                             font-family: Theme.sans;
                             font-size: Theme.text-m;
@@ -286,6 +290,7 @@ export component Grid inherits Rectangle {
                         }
                     }
                     Text {
+                        accessible-role: none;
                         text: root.driver-line;
                         wrap: word-wrap;
                         font-family: Theme.sans;
@@ -347,6 +352,7 @@ export component Grid inherits Rectangle {
                         width: t.preferred-width + 8px;
                         height: Theme.s(26px);
                         t := Text {
+                            accessible-role: none;
                             text: "Customise";
                             font-family: Theme.sans;
                             font-size: Theme.text-m;

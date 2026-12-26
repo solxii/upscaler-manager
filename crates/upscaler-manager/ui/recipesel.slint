@@ -44,9 +44,15 @@ export component RecipeSelector inherits PopAnchor {
             alignment: center;
             if !root.inline: HorizontalLayout {
                 spacing: Theme.space-3;
-                MonoLabel {
+                // Not a MonoLabel: an inherited Text cannot be taken out of the tree.
+                Text {
+                    accessible-role: none;
                     horizontal-stretch: 1;
-                    raw: root.title;
+                    text: root.title.to-uppercase();
+                    font-family: Theme.mono;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                    color: Theme.muted;
                     font-size: Theme.text-xs;
                     overflow: elide;
                 }
@@ -62,6 +68,7 @@ export component RecipeSelector inherits PopAnchor {
             HorizontalLayout {
                 spacing: Theme.space-3;
                 if root.inline: Text {
+                    accessible-role: none;
                     width: Theme.s(150px);
                     text: root.title;
                     font-family: Theme.sans;
@@ -70,6 +77,7 @@ export component RecipeSelector inherits PopAnchor {
                     vertical-alignment: center;
                 }
                 Text {
+                    accessible-role: none;
                     horizontal-stretch: root.inline ? 0 : 1;
                     text: root.d.name;
                     font-family: Theme.sans;
@@ -94,6 +102,7 @@ export component RecipeSelector inherits PopAnchor {
                     horizontal-stretch: 1;
                 }
                 Text {
+                    accessible-role: none;
                     text: Pop.open && Pop.owner == root.nav-id ? "Close \u{25B4}" : "Change \u{25BE}";
                     font-family: Theme.sans;
                     font-size: Theme.text-m;
@@ -102,6 +111,7 @@ export component RecipeSelector inherits PopAnchor {
                 }
             }
             if !root.inline && root.d.line != "": Text {
+                accessible-role: none;
                 text: root.d.line;
                 wrap: word-wrap;
                 font-family: Theme.sans;

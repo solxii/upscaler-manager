@@ -58,7 +58,7 @@ component Picks inherits VerticalLayout {
             on: self.c.on;
             checkable: true;
             checked: self.c.on;
-            label: root.question + ": " + self.c.label;
+            label: self.c.label + ", " + root.question;
             font: Theme.text-l;
             border-color: self.lit ? Theme.focus : self.c.on ? Theme.chosen : Theme.border;
         }
@@ -150,7 +150,7 @@ export component Welcome inherits DialogShell {
                             nav-id: Ids.welcome-pad;
                             group: 14;
                             on: root.pad-on;
-                            label: "Move around with a controller" + (root.pad-on ? ": on" : ": off");
+                            label: "Move around with a controller";
                             y: (parent.height - self.height) / 2;
                         }
                     }
@@ -209,6 +209,7 @@ export component Welcome inherits DialogShell {
                         accessible-role: text;
                         accessible-label: l.label + ": " + l.value;
                         Text {
+                            accessible-role: none;
                             text: l.label;
                             width: (root.room - 24px) / 2;
                             wrap: word-wrap;
@@ -217,6 +218,7 @@ export component Welcome inherits DialogShell {
                             color: Theme.muted;
                         }
                         Text {
+                            accessible-role: none;
                             text: l.value;
                             wrap: word-wrap;
                             font-family: Theme.sans;
