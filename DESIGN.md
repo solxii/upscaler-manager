@@ -76,11 +76,11 @@ always visible on the focused control: on a handheld it is the only cursor.
 | --- | --- | --- |
 | The primary button is rust (orange) | Cobalt | The approved mockups; the maintainer's decision. |
 | The focus line is cream in the dark theme and near-black in the light one, with a soft glow | A cobalt ring | It stands out on cover art from across a room, and never reads as a link or a selection. |
+| Secondary buttons have a neutral outline and text | Cobalt outline and text | Blue stays for links, so the primary button stands out. |
 | Body text is 14px by default, with a larger setting | 17px | Small handheld screens. |
 | A focused cover or button has an 8px radius | 4px everywhere | The focused control stands apart by shape too. |
 | A soft glow lifts a focused cover or button, and a shadow sits under the notice that floats over the page | No shadows | What is raised reads as raised over cover art and busy pages. |
 | One gradient: a fade at the bottom of the grid's side panel while more is below | No gradients | It shows that the panel scrolls. |
-
 
 ## Writing
 

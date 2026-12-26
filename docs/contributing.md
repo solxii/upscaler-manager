@@ -1,7 +1,6 @@
 # Contributing
 
-The app is a Cargo workspace:
-
+The app is a Cargo workspace of three crates and one C++ DLL.
 [SPEC.md](SPEC.md) says what the app does, what is in scope and how it is built. Read
 [ACCESSIBILITY.md](ACCESSIBILITY.md) before you change the interface.
 

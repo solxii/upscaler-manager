@@ -5,7 +5,7 @@
 # Upscaler Manager
 
 <p align="center">
-  A <a href="https://solxii.github.io">SOLXII</a> project · <em>Parva sed diuturna</em> · <a href="https://solxii.github.io">Website</a>
+  A <a href="https://solxii.github.io">SOLXII</a> project · <em>Parva sed diuturna</em>
 </p>
 <p align="center">
   <a href="https://ko-fi.com/B2W426SLFP"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a>
