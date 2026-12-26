@@ -800,13 +800,43 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 Section {
-                    title: "Upscaler Manager";
+                    title: "About";
+                    // The app's own name first and largest; the maker's mark under it.
                     Text {
-                        text: "Version " + root.version + ", by SOLXII. Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects you switch on under Network, where every connection is listed.";
+                        text: "Upscaler Manager";
+                        font-family: Theme.sans;
+                        font-weight: 600;
+                        font-size: Theme.title-m;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Version " + root.version + ". Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects, each with its own switch under Network, where every connection is listed.";
                         wrap: word-wrap;
                         font-family: Theme.sans;
                         font-size: Theme.text-l;
                         color: Theme.text-2;
+                    }
+                    // Padding and spacing keep at least a wheel's width clear round the mark.
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: Theme.s(12px);
+                        padding-top: Theme.s(8px);
+                        padding-bottom: Theme.s(8px);
+                        Image {
+                            accessible-role: none;
+                            source: Theme.dark ? @image-url("../assets/solxii-mark-dark.svg") : @image-url("../assets/solxii-mark-light.svg");
+                            height: max(24px, Theme.s(28px));
+                            width: self.height * 160 / 77;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: "A SOLXII project";
+                            font-family: Theme.sans;
+                            font-size: Theme.text-m;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                        }
                     }
                     HorizontalLayout {
                         alignment: start;

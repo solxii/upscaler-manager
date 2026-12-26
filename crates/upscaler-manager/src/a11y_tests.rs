@@ -316,3 +316,26 @@ fn the_colour_pairs_in_use_have_enough_contrast() {
         need("chevron", t.get_faint(), &[panel, surface], 3.0);
     }
 }
+
+#[test]
+fn about_names_the_app_first_and_words_the_sources_for_everyone() {
+    let (ui, mut a) = app(vec![game("a", None)], AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 2000));
+    a.command(Command::OpenSettings);
+    for _ in 0..3 {
+        a.command(Command::NextSection);
+    }
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+    let top = |label: &str| {
+        ElementHandle::find_by_accessible_label(&ui, label)
+            .map(|e| e.absolute_position().y)
+            .next()
+            .unwrap_or_else(|| panic!("no {label:?}"))
+    };
+    assert!(top("Upscaler Manager") < top("A SOLXII project"));
+    let about = format!(
+        "Version {}. Free software under GPL-3.0-or-later. No accounts, no telemetry. AMD driver files are optional and never downloaded. Community FSR 4 builds come from third-party projects, each with its own switch under Network, where every connection is listed.",
+        ui.get_version()
+    );
+    top(&about);
+}
