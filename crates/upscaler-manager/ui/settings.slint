@@ -196,6 +196,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> import-result;
     in property <bool> can-browse;
     in-out property <string> import-path;
+    in property <bool> animations-on;
     in property <[FolderItem]> game-folders;
     in-out property <string> folder-path;
     in property <bool> scanning;
@@ -336,6 +337,42 @@ export component SettingsPage inherits Rectangle {
                             Choice {
                                 title: "Text size";
                                 choices: root.text-sizes;
+                            }
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                            HorizontalLayout {
+                                padding: 14px;
+                                padding-left: Theme.space-4;
+                                spacing: Theme.space-4;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 3px;
+                                    Text {
+                                        accessible-role: none;
+                                        text: "Animations";
+                                        font-family: Theme.sans;
+                                        font-size: Theme.text-xl;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        accessible-role: none;
+                                        text: "Movement when screens, menus and focus change.";
+                                        wrap: word-wrap;
+                                        font-family: Theme.sans;
+                                        font-size: Theme.text-m;
+                                        color: Theme.muted;
+                                    }
+                                }
+                                Switch {
+                                    nav-id: Ids.set-animations;
+                                    group: 5;
+                                    on: root.animations-on;
+                                    label: "Animations";
+                                    accessible-description: "Movement when screens, menus and focus change.";
+                                    y: (parent.height - self.height) / 2;
+                                }
                             }
                         }
                     }

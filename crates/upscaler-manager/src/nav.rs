@@ -102,6 +102,8 @@ pub mod ids {
     pub const SET_WELCOME: Id = 624;
     pub const SET_UNUSED: Id = 625;
     pub const SET_PAD: Id = 630;
+    /// The Animations switch.
+    pub const SET_ANIMATIONS: Id = 632;
     /// The games block: scan again, the folder path, Browse, Add.
     pub const SET_SCAN: Id = 626;
     pub const SET_FOLDER_PATH: Id = 627;
@@ -518,6 +520,7 @@ mod tests {
             ("SET_UPDATE_APPLY", ids::SET_UPDATE_APPLY),
             ("SET_LOGS", ids::SET_LOGS),
             ("SET_PAD", ids::SET_PAD),
+            ("SET_ANIMATIONS", ids::SET_ANIMATIONS),
             ("SET_WELCOME", ids::SET_WELCOME),
             ("SET_TAB", ids::SET_TAB),
             ("SET_CHECK", ids::SET_CHECK),

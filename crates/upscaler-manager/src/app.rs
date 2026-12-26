@@ -235,6 +235,7 @@ const IMPORT_NOTE: &str = "Files the app cannot download for you: your own FSR 4
 enum Change {
     Theme(&'static str),
     TextSize(&'static str),
+    Animations(bool),
     /// A network switch, by the config field's JSON name.
     Net(&'static str, bool),
     Pad(bool),
@@ -293,6 +294,7 @@ impl Change {
                 }
             }
             Change::Pad(on) => c.gamepad_navigation = *on,
+            Change::Animations(on) => c.animations_enabled = *on,
             Change::OverlayKey(k) => c.menu_shortcut_key = k.clone(),
             Change::Recipes(list, d) => {
                 c.recipes = list.clone();
@@ -5030,6 +5032,10 @@ impl App {
                     }
                 }
             }
+            ids::SET_ANIMATIONS => {
+                self.change(Change::Animations(!self.cfg.animations_enabled));
+                self.apply_look();
+            }
             ids::SET_PAD => self.change(Change::Pad(!self.cfg.gamepad_navigation)),
             x if x == ids::SET_KEY + OTHER_KEY as Id => {
                 self.key_capture = true;
@@ -5687,7 +5693,7 @@ impl App {
             t.set_mode(self.theme_index() as i32);
             t.set_user_scale(TEXT_SIZES[self.text_size_index()].2);
             ui.global::<Motion>()
-                .set_reduce(!self.cfg.animations_enabled);
+                .set_app_reduce(!self.cfg.animations_enabled);
         }
     }
 
@@ -6834,6 +6840,7 @@ impl App {
             .into(),
         );
         ui.set_pad_on(self.cfg.gamepad_navigation);
+        ui.set_animations_on(self.cfg.animations_enabled);
         ui.set_welcome(self.welcome);
         // Left as it was while the dialog fades out.
         if self.welcome {

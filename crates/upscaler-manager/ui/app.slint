@@ -154,6 +154,7 @@ export component AppWindow inherits Window {
     in property <string> update-channel-note;
     in property <string> update-apply-label;
     in property <bool> pad-on;
+    in property <bool> animations-on;
     in property <[ChoiceItem]> overlay-keys;
     in-out property <string> recipe-name;
     in property <RecipesData> recipes;
@@ -198,7 +199,16 @@ export component AppWindow inherits Window {
     init => {
         Theme.system-dark = self.sys-dark;
         Theme.system-scale = self.default-font-size > 0px ? self.default-font-size / 14px : 1.0;
+        // Slint does not say whether the system asks for reduced motion, but then an
+        // animated value is at its end at once.
+        self.motion-probe = 1;
+        Motion.system-reduce = self.motion-probe == 1;
         keys.focus();
+    }
+
+    property <float> motion-probe: 0;
+    animate motion-probe {
+        duration: 1s;
     }
 
     // Not drawn: a screen reader says its text whenever it changes.
@@ -420,6 +430,7 @@ export component AppWindow inherits Window {
                         update-channels: root.update-channels;
                         update-channel-note: root.update-channel-note;
                         update-apply-label: root.update-apply-label;
+                        animations-on: root.animations-on;
                         pad-on: root.pad-on;
                         overlay-keys: root.overlay-keys;
                         unused-label: root.unused-label;

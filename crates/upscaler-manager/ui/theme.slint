@@ -18,7 +18,12 @@ import "../fonts/IBMPlexMono-SemiBold.ttf";
 // Set `reduce` to true and every duration is 0, except colour and opacity changes (`micro`,
 // capped at 100ms), which stay so a change is still seen.
 export global Motion {
-    in-out property <bool> reduce: false;
+    // The Animations switch in Settings.
+    in-out property <bool> app-reduce: false;
+    // The system asks for reduced motion. Slint then stops every `animate` itself; this is
+    // for what is drawn differently when nothing moves. Set by the window.
+    in-out property <bool> system-reduce: false;
+    out property <bool> reduce: app-reduce || system-reduce;
     out property <duration> micro: 100ms;
     out property <duration> small: reduce ? 0ms : 160ms;
     out property <duration> travel: reduce ? 0ms : 260ms;

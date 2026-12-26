@@ -198,6 +198,7 @@ fn game_folders_are_part_of_general() {
     a.command(Command::Activate);
     for want in [
         ids::SET_SIZE,
+        ids::SET_ANIMATIONS,
         ids::SET_SCAN,
         ids::SET_FOLDER,
         ids::SET_FOLDER + 1,
@@ -250,4 +251,33 @@ fn the_setup_covers_the_kept_results_and_leaves_them_up() {
     assert!(!a.welcome);
     assert!(a.toast.as_ref().is_some_and(|t| t.view));
     assert!(a.layout().contains(ids::TOAST_VIEW));
+}
+
+#[test]
+fn animations_are_a_switch_between_text_size_and_games() {
+    let (ui, mut a) = settings(false);
+    let reduce = || ui.global::<Motion>().get_reduce();
+    assert!(a.cfg.animations_enabled && !reduce());
+    a.command(Command::Activate);
+    press(&mut a, Dir::Down);
+    press(&mut a, Dir::Down);
+    assert_eq!(a.focus, ids::SET_ANIMATIONS);
+    a.command(Command::Activate);
+    assert!(!a.cfg.animations_enabled && reduce() && !ui.get_animations_on());
+    a.click(ids::SET_ANIMATIONS);
+    assert!(a.cfg.animations_enabled && !reduce() && ui.get_animations_on());
+    press(&mut a, Dir::Down);
+    assert_eq!(a.focus, ids::SET_SCAN);
+}
+
+#[test]
+fn the_system_asking_for_reduced_motion_is_followed_where_slint_reads_it() {
+    use i_slint_backend_testing::{MotionPreference, set_motion_preference};
+    let (ui, _a) = settings(false);
+    assert!(!ui.global::<Motion>().get_system_reduce());
+    set_motion_preference(MotionPreference::Reduced);
+    let ui = AppWindow::new().expect("a window");
+    let motion = ui.global::<Motion>();
+    assert!(motion.get_system_reduce() && motion.get_reduce());
+    assert!(!motion.get_app_reduce(), "the switch stays as it was");
 }

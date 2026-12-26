@@ -74,6 +74,7 @@ impl App {
             GENERAL => {
                 rows.push((0..3).map(|i| ids::SET_THEME + i).collect());
                 rows.push((0..3).map(|i| ids::SET_SIZE + i).collect());
+                rows.push(vec![ids::SET_ANIMATIONS]);
                 rows.push(vec![ids::SET_SCAN]);
                 let folders = self.cfg.scan_sources.custom_folders.len();
                 rows.extend((0..folders.min(FOLDER_ROWS)).map(|i| vec![ids::SET_FOLDER + i as Id]));
