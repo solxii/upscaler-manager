@@ -559,7 +559,7 @@ export component Btn inherits NavItem {
     border-width: root.disabled ? 0px : root.lit && kind != 1 ? 1.5px : kind == 1 || kind == 2 ? 0px : 1px;
     border-color: root.lit && kind != 1 ? Theme.focus : kind == 3 ? Theme.bad : on ? Theme.chosen : Theme.control-border;
     background: root.disabled ? (kind == 2 ? transparent : Theme.surface-2)
-        : kind == 1 ? (root.down ? Theme.rust.darker(0.2) : root.lit ? Theme.rust.brighter(0.25) : self.hovered ? Theme.rust.brighter(0.12) : Theme.rust)
+        : kind == 1 ? (root.down ? Theme.rust.darker(0.2) : root.lit ? Theme.rust-lit : self.hovered ? Theme.rust-hover : Theme.rust)
         : root.down ? Theme.surface-2.darker(0.15)
         : root.lit ? Theme.raised
         : on ? Theme.selected
@@ -719,7 +719,7 @@ export component SplitButton inherits Rectangle {
         press-shade: false;
         pressed => { root.main-pressed(); }
         Rectangle {
-            background: root.secondary ? (main.down ? Theme.surface-2.darker(0.15) : main.lit ? Theme.raised : main.hovered ? Theme.surface-2 : transparent) : main.down ? #00000030 : main.lit ? #FFFFFF38 : main.hovered ? #FFFFFF22 : transparent;
+            background: root.secondary ? (main.down ? Theme.surface-2.darker(0.15) : main.lit ? Theme.raised : main.hovered ? Theme.surface-2 : transparent) : main.down ? #00000030 : main.lit ? Theme.wash-lit : main.hovered ? Theme.wash-hover : transparent;
         }
         HorizontalLayout {
             alignment: center;

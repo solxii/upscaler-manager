@@ -244,3 +244,75 @@ fn text_goes_to_twice_the_size_and_the_strip_stays_reachable() {
         );
     }
 }
+
+/// WCAG contrast of two opaque colours.
+fn contrast(a: slint::Color, b: slint::Color) -> f32 {
+    let light = |c: slint::Color| {
+        let linear = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(c.red()) + 0.7152 * linear(c.green()) + 0.0722 * linear(c.blue())
+    };
+    let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// A see-through colour laid over an opaque one.
+fn over(top: slint::Color, under: slint::Color) -> slint::Color {
+    let a = f32::from(top.alpha()) / 255.0;
+    let mix = |t: u8, u: u8| (f32::from(t) * a + f32::from(u) * (1.0 - a)).round() as u8;
+    slint::Color::from_rgb_u8(
+        mix(top.red(), under.red()),
+        mix(top.green(), under.green()),
+        mix(top.blue(), under.blue()),
+    )
+}
+
+#[test]
+fn the_colour_pairs_in_use_have_enough_contrast() {
+    let (ui, _a) = app(Vec::new(), AppConfiguration::default());
+    let t = ui.global::<Theme>();
+    for (theme, mode) in [("light", 1), ("dark", 2)] {
+        t.set_mode(mode);
+        let (bg, surface, surface_2) = (t.get_bg(), t.get_surface(), t.get_surface_2());
+        let (inset, panel) = (t.get_inset(), t.get_panel());
+        let (selected, raised) = (t.get_selected(), t.get_raised());
+        let pages = [bg, surface, surface_2, inset, panel];
+        let all = [bg, surface, surface_2, inset, panel, selected, raised];
+        let need = |what: &str, fg: slint::Color, on: &[slint::Color], least: f32| {
+            for (i, &under) in on.iter().enumerate() {
+                let got = contrast(fg, under);
+                assert!(got >= least, "{theme}: {what} on surface {i} is {got:.2}");
+            }
+        };
+        // Words.
+        need("text", t.get_text(), &all, 4.5);
+        need("text-2", t.get_text_2(), &all, 4.5);
+        need("muted", t.get_muted(), &all, 4.5);
+        need("bad", t.get_bad(), &all, 4.5);
+        need("placeholder", t.get_faint(), &[surface], 4.5);
+        need("link and tertiary button", t.get_cobalt(), &pages, 4.5);
+        let rust = t.get_rust();
+        for (what, fill) in [
+            ("primary", rust),
+            ("primary hovered", t.get_rust_hover()),
+            ("primary focused", t.get_rust_lit()),
+            ("split hovered", over(t.get_wash_hover(), rust)),
+            ("split focused", over(t.get_wash_lit(), rust)),
+        ] {
+            need(what, t.get_on_accent(), &[fill], 4.5);
+        }
+        // Edges, marks and icons.
+        need("control border", t.get_control_border(), &all, 3.0);
+        need("focus line", t.get_focus(), &all, 3.0);
+        need("accent mark", rust, &all, 3.0);
+        need("done mark", t.get_good(), &all, 3.0);
+        need("warning mark", t.get_warn(), &all, 3.0);
+        need("chevron", t.get_faint(), &[panel, surface], 3.0);
+    }
+}

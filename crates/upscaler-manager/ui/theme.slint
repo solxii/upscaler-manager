@@ -51,6 +51,13 @@ export global Theme {
 
     out property <color> rust: dark ? #E2622F : #C1440E;
     out property <color> cobalt: dark ? #5B8DEF : #0047AB;
+    // A primary button under the pointer or with the focus. It moves away from the colour of
+    // its words: lighter under the dark theme's dark words, darker under white ones.
+    out property <color> rust-hover: dark ? rust.brighter(0.12) : rust.darker(0.08);
+    out property <color> rust-lit: dark ? rust.brighter(0.25) : rust.darker(0.15);
+    // The same as a wash, for the parts of a split button.
+    out property <color> wash-hover: dark ? #FFFFFF22 : #00000014;
+    out property <color> wash-lit: dark ? #FFFFFF38 : #00000026;
     out property <color> bg: dark ? #0E0F13 : #F4F1EA;
     out property <color> surface: dark ? #1A1C22 : #FFFFFF;
     out property <color> surface-2: dark ? #23262E : #EDE9DE;
@@ -77,7 +84,9 @@ export global Theme {
     // never clipped by the edge of its scroll area.
     out property <length> focus-pad: 24px;
     // Outline of inputs and secondary buttons: 3:1 or more against bg and surface (WCAG 1.4.11).
-    out property <color> control-border: dark ? #6B6F7D : #857F70;
+    // The outline that shows where a control is: 3:1 or more on every surface, the selected
+    // and raised rows included.
+    out property <color> control-border: dark ? #7A7E8C : #807A6B;
     // The line round a chosen option or an "on" toggle: the accent, never the focus look.
     out property <color> chosen: rust;
     out property <color> on-accent: dark ? #0E0F13 : #FFFFFF;
