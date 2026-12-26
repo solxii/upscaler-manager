@@ -47,8 +47,8 @@ Made for handhelds and TV PCs first, usable with a mouse and keyboard. Linux fir
 - **Linux comes first.** Windows works but has had little testing. On macOS the interface
   runs; managing games there is not a goal.
 - **Controllers are read on Linux only.** Elsewhere use a mouse and keyboard.
-- **Noticing that a game is running works on Linux only.** On Windows, close the game
-  before you change it.
+- **Close the game before you change it.** The app refuses to swap a DLL in a game it sees
+  running (Linux only). It does not refuse an OptiScaler install or removal.
 - **It never downloads AMD's FSR 4 driver files** (see
   [what is never downloaded](#what-is-never-downloaded)).
 - **It does not mix FidelityFX generations.** A swap that would leave a game without an
@@ -272,7 +272,7 @@ You need:
   `native/omniloader/out/omniloader.dll` exists when you build the app, it goes inside.
 
 The Rust dependencies, each with its reason, are in
-[docs/SPEC.md](docs/SPEC.md#dependencies).
+[docs/dependencies.md](docs/dependencies.md).
 
 ## Accessibility
 
