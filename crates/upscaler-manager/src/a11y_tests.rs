@@ -170,3 +170,52 @@ fn progress_is_a_number_and_text_fields_have_a_name() {
         }
     });
 }
+
+#[test]
+fn home_and_end_go_to_the_first_and_last() {
+    let games = vec![game("a", None), game("b", None), game("c", None)];
+    let (_ui, mut a) = app(games, AppConfiguration::default());
+    let (home, end) = ("\u{f729}", "\u{f72b}");
+    for view in [View::Gallery, View::Grid] {
+        a.set_view(view);
+        a.key(end, false);
+        assert_eq!(a.focus, ids::TILE + 2);
+        a.key(home, false);
+        assert_eq!(a.focus, ids::TILE);
+    }
+    a.set_view(View::List);
+    a.key(end, false);
+    assert_eq!(a.focus, ids::LIST_ROW + 4 * 2 + 1);
+    a.key("\u{f702}", false);
+    a.key(home, false);
+    assert_eq!(a.focus, ids::LIST_ROW, "the column is kept");
+
+    // A game's page, then Settings: the section list and the section each have ends.
+    a.open_game(0);
+    a.key(end, false);
+    let last = a.focus;
+    a.key(home, false);
+    assert_ne!(a.focus, last);
+    a.command(Command::Back);
+    a.command(Command::OpenSettings);
+    a.key(end, false);
+    assert_eq!(a.focus, ids::SET_TAB + 3);
+    a.key(home, false);
+    assert_eq!(a.focus, ids::SET_TAB);
+    a.command(Command::Activate);
+    a.key(end, false);
+    assert_eq!(a.focus, ids::SET_UPDATE_NOW);
+    a.key(home, false);
+    assert_eq!(a.focus, ids::SET_THEME);
+
+    // In a text field they stay with the text.
+    a.editing = true;
+    a.key(end, false);
+    assert_eq!(a.focus, ids::SET_THEME);
+    a.editing = false;
+    // Choosing the OptiScaler menu key takes them as keys.
+    a.key_capture = true;
+    a.key(end, false);
+    assert_eq!(a.focus, ids::SET_THEME);
+    assert_eq!(a.cfg.menu_shortcut_key.as_deref(), Some("0x23"));
+}

@@ -106,6 +106,9 @@ pub enum Command {
     FilterPrev,
     FilterNext,
     Tab(bool),
+    /// Home and End: the first and the last of what the focus is in.
+    First,
+    Last,
 }
 
 /// Maps a key from Slint (`event.text`) to a command. Arrow keys, Enter and Esc are the
@@ -121,6 +124,8 @@ pub fn command_from_key(text: &str, shift: bool) -> Option<Command> {
         "\t" => Command::Tab(!shift),
         "\u{f72c}" | "[" => Command::PrevSection,
         "\u{f72d}" | "]" => Command::NextSection,
+        "\u{f729}" => Command::First,
+        "\u{f72b}" => Command::Last,
         "x" | "X" => Command::QuickInstall,
         "y" | "Y" => Command::Play,
         "v" | "V" => Command::ChangeView,
@@ -2109,6 +2114,7 @@ impl App {
         }
         match cmd {
             Command::Move(_) | Command::Tab(_) | Command::Activate | Command::Back => true,
+            Command::First | Command::Last => true,
             Command::FilterPrev | Command::FilterNext => !dialog && menu == Some(MenuKind::Filters),
             _ => false,
         }
@@ -2155,6 +2161,8 @@ impl App {
             }
             Command::Activate => self.activate(self.focus),
             Command::Back => self.back(),
+            Command::First => self.go_to_end(false),
+            Command::Last => self.go_to_end(true),
             Command::NextSection => self.step_section(1),
             Command::PrevSection => self.step_section(-1),
             Command::QuickInstall => self.quick_install(),
@@ -2234,6 +2242,47 @@ impl App {
     pub fn focused(&mut self, id: Id) {
         if id != self.focus && self.layout().contains(id) {
             self.ring = true;
+            self.set_focus(id);
+        }
+    }
+
+    /// Home and End. In the library they go to the first or last game; in a dialog or menu
+    /// to its first or last entry; in Settings to the end of the section list or of the
+    /// section, whichever has the focus; on other pages to the first or last control.
+    fn go_to_end(&mut self, last: bool) {
+        if self.editing {
+            return;
+        }
+        let pick = |ids: &[Id]| if last { ids.last() } else { ids.first() }.copied();
+        let l = self.screen_layout();
+        let next = if l.modal.is_some() {
+            pick(&l.order())
+        } else if self.in_settings() {
+            if self.focus == ids::SET_BACK || settings_nav::tab_of(self.focus).is_some() {
+                let end = if last {
+                    settings_nav::SECTIONS.len() - 1
+                } else {
+                    0
+                };
+                Some(ids::SET_TAB + end as Id)
+            } else {
+                self.settings_end(last)
+            }
+        } else if self.screen == Screen::Home && self.section == 0 && !self.visible.is_empty() {
+            let pos = if last { self.visible.len() - 1 } else { 0 };
+            Some(match self.view {
+                // The same column of the row, or the game's name from anywhere else.
+                View::List if (ids::LIST_ROW..ids::LIST_ROW + 4000).contains(&self.focus) => {
+                    self.row_id(pos, (self.focus - ids::LIST_ROW) % 4)
+                }
+                View::List => self.row_id(pos, 1),
+                _ => self.tile_id(pos),
+            })
+        } else {
+            let content: Vec<Id> = l.regions.iter().flatten().flatten().copied().collect();
+            pick(&content)
+        };
+        if let Some(id) = next {
             self.set_focus(id);
         }
     }

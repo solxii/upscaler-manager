@@ -181,6 +181,13 @@ impl App {
         }
     }
 
+    /// The first or last control of the section shown.
+    pub(super) fn settings_end(&self, last: bool) -> Option<Id> {
+        let rows = self.section_rows();
+        let row = if last { rows.last() } else { rows.first() };
+        row.and_then(|r| r.first()).copied()
+    }
+
     /// Tab goes Back, the section shown, its controls: the other sections are one arrow (or
     /// L1 and R1) away, and passing them does not change what is shown.
     pub(super) fn settings_tab_order(&self, forward: bool) -> Id {
