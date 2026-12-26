@@ -7,7 +7,7 @@ import { GameItem, TagItem, MenuItem, ResultData } from "types.slint";
 import { RecipeSelector, RecipePick } from "recipesel.slint";
 import { ResultBanner } from "results.slint";
 import { EmptyState } from "library.slint";
-import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine } from "widgets.slint";
+import { NavItem, MonoLabel, Pad, Cover, Badge, Tag, SplitButton, ActionMenu, Chevron, Card, OpLine, Nav } from "widgets.slint";
 
 // The status badge on a strip cover. Where the words are wider than the cover (large text,
 // small window) they take two lines instead of spilling over the next one.
@@ -125,8 +125,13 @@ export component Gallery inherits Rectangle {
     // Closed up, the strip also gives back some of its own air above and below.
     property <length> saved: Theme.space-4 + Theme.space-2;
     property <length> short-by: root.tight ? max(0px, root.need(Theme.title-l, Theme.control-l, Theme.space-2) - (root.height - root.above + root.saved - 2 * Theme.space-3)) : 0px;
-    property <length> tile-h: max(Theme.s(96px), root.tile-base - root.short-by);
+        property <length> tile-h: max(Theme.s(96px), root.tile-base - root.short-by);
     property <length> tile-w: self.tile-h * 2 / 3;
+    // What still does not fit once everything has closed up (very large text in a short
+    // window): the page then scrolls instead of cutting the strip off.
+    property <length> overflow: max(0px, root.short-by - (root.tile-base - root.tile-h));
+    property <bool> in-strip: (Nav.focus-id >= Ids.tile && Nav.focus-id < Ids.tile + 1000)
+        || (Nav.focus-id >= Ids.search && Nav.focus-id <= Ids.filter-more);
     property <length> pitch: self.tile-w + 16px;
     property <length> lead: root.tight ? Theme.space-4 : Theme.focus-pad;
     property <length> edge: 16px;
@@ -151,7 +156,22 @@ export component Gallery inherits Rectangle {
     property <length> button-h: root.tight ? Theme.control-l : Theme.row-h;
     property <int> title-lines: root.hero-room >= Theme.s(400px) ? 2 : 1;
 
+    page := Flickable {
+        content-width: self.width;
+        content-height: self.height + root.overflow;
+        interactive: root.overflow > 0px;
+        function follow() {
+            self.content-y = root.in-strip ? -root.overflow : 0px;
+        }
+        changed height => {
+            self.follow();
+        }
+        init => {
+            self.follow();
+        }
     VerticalLayout {
+        width: parent.width;
+        height: page.height + root.overflow;
         if root.empty: EmptyState {
             vertical-stretch: 1;
             text: root.empty-text;
@@ -511,5 +531,12 @@ export component Gallery inherits Rectangle {
                 }
             }
         }
+    }
+    }
+    changed in-strip => {
+        page.follow();
+    }
+    changed overflow => {
+        page.follow();
     }
 }

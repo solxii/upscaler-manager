@@ -69,7 +69,7 @@ export component Welcome inherits DialogShell {
     in property <bool> pad-on;
     private property <int> step: Setup.step;
     // The width inside the card and its padding.
-    private property <length> room: min(self.card-width, root.width - 2 * Theme.space-4) - 2 * Theme.space-5;
+    private property <length> room: min(Theme.s(self.card-width), root.width - 2 * Theme.space-4) - 2 * Theme.space-5;
     title: self.step == 0 ? "Welcome to Upscaler Manager"
         : self.step == 1 ? "How you play"
         : self.step == 2 ? "Your first recipe"

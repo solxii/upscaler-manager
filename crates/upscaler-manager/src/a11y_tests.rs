@@ -219,3 +219,28 @@ fn home_and_end_go_to_the_first_and_last() {
     assert_eq!(a.focus, ids::SET_THEME);
     assert_eq!(a.cfg.menu_shortcut_key.as_deref(), Some("0x23"));
 }
+
+#[test]
+fn text_goes_to_twice_the_size_and_the_strip_stays_reachable() {
+    for (width, height) in [(1280, 800), (1280, 720), (1920, 1080)] {
+        let (ui, mut a) = app(
+            vec![game("a", None), game("b", None)],
+            AppConfiguration::default(),
+        );
+        ui.window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        ui.global::<Theme>().set_system_scale(2.0);
+        assert_eq!(ui.global::<Theme>().get_scale(), 2.0);
+        a.set_view(View::Gallery);
+        a.set_focus(ids::TILE);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+        let tile = ElementHandle::find_by_accessible_label(&ui, "a, Not installed")
+            .next()
+            .expect("the tile");
+        let bottom = tile.absolute_position().y + tile.size().height;
+        assert!(
+            bottom <= height as f32,
+            "{width}x{height}: the focused cover ends at {bottom}"
+        );
+    }
+}

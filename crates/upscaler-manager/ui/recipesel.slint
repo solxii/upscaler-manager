@@ -69,8 +69,9 @@ export component RecipeSelector inherits PopAnchor {
                 spacing: Theme.space-3;
                 if root.inline: Text {
                     accessible-role: none;
-                    width: Theme.s(150px);
+                    width: min(Theme.s(150px), root.width * 0.3);
                     text: root.title;
+                    overflow: elide;
                     font-family: Theme.sans;
                     font-size: Theme.text-xl;
                     color: Theme.muted;
@@ -87,7 +88,7 @@ export component RecipeSelector inherits PopAnchor {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                if root.inline && root.d.tag != "": VerticalLayout {
+                if root.inline && root.d.tag != "" && root.width >= Theme.s(460px): VerticalLayout {
                     alignment: center;
                     Tag {
                         text: root.d.tag;
@@ -103,7 +104,10 @@ export component RecipeSelector inherits PopAnchor {
                 }
                 Text {
                     accessible-role: none;
-                    text: Pop.open && Pop.owner == root.nav-id ? "Close \u{25B4}" : "Change \u{25BE}";
+                    // A narrow row with large text keeps the arrow and drops the word.
+                    text: root.inline && root.width < Theme.s(460px)
+                        ? (Pop.open && Pop.owner == root.nav-id ? "\u{25B4}" : "\u{25BE}")
+                        : (Pop.open && Pop.owner == root.nav-id ? "Close \u{25B4}" : "Change \u{25BE}");
                     font-family: Theme.sans;
                     font-size: Theme.text-m;
                     color: Theme.muted;

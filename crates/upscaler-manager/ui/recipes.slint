@@ -10,7 +10,7 @@ import { Choices } from "choices.slint";
 export component RecipesPage inherits Rectangle {
     in property <RecipesData> data;
     in-out property <string> name;
-    property <length> list-w: Theme.s(330px);
+    property <length> list-w: min(Theme.s(330px), root.width * 0.36);
 
     // Recipe list
     RevealFlick {
@@ -167,6 +167,9 @@ export component RecipesPage inherits Rectangle {
                 }
                 if root.data.is-default: Text {
                     text: "Install and quick install write this recipe.";
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
                     font-family: Theme.sans;
                     font-size: Theme.text-l;
                     color: Theme.muted;

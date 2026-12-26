@@ -122,8 +122,8 @@ export component FilterRow inherits Rectangle {
             label: "Search games";
             placeholder: root.search-placeholder;
             text <=> root.search;
-            max-width: 340px;
-            min-width: 160px;
+            max-width: Theme.s(340px);
+            min-width: Theme.s(160px);
             horizontal-stretch: 1;
             y: (parent.height - self.height) / 2;
         }

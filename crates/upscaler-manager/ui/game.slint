@@ -37,6 +37,7 @@ export component GamePage inherits Rectangle {
     // On a wide window the page keeps a readable width, centred (settings rows 1400px wide
     // would leave the label and its control a screen apart); the side column grows a little.
     // `margin` is the room left of the page's content.
+    property <bool> narrow: root.width < Theme.s(800px);
     property <length> page-w: min(root.width, Theme.s(1400px));
     property <length> margin: (root.width - root.page-w) / 2 + Theme.space-7;
 
@@ -93,6 +94,7 @@ export component GamePage inherits Rectangle {
                         font-size: Theme.display;
                         letter-spacing: -0.5px;
                         color: Theme.text;
+                        wrap: word-wrap;
                         overflow: elide;
                         accessible-role: text;
                     }
@@ -109,9 +111,17 @@ export component GamePage inherits Rectangle {
                             pad-y: 3px;
                         }
                     }
+                    if root.narrow: Text {
+                        text: root.installed-label;
+                        wrap: word-wrap;
+                        font-family: Theme.sans;
+                        font-size: Theme.text-l;
+                        color: Theme.text-2;
+                    }
                 }
                 Rectangle { }
-                VerticalLayout {
+                // With large text in a narrow window it goes under the tags instead.
+                if !root.narrow: VerticalLayout {
                     alignment: end;
                     Rectangle {
                         height: il.preferred-height + 14px;
@@ -144,7 +154,8 @@ export component GamePage inherits Rectangle {
         }
         Rectangle {
             // Setup column on the left, side column (360px) on the right.
-            property <length> side-w: root.width >= Theme.s(1600px) ? Theme.s(440px) : Theme.s(360px);
+            // With large text the side column never takes more than two fifths.
+            property <length> side-w: min(root.width >= Theme.s(1600px) ? Theme.s(440px) : Theme.s(360px), root.width * 0.4);
             // Setup column
             RevealFlick {
                 x: root.margin;

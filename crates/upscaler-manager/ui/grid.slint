@@ -45,7 +45,7 @@ export component Grid inherits Rectangle {
     // beyond its box, and the area clips at its edge. `edge` is that room (plus the usual
     // 28px margin as padding outside the area).
     property <length> edge: Theme.focus-pad;
-    out property <int> cols: max(1, floor((tiles.width - 2 * edge + 16px) / (150px + 16px)));
+    out property <int> cols: max(1, floor((tiles.width - 2 * edge + 16px) / (max(150px, Theme.s(110px)) + 16px)));
     out property <length> tile-w: (tiles.width - 2 * edge - (cols - 1) * 16px) / cols;
     property <length> row-h: tile-w * 1.5 + Theme.s(52px) + 16px;
     callback cols-changed(int);
@@ -170,7 +170,7 @@ export component Grid inherits Rectangle {
         }
         // Side panel
         Rectangle {
-            width: clamp(300px, root.width * 0.28, 400px);
+            width: min(clamp(Theme.s(300px), root.width * 0.28, Theme.s(400px)), root.width * 0.4);
             background: Theme.panel;
             Rectangle {
                 width: 1px;

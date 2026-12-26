@@ -519,6 +519,7 @@ mod tests {
             ("SET_DONATE", ids::SET_DONATE),
             ("SET_UPDATE_APPLY", ids::SET_UPDATE_APPLY),
             ("SET_LOGS", ids::SET_LOGS),
+            ("TILE", ids::TILE),
             ("SET_PAD", ids::SET_PAD),
             ("SET_ANIMATIONS", ids::SET_ANIMATIONS),
             ("SET_WELCOME", ids::SET_WELCOME),

@@ -30,8 +30,9 @@ export component SetupRow inherits NavItem {
         spacing: Theme.space-4;
         Text {
             accessible-role: none;
-            width: Theme.s(150px);
+            width: min(Theme.s(150px), root.width * 0.3);
             text: root.title;
+            overflow: elide;
             font-family: Theme.sans;
             font-size: Theme.text-xl;
             color: Theme.muted;
@@ -63,7 +64,10 @@ export component SetupRow inherits NavItem {
         }
         Text {
             accessible-role: none;
-            text: root.trailing;
+            // A narrow row with large text keeps the arrow and drops the word.
+            text: root.width >= Theme.s(460px) ? root.trailing
+                : root.trailing == "Change \u{25BE}" ? "\u{25BE}"
+                : root.trailing == "Close \u{25B4}" ? "\u{25B4}" : root.trailing;
             font-family: Theme.sans;
             font-size: Theme.text-m;
             color: Theme.muted;
@@ -202,8 +206,9 @@ export component Choices inherits VerticalLayout {
             padding-bottom: 9px;
             spacing: Theme.space-4;
             Text {
-                width: Theme.s(150px);
+                width: min(Theme.s(150px), parent.width * 0.3);
                 text: "Upscaler";
+                overflow: elide;
                 font-family: Theme.sans;
                 font-size: Theme.text-xl;
                 color: Theme.muted;
@@ -220,7 +225,7 @@ export component Choices inherits VerticalLayout {
                 font-size: Theme.text-xl;
                 color: Theme.text;
                 vertical-alignment: center;
-                overflow: elide;
+                wrap: word-wrap;
                 accessible-role: text;
                 accessible-label: "Upscaler: " + root.c.upscaler;
             }

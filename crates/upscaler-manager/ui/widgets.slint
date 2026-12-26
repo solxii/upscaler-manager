@@ -1201,7 +1201,7 @@ export component DialogShell inherits Rectangle {
     TouchArea { }
     card := Rectangle {
         transform-scale: 0.96 + 0.04 * root.t;
-        width: min(root.card-width, root.width - 2 * Theme.space-4);
+        width: min(Theme.s(root.card-width), root.width - 2 * Theme.space-4);
         height: col.preferred-height;
         background: Theme.surface;
         border-width: 1px;
