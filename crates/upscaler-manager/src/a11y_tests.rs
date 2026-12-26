@@ -470,3 +470,42 @@ fn a_long_recipe_menu_stays_in_the_window_and_follows_the_focus() {
         "{at:?} {size:?}"
     );
 }
+
+#[test]
+fn the_menu_of_the_last_row_opens_beside_its_row() {
+    let (ui, mut a) = app(many_games(), AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 720));
+    a.set_view(View::List);
+    settle();
+    let opener = a.row_id(11, 3);
+    a.set_focus(opener);
+    a.sync();
+    settle();
+    settle();
+    let row_at = |ui: &AppWindow| {
+        ElementHandle::find_by_accessible_label(ui, "game 11, open")
+            .next()
+            .map(|e| e.absolute_position().y)
+    };
+    let before = row_at(&ui).expect("the last row is in view");
+    a.activate(opener);
+    a.sync();
+    settle();
+    settle();
+    assert_eq!(row_at(&ui), Some(before), "opening the menu moved the list");
+    // The rows' own buttons name their game; the menu's item does not.
+    let items: Vec<f32> = of_role(&ui, AccessibleRole::Button)
+        .iter()
+        .filter(|e| {
+            e.accessible_label()
+                .is_some_and(|l| l.starts_with("Check health") && !l.contains("game "))
+        })
+        .map(|e| e.absolute_position().y)
+        .collect();
+    // The query finds the one item several times.
+    assert!(!items.is_empty(), "no Check health item");
+    assert!(
+        items.iter().all(|y| (y - before).abs() < 200.),
+        "{items:?} {before}"
+    );
+}

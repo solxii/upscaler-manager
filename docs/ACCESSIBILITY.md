@@ -12,9 +12,8 @@ not been checked. Problems to fix are tracked as
   section; `x` install, `y` play, `v` view, `s` Settings, `,` and `.` filters. Letter
   shortcuts are ignored while a text field is being typed in. Home and End go to
   the first and last game, or the first and last control of a page, dialog or menu. In
-  the results dialog the arrows scroll the list of games; Page Up and Page Down (L1
-  and R1) do so there
-  and in the batch dialog.
+  the results dialog the arrows scroll the list of games. Page Up and Page Down (L1 and R1)
+  do so there and in the batch dialog.
 - **Controller** (Linux): the same actions, on one focus model with the keyboard. The
   focused control is marked by a 2 px line (1.5 px on small buttons) and, on covers and the
   main button, a soft glow ([DESIGN.md](../DESIGN.md)).
