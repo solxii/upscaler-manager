@@ -26,8 +26,8 @@ fetch lists and cover art.
   control in the app; to name one in `config.json`, set `UseSystemProxy` to `false` in
   its `Network` block, with `ProxyType` (`HTTPS` or `SOCKS5`), `ProxyHost` and `ProxyPort`.
   Certificates are checked against the system certificate store.
-- `SourceOptiScalerExtras` off stops the builds being offered and downloaded, and their
-  list being read.
+- `SourceOptiScalerExtras` is off in a new install. Off stops the builds being offered and
+  downloaded, and their list being read.
 - GitHub allows a limited number of requests per hour without a token. Release lists are
   cached on disk and re-read with `ETag`, so an unchanged list is not downloaded again
   (GitHub promises that such an answer does not count against the limit only for requests

@@ -279,14 +279,16 @@ The Rust dependencies, each with its reason, are in
 - **Keyboard:** arrows move, Enter or Space activates, Escape or Backspace goes back, Tab
   and Shift+Tab step through controls, Page Up and Page Down (or `[` and `]`) change
   section, `x` installs, `y` plays, `v` changes view, `s` opens Settings, `,` and `.` step
-  the filters. TODO-A11Y (Home and End).
+  the filters. Home and End go to the first and last item.
 - **Controller** (Linux): D-pad, A and B, bumpers for sections, triggers for filters, X to
   install, Y to play, View to change view, Menu for Settings.
-- **Screen reader:** TODO-A11Y.
+- **Screen reader:** controls have names, roles and states for Linux and Windows screen
+  readers, and results are announced. No screen reader has been tried with it yet.
 - **Text and colour:** light and dark follow the system, or choose in Settings, with three
-  text sizes. The app does not follow the system's high contrast mode. TODO-A11Y (largest
-  text size).
-- **Motion:** TODO-A11Y (Animations switch).
+  text sizes. The app does not follow the system's high contrast mode. Together
+  with the system's font size, text grows to at most twice its normal size.
+- **Motion:** Settings, General has an Animations switch. On Windows the app also follows
+  the system's setting; on Linux use the switch.
 
 What has been checked, and what has not, is in
 [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).

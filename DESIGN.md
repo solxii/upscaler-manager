@@ -48,7 +48,7 @@ appear when the upscaler is FSR or Auto.
 | `cobalt` | `#0047AB` | `#5B8DEF` | Text links and link-like buttons |
 | `focus` | `#1B1D23` | `#ECE8DC` | The focus line |
 | `focus-glow` | `#0E0F13`, 27% | `#F4F1EA`, 22% | Soft halo round a focused cover or button |
-| `control-border` | `#857F70` | `#6B6F7D` | Outline of inputs and secondary buttons |
+| `control-border` | `#807A6B` | `#7A7E8C` | Outline of inputs and secondary buttons |
 
 [`theme.slint`](crates/upscaler-manager/ui/theme.slint) has every token.
 
