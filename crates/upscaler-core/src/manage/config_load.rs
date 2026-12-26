@@ -112,6 +112,13 @@ mod tests {
         assert!(sources(&cfg).iter().all(|r| !r.is_blank()));
         assert!(!cfg.scan_exclusions.is_empty());
         assert_eq!(same(&config::load(&file).unwrap()), same(&cfg), "persisted");
+        // The optional third-party source is off, and the file says so.
+        assert!(!cfg.source_opti_scaler_extras);
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            written.contains("\"SourceOptiScalerExtras\": false"),
+            "{written}"
+        );
 
         let server = TestServer::start(|_| Reply::ok("[]"));
         let http = HttpClient::new(None);
@@ -129,7 +136,6 @@ mod tests {
             "optiscaler/OptiScaler",
             "Agustinm28/OptiScaler-Betas",
             "optiscaler/OptiScaler-nightly",
-            "Agustinm28/OptiScaler-Extras",
             "optiscaler/fakenvapi",
             "optiscaler/OptiPatcher",
         ] {
@@ -142,6 +148,36 @@ mod tests {
                 .any(|t| t.starts_with("/repos/Nukem9/dlssg-to-fsr3/")),
             "{asked:?}"
         );
+        assert!(
+            !asked.iter().any(|t| t.contains("OptiScaler-Extras")),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn an_existing_file_keeps_extras_as_it_had_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("config.json");
+        // Written while the source was on by default, without the key.
+        for (stored, on) in [
+            (r#"{ "Language": "it" }"#, true),
+            (r#"{ "SourceOptiScalerExtras": true }"#, true),
+            (r#"{ "SourceOptiScalerExtras": false }"#, false),
+        ] {
+            std::fs::write(&file, stored).unwrap();
+            // The first start fills in the blank sources and writes the file.
+            let cfg = load_configuration(&file).config;
+            assert_eq!(cfg.source_opti_scaler_extras, on, "{stored}");
+            assert_eq!(config::load(&file).unwrap().source_opti_scaler_extras, on);
+            // And so does a later start.
+            assert_eq!(
+                load_configuration(&file).config.source_opti_scaler_extras,
+                on
+            );
+            let written = std::fs::read_to_string(&file).unwrap();
+            let line = format!("\"SourceOptiScalerExtras\": {on}");
+            assert!(written.contains(&line), "{written}");
+        }
     }
 
     #[test]

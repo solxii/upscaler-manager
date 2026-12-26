@@ -183,6 +183,11 @@ impl<'de> Deserialize<'de> for UpdateChannel {
     }
 }
 
+/// What a config.json that lacks `SourceOptiScalerExtras` means.
+fn extras_of_an_older_file() -> bool {
+    true
+}
+
 /// Root configuration (config.json in the app-data folder).
 ///
 /// Unknown properties are ignored on load; null properties are omitted on save, as
@@ -240,7 +245,10 @@ pub struct AppConfiguration {
     /// the Rust app, on by default.
     #[serde(skip_serializing_if = "is_true")]
     pub download_cover_art: bool,
-    /// Offer the FSR 4 INT8 builds from the OptiScaler-Extras repository.
+    /// Offer the FSR 4 INT8 builds from the OptiScaler-Extras repository. A third-party
+    /// source, so a new install has it off. A file without the key was written while it
+    /// was on by default, and keeps it on.
+    #[serde(default = "extras_of_an_older_file")]
     pub source_opti_scaler_extras: bool,
     /// Offer the faster FSR 4.1.1 builds. Off by default.
     pub source_fsr4_shader_overrides: bool,
@@ -351,7 +359,7 @@ impl Default for AppConfiguration {
             dismissed_app_update: None,
             check_component_releases: true,
             download_cover_art: true,
-            source_opti_scaler_extras: true,
+            source_opti_scaler_extras: false,
             source_fsr4_shader_overrides: false,
             window_width: 1200.0,
             window_height: 720.0,

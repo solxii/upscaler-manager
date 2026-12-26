@@ -125,10 +125,23 @@ impl Session {
             problems.push(refused);
         }
         if !self.backend_available(request.backend) {
-            problems.push(format!(
-                "The selected FSR 4 backend ({}) is not available. Import it in Settings first.",
-                backend_name(request.backend)
-            ));
+            let name = backend_name(request.backend);
+            let s = self.settings();
+            // A community source that is off is not something to import.
+            let off = match request.backend {
+                BackendKind::Int8 => !s.source_opti_scaler_extras,
+                BackendKind::Faster => !s.source_fsr4_shader_overrides,
+                _ => false,
+            };
+            problems.push(if off {
+                format!(
+                    "The selected FSR 4 backend ({name}) is from a source that is switched off. Switch it on in Settings, Network first."
+                )
+            } else {
+                format!(
+                    "The selected FSR 4 backend ({name}) is not available. Import it in Settings first."
+                )
+            });
         }
         if request.add_nukem_fg && !self.nukem_fg_cached() {
             problems.push(

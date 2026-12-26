@@ -45,6 +45,7 @@ fn zip_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
 
 fn config() -> AppConfiguration {
     AppConfiguration {
+        source_opti_scaler_extras: true,
         opti_scaler: RepositoryConfig::new("o", "OptiScaler"),
         opti_scaler_betas: RepositoryConfig::new("o", "Betas"),
         opti_scaler_nightly: RepositoryConfig::new("o", "Nightly"),

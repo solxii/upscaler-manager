@@ -7586,7 +7586,9 @@ mod tests {
             let name = net_setting(i).unwrap();
             assert_eq!(Some(name), conn.setting);
             let was = net_value(&c, name);
-            assert_eq!(was, name != "SourceFsr4ShaderOverrides", "{name} default");
+            // The optional third-party sources are off in a new install.
+            let optional = ["SourceOptiScalerExtras", "SourceFsr4ShaderOverrides"];
+            assert_eq!(was, !optional.contains(&name), "{name} default");
             Change::Net(name, !was).apply(&mut c);
             assert_eq!(net_value(&c, name), !was, "{name} changes");
         }

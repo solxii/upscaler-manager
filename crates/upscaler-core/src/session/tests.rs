@@ -268,6 +268,13 @@ fn install_is_refused_before_anything_is_downloaded() {
         e.contains("not available") || e.contains("at least one"),
         "{e}"
     );
+
+    // Extras is off in a new install: nothing is picked from it, and the refusal says why.
+    let mut r = request("doom");
+    r.backend = BackendKind::Int8;
+    let e = s.install(&r, &mut |_| {}, &cancel).unwrap_err().to_string();
+    assert!(e.contains("switched off"), "{e}");
+    assert!(!s.is_backend_available(BackendKind::Int8));
 }
 
 #[test]
@@ -505,6 +512,7 @@ fn fsr_4_builds_are_named_by_their_sources_and_grouped_by_source() {
     let mut c = config();
     c.check_component_releases = false;
     c.source_fsr4_shader_overrides = true;
+    c.source_opti_scaler_extras = true;
     o.config = Some(c);
     let root = crate::paths::root();
     fs::create_dir_all(&root).unwrap();
