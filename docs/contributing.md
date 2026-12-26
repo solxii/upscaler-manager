@@ -2,11 +2,8 @@
 
 The app is a Cargo workspace:
 
-- `crates/upscaler-core`: all the logic, no UI. Scanning, PE reading, installs, backups,
-  swaps, downloads. `Session` is the one API the app, the CLI and the MCP server use.
-- `crates/upscaler-manager`: the Slint app and its command line (`src/cli.rs`).
-- `crates/upscaler-mcp`: the MCP server ([mcp.md](mcp.md)).
-- `native/omniloader`: the C++ omniloader DLL, built with MinGW-w64.
+[SPEC.md](SPEC.md) says what the app does, what is in scope and how it is built. Read
+[ACCESSIBILITY.md](ACCESSIBILITY.md) before you change the interface.
 
 The app was first C# with Avalonia. The Rust rewrite reads and writes the same files, so
 existing users upgrade in place. Module docs still name the C# files they replaced; the
@@ -22,7 +19,8 @@ C# source is in the git history.
 3. **Tests for every rule** that touches a user's files. Use `tempfile` for disk tests.
 4. **Linux first, Windows kept.** Windows-only code goes behind `#[cfg(windows)]` and must
    compile; CI builds Linux, Windows and macOS.
-5. **Small dependency footprint.** Prefer std. Never add a dependency that needs OpenSSL
+5. **Few dependencies.** Prefer std. A new one needs a written reason in
+   [dependencies.md](dependencies.md) (a test checks). Never add one that needs OpenSSL
    (HTTP uses ureq with rustls).
 6. **Logging:** `crate::log!("[Tag] ...")`.
 7. **Before you push:** `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`
@@ -35,31 +33,50 @@ C# source is in the git history.
    specific.
 11. **Never download or bundle** a file its owner does not distribute on its own, such as
     AMD's FSR 4 driver files. Those are bring-your-own.
+12. **Documents change with the code,** in the same pull request: [SPEC.md](SPEC.md) for
+    behaviour and files, [ACCESSIBILITY.md](ACCESSIBILITY.md) for controls, the
+    [README](../README.md) for what users see. They describe the app as it is; plans go in
+    issues.
 
 ## SOLXII principles (https://solxii.github.io/principles.html)
 
 These apply to every module and override convenience:
 
-- **Small:** few, well-known dependencies. Near-zero CPU when idle: no busy polling, no
-  timers that redraw an unchanged UI. No installer needed. Removing the app leaves nothing
-  behind (it can clean up its own desktop entry, data folder and caches on request).
-- **Long-lasting:** settings stay in plain, readable files. Updates never drop settings.
-  Anyone can rebuild from source with `cargo build`.
-- **Private:** no telemetry, analytics or accounts. The app needs the internet to do its
-  job (downloading OptiScaler and friends), so network use is normal, but it is never
-  hidden: every host the app can contact is listed in `docs/network.md` and shown in the
-  app's Settings under "Network" (host, what it's for, when it's used, and its switch if
-  it has one). Connections live in the `net` module only, so the list stays complete.
-  If your module adds or changes a connection, update both.
-- **You stay in charge:** manual choices always win over automation. Update checks and
-  installs are offered, never forced. Everything automatic (update check, cover art
-  downloads, archive downloads, rescans) has a setting to turn it off.
-- **Honest:** known limits go in the docs. No nagging, no fake urgency. Donations never
-  unlock anything.
-- **For everyone:** usable with keyboard, controller and screen reader (set accessible
-  roles and labels on every control), readable, respects the system text size and colour
-  scheme, runs well on old and slow hardware. Plain language.
+- **Small:** a written scope, and no feature outside it. No installer. Near-zero CPU when
+  idle: no busy polling, no timers that redraw an unchanged window.
+- **Long-lasting:** settings stay in plain, readable files. An update never drops them.
+  Anyone can build from source.
+- **Private:** no telemetry, analytics or accounts. Every host the app can contact is in
+  `net/connections.rs`, shown in Settings under Network, and listed in
+  [network.md](network.md) and the README. Add or change all of them together.
+- **The user stays in charge:** a manual choice wins over automation. Updates are offered,
+  never forced. Automatic behaviour has a switch.
+- **Honest:** known limits are written down. No nagging, no fake urgency. Donations unlock
+  nothing. Release notes list every change a user can notice, removals included.
+- **For everyone:** keyboard, controller and screen reader (give every control a role and a
+  label), no information by colour alone, plain language, fine on old and slow machines.
 - **Open:** GPL-3.0-or-later.
+
+## Releases
+
+A push to `main` with `[release]` in the commit message publishes `v<Cargo version>`. Its
+text is `docs/release-notes/<version>.md`, written with the changes: user's view, grouped,
+removals included. Without it the workflow fails in its first job. A push to a `claude/` or
+`feature/` branch with `[testing]` in the message publishes a Linux x64 pre-release and
+needs no notes. CI runs on Linux, Windows and macOS for pushes to `main` and pull requests
+to it.
+
+Before a release:
+
+- [ ] What is new is within the scope in [SPEC.md](SPEC.md).
+- [ ] No new dependency without its reason.
+- [ ] Old settings, records and backups still load, or are migrated.
+- [ ] No new connection, or it is listed everywhere above.
+- [ ] No telemetry, tracking or account crept in.
+- [ ] [ACCESSIBILITY.md](ACCESSIBILITY.md) says what was checked and what was not.
+- [ ] README, `docs/` and the release notes are up to date, limits included.
+- [ ] `LICENSE` and `THIRD-PARTY-NOTICES.txt` are present and correct.
+- [ ] It builds from a clean checkout.
 
 ## Headless use
 
