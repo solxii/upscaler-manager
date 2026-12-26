@@ -2104,6 +2104,22 @@ impl App {
         self.welcome || self.confirm.is_some() || self.results_open || self.bulk.is_some()
     }
 
+    /// Which way a command scrolls the list of games in the batch or results dialog. Nothing
+    /// in those lists takes focus. In the results the arrows do it too: there is one button.
+    fn dialog_page(&self, cmd: Command) -> Option<i32> {
+        if self.confirm.is_some() || self.welcome {
+            return None;
+        }
+        let results = self.results_open;
+        match cmd {
+            Command::PrevSection if results || self.bulk.is_some() => Some(-1),
+            Command::NextSection if results || self.bulk.is_some() => Some(1),
+            Command::Move(Dir::Up) if results => Some(-1),
+            Command::Move(Dir::Down) if results => Some(1),
+            _ => None,
+        }
+    }
+
     /// A dialog, overlay or menu takes only movement, a press and Back: nothing may act on
     /// the screen behind it. The filter menu also takes L2 and R2, which change what it lists.
     fn reaches(&self, cmd: Command) -> bool {
@@ -2122,6 +2138,12 @@ impl App {
 
     pub fn command(&mut self, cmd: Command) {
         self.fresh_focus = false;
+        if let Some(step) = self.dialog_page(cmd) {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.invoke_page_dialog(step);
+            }
+            return;
+        }
         if !self.reaches(cmd) {
             return;
         }

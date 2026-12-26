@@ -278,11 +278,20 @@ export component ResultsDialog inherits DialogShell {
     title: root.data.title;
     summary: root.data.summary;
     card-width: 620px;
+    // The arrows, Page Up and Page Down move through the games: nothing in them takes focus.
+    public function page(step: int) {
+        rows.content-y = clamp(rows.content-y - step * rows.height * 0.8, min(0px, rows.height - rows.content-height), 0px);
+    }
+    changed open => {
+        if root.open {
+            rows.content-y = 0px;
+        }
+    }
     Rectangle {
         background: Theme.inset;
         border-radius: Theme.radius;
         height: min(max(Theme.s(120px), root.height - 260px), list.preferred-height + 12px);
-        Flickable {
+        rows := Flickable {
             x: 0;
             y: 6px;
             height: parent.height - 12px;

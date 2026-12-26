@@ -226,7 +226,7 @@ export component ListView inherits Rectangle {
                         background: Theme.border;
                     }
                 }
-                RevealFlick {
+                rows := RevealFlick {
                     group: 3;
                     y: Theme.control-m;
                     width: parent.width;
@@ -443,7 +443,9 @@ export component ListView inherits Rectangle {
                     ActionMenu {
                         open: root.menu-open;
                         x: parent.width - self.width - 14px;
-                        y: (root.menu-row + 1) * root.row-h - 6px;
+                        // Under its row, moved up as far as needed to stay in view.
+                        max-h: rows.height - 8px;
+                        y: clamp((root.menu-row + 1) * root.row-h - 6px, 4px - rows.content-y, rows.height - rows.content-y - self.height - 4px);
                         items: root.menu;
                     }
                 }

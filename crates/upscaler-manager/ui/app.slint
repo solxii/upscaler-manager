@@ -196,6 +196,15 @@ export component AppWindow inherits Window {
         Theme.system-dark = self.sys-dark;
     }
 
+    // Scrolls the list in the results or batch dialog by about a page.
+    public function page-dialog(step: int) {
+        if root.results-open {
+            results-dialog.page(step);
+        } else if root.bulk-open {
+            bulk-dialog.page(step);
+        }
+    }
+
     init => {
         Theme.system-dark = self.sys-dark;
         Theme.system-scale = self.default-font-size > 0px ? self.default-font-size / 14px : 1.0;
@@ -475,11 +484,11 @@ export component AppWindow inherits Window {
             area-h: root.height;
             floor: Theme.s(48px);
         }
-        ResultsDialog {
+        results-dialog := ResultsDialog {
             open: root.results-open;
             data: root.results;
         }
-        BulkDialog {
+        bulk-dialog := BulkDialog {
             open: root.bulk-open;
             data: root.bulk;
         }

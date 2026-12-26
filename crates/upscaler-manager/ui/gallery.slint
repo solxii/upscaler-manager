@@ -299,7 +299,9 @@ export component Gallery inherits Rectangle {
                     ActionMenu {
                         open: root.menu-open;
                         x: 0;
-                        y: -self.height - 6px;
+                        // Above the buttons; over them when the page is short, then it scrolls.
+                        max-h: max(Theme.s(60px), parent.absolute-position.y + root.button-h - page.absolute-position.y - 8px);
+                        y: max(-self.height - 6px, page.absolute-position.y + 4px - parent.absolute-position.y);
                         items: root.menu;
                     }
                 }

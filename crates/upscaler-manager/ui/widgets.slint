@@ -213,6 +213,10 @@ export component NavItem inherits Rectangle {
     init => {
         if root.focused && !(root.text-entry && Nav.editing) {
             fs.focus();
+            // A long menu opens with its ticked item in view.
+            if root.group == 9 {
+                Nav.reveal(root.group, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+            }
         }
     }
     changed refocus => {
@@ -908,6 +912,8 @@ export component ActionMenu inherits Rectangle {
     out property <bool> alive: root.open || root.t > 0;
     property <[MenuItem]> shown;
     property <float> t: 0;
+    // The room the menu has; a longer one scrolls, following the focus.
+    in property <length> max-h: 100000px;
     states [
         on when root.open: {
             t: 1;
@@ -936,6 +942,8 @@ export component ActionMenu inherits Rectangle {
     changed alive => {
         if !root.alive {
             root.shown = [];
+            // The next menu starts at its top.
+            scroller.content-y = 0px;
             Nav.refocus += 1;
         }
     }
@@ -943,14 +951,25 @@ export component ActionMenu inherits Rectangle {
     opacity: root.t;
     transform-scale: 0.96 + 0.04 * root.t;
     width: 320px;
-    height: col.preferred-height;
+    height: min(col.preferred-height, root.max-h);
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border-2;
     border-radius: Theme.radius;
     accessible-role: list;
     accessible-label: root.label;
+    scroller := RevealFlick {
+        group: 9;
+        margin: 6px;
+        snap-ends: false;
+        width: parent.width;
+        height: parent.height;
+        content-width: self.width;
+        content-height: col.preferred-height;
+        interactive: col.preferred-height > self.height;
     col := VerticalLayout {
+        width: scroller.width;
+        height: self.preferred-height;
         padding: 6px;
         spacing: 2px;
         for it in root.shown: VerticalLayout {
@@ -1006,6 +1025,7 @@ export component ActionMenu inherits Rectangle {
                 }
             }
         }
+    }
     }
 }
 

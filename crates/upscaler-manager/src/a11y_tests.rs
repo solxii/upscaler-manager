@@ -346,3 +346,127 @@ fn about_names_the_app_first_and_words_the_sources_for_everyone() {
     );
     top(&about);
 }
+
+/// The accessible names of the buttons that are wholly inside the window.
+fn buttons_on_screen(ui: &AppWindow) -> Vec<String> {
+    let window = ui.window().size();
+    of_role(ui, AccessibleRole::Button)
+        .into_iter()
+        .filter(|b| {
+            let (at, size) = (b.absolute_position(), b.size());
+            at.y >= 0. && at.y + size.height <= window.height as f32
+        })
+        .filter_map(|b| b.accessible_label().map(|l| l.to_string()))
+        .collect()
+}
+
+fn settle() {
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+}
+
+/// A small window with the text at twice its size.
+fn large_text(games: Vec<Game>) -> (AppWindow, App) {
+    let (ui, a) = app(games, AppConfiguration::default());
+    ui.window().set_size(slint::PhysicalSize::new(1280, 720));
+    ui.global::<Theme>().set_system_scale(2.0);
+    a.sync();
+    settle();
+    (ui, a)
+}
+
+fn many_games() -> Vec<Game> {
+    (0..12).map(|i| game(&format!("game {i}"), None)).collect()
+}
+
+fn text_named(ui: &AppWindow, name: &str) -> bool {
+    ElementHandle::find_by_accessible_label(ui, name)
+        .next()
+        .is_some()
+}
+
+#[test]
+fn the_confirm_dialog_is_named_and_its_buttons_are_on_screen() {
+    let (ui, mut a) = large_text(many_games());
+    a.ask_remove(0);
+    a.sync();
+    settle();
+    let title = "Remove OptiScaler from game 0?";
+    assert!(
+        of_role(&ui, AccessibleRole::Groupbox)
+            .iter()
+            .any(|g| g.accessible_label().as_deref() == Some(title))
+    );
+    let buttons = buttons_on_screen(&ui);
+    for want in ["Cancel", "Remove"] {
+        assert!(buttons.iter().any(|b| b == want), "{want}: {buttons:?}");
+    }
+}
+
+#[test]
+fn a_batch_of_many_games_keeps_its_buttons_on_screen() {
+    let (ui, mut a) = large_text(many_games());
+    // Shorter than any of the screens aimed at: the test backend's letters are smaller.
+    ui.window().set_size(slint::PhysicalSize::new(1280, 640));
+    a.checked.extend(0..12);
+    a.open_bulk();
+    a.sync();
+    settle();
+    let buttons = buttons_on_screen(&ui);
+    assert!(buttons.iter().any(|b| b == "Cancel"), "{buttons:?}");
+    assert!(
+        buttons.iter().any(|b| b.contains("12 games")),
+        "{buttons:?}"
+    );
+}
+
+#[test]
+fn every_result_can_be_reached_with_the_arrows() {
+    let (ui, mut a) = large_text(many_games());
+    let rows = (0..12)
+        .map(|i| (format!("game {i}"), i != 11, String::new()))
+        .collect();
+    a.summary = Some(BulkSummary { rows, total: 12 });
+    a.open_results();
+    a.sync();
+    settle();
+    assert!(buttons_on_screen(&ui).iter().any(|b| b == "Close"));
+    assert!(text_named(&ui, "game 0: done"));
+    assert!(!text_named(&ui, "game 11: failed. "), "all rows fit");
+    for _ in 0..10 {
+        a.command(Command::Move(Dir::Down));
+    }
+    settle();
+    assert!(text_named(&ui, "game 11: failed. "));
+    assert!(!text_named(&ui, "game 0: done"));
+}
+
+#[test]
+fn a_long_recipe_menu_stays_in_the_window_and_follows_the_focus() {
+    let (ui, mut a) = large_text(many_games());
+    let mut list = a.cfg.recipes_or_standard();
+    while list.len() < MAX_RECIPES {
+        let mut r = list[0].clone();
+        r.name = format!("Recipe {}", list.len());
+        list.push(r);
+    }
+    a.cfg.recipes = list;
+    a.sync();
+    a.set_focus(ids::HERO_RECIPE);
+    a.activate(ids::HERO_RECIPE);
+    a.sync();
+    settle();
+    a.command(Command::Last);
+    a.sync();
+    // Once for the focus to arrive, once for the scroll it starts.
+    settle();
+    settle();
+    let item = ElementHandle::find_by_accessible_label(&ui, "Recipe 6")
+        .next()
+        .expect("the last recipe is in view");
+    let (at, size) = (item.absolute_position(), item.size());
+    // Under the top bar and inside the window.
+    assert!(
+        at.y >= 124. && at.y + size.height <= 720.,
+        "{at:?} {size:?}"
+    );
+}

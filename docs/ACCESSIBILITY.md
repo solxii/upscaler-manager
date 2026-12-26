@@ -11,7 +11,10 @@ not been checked. Problems to fix are tracked as
   and Shift+Tab step through controls, Page Up and Page Down (or `[` and `]`) change
   section; `x` install, `y` play, `v` view, `s` Settings, `,` and `.` filters. Letter
   shortcuts are ignored while a text field is being typed in. Home and End go to
-  the first and last game, or the first and last control of a page, dialog or menu.
+  the first and last game, or the first and last control of a page, dialog or menu. In
+  the results dialog the arrows scroll the list of games; Page Up and Page Down (L1
+  and R1) do so there
+  and in the batch dialog.
 - **Controller** (Linux): the same actions, on one focus model with the keyboard. The
   focused control is marked by a 2 px line (1.5 px on small buttons) and, on covers and the
   main button, a soft glow ([DESIGN.md](../DESIGN.md)).
@@ -42,17 +45,21 @@ not been checked. Problems to fix are tracked as
   and disabled text are left out. Nothing was measured on a screen.
 - Automated tests of the accessibility tree (names, roles, states, default action) in the
   three library views, a game's page and the four Settings sections (`a11y_tests.rs`).
+  Narrower tests at 200% text: the confirm dialog's name and buttons, the batch dialog's
+  buttons staying on screen, every result reachable with the arrows, and a long recipe list
+  following the focus.
 - The real AT-SPI tree on Linux, read with a script on a virtual display on 2026-12-26: the
   gallery, the first welcome page, and General, Network and About in Settings. Names, roles,
   states, moving the focus, pressing and announcement events.
 - Screenshots at 200% text on 1280×720, 1280×800 and 1920×1080, with the size forced and
-  not set in a real system. The confirm, batch and results dialogs were not among them.
+  not set in a real system: the main screens, the confirm, batch and results dialogs, the
+  filter menu, the action menus and the recipe list, the last with seven recipes.
 
 ## Not checked
 
 - Screen readers: NVDA, Narrator, Orca. Nothing has been heard spoken.
 - The accessibility tree on Windows; it has only been compiled.
-- The accessibility tree of the Recipes page, dialogs, menus and pop-ups.
+- The accessibility tree of the Recipes page, menus, pop-ups and the other dialogs.
 - Voice control.
 - High contrast themes.
 - The whole app by keyboard alone, task by task, on a real machine.
@@ -68,5 +75,7 @@ not been checked. Problems to fix are tracked as
 - Items scrolled out of view are not in the accessibility tree.
 - The page behind an open dialog can still be read by a screen reader. Pressing something
   there does nothing.
-- At 200% text on a small window, the open recipe list covers the top bar.
+- At 200% text on a small window, menus show only a few items at a time and scroll, and may
+  cover the control that opened them. The batch dialog shows little more than one game at a
+  time.
 - Single-letter shortcuts cannot be turned off.

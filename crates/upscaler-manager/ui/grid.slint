@@ -341,6 +341,7 @@ export component Grid inherits Rectangle {
                         x: 0;
                         width: parent.width;
                         y: -self.height - 8px;
+                        max-h: max(Theme.s(60px), parent.absolute-position.y - root.absolute-position.y - 12px);
                         items: root.menu;
                     }
                 }

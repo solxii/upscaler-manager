@@ -52,5 +52,10 @@ export component PopMenu inherits ActionMenu {
     label: Pop.label;
     width: clamp(Pop.aw, Theme.s(300px), Theme.s(480px));
     x: clamp(Pop.ax + (Pop.right-edge ? Pop.aw - self.width : 0px), 8px, root.win-w - self.width - 8px);
-    y: Pop.ay + Pop.ah + 6px + self.height > root.win-h - 8px && Pop.ay - self.height - 6px > 8px ? Pop.ay - self.height - 6px : Pop.ay + Pop.ah + 6px;
+    // Never over the top bar: under the control, else above it, else as near as fits.
+    property <length> top: Theme.s(62px);
+    max-h: root.win-h - self.top - 8px;
+    y: Pop.ay + Pop.ah + 6px + self.height <= root.win-h - 8px ? Pop.ay + Pop.ah + 6px
+        : Pop.ay - self.height - 6px >= self.top ? Pop.ay - self.height - 6px
+        : max(self.top, root.win-h - 8px - self.height);
 }

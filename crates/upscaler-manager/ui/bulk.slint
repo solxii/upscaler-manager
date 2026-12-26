@@ -11,11 +11,21 @@ export component BulkDialog inherits DialogShell {
     title: root.data.title;
     summary: root.data.summary;
     card-width: 660px;
+    changed open => {
+        if root.open {
+            glist.content-y = 0px;
+        }
+    }
+    // Page Up and Page Down move through the games.
+    public function page(step: int) {
+        glist.content-y = clamp(glist.content-y - step * glist.height, min(0px, glist.height - glist.content-height), 0px);
+    }
     Rectangle {
         background: Theme.inset;
         border-radius: Theme.radius;
-        height: min(Theme.s(144px), root.data.games.length * Theme.s(30px) + 12px);
-        Flickable {
+        // A short window shows fewer games at a time, so the buttons stay on screen.
+        height: min(Theme.s(144px), root.data.games.length * Theme.s(30px) + 12px, max(Theme.s(45px) + 12px, root.height - Theme.s(430px)));
+        glist := Flickable {
             x: 0;
             y: 6px;
             height: parent.height - 12px;
